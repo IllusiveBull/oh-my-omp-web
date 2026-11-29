@@ -2322,3 +2322,35 @@ export async function authenticateAntigravity(
 		return { methodId, authenticated: true };
 	});
 }
+
+/**
+ * Refreshes an existing Antigravity OAuth sign-in via ACP `authenticate` with a short timeout.
+ * Uses `configuredMethod` when provided, otherwise prefers `oauth-personal` or the first advertised `oauth-*` method.
+ */
+export async function refreshAntigravityAuth(
+	binary: AntigravityBinary,
+	options: { configuredMethod?: string; env?: Record<string, string | undefined>; timeoutMs?: number } = {},
+): Promise<AntigravityAuthLoginAck> {
+	const timeoutMs = options.timeoutMs ?? 15_000;
+	return runAcpControl(binary, { env: options.env, timeoutMs }, async (call, initResult) => {
+		const methods = isRecord(initResult) ? parseAuthMethods(initResult.authMethods) : [];
+		let methodId = options.configuredMethod;
+		if (methodId) {
+			if (methods.length > 0 && !methods.some(m => m.id === methodId)) {
+				throw new Error(
+					`Antigravity ACP does not advertise auth method "${methodId}" (available: ${methods.map(m => m.id).join(", ")})`,
+				);
+			}
+		} else {
+			const oauth = methods.find(m => m.id === "oauth-personal") ?? methods.find(m => m.id.startsWith("oauth-"));
+			if (!oauth && methods.length > 0) {
+				throw new Error(
+					`Antigravity ACP does not advertise an OAuth auth method (available: ${methods.map(m => m.id).join(", ")})`,
+				);
+			}
+			methodId = oauth?.id ?? "oauth-personal";
+		}
+		await call("authenticate", { methodId }, timeoutMs);
+		return { methodId, authenticated: true };
+	});
+}

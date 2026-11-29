@@ -168,6 +168,8 @@ export interface SignIn {
 	tone: "ok" | "warn" | "bad" | "off";
 	/** "Signed in", "Not signed in", … */
 	label: string;
+	/** Short text for the compact toolbar pill ("signed out", "expired") when there is no report. */
+	pill?: string;
 	/** Why, or what to do; null when the label says it all. */
 	detail: string | null;
 }
@@ -179,9 +181,9 @@ export function antigravitySignIn(state: MachineUsage | undefined): SignIn {
 	if (state.report) return { tone: "ok", label: "Signed in", detail: failed };
 	switch (state.unavailable?.reason) {
 		case "unauthenticated":
-			return { tone: "bad", label: "Not signed in", detail: failed };
+			return { tone: "bad", label: "Not signed in", pill: "signed out", detail: failed };
 		case "expired":
-			return { tone: "bad", label: "Sign-in expired", detail: state.unavailable.message };
+			return { tone: "bad", label: "Sign-in expired", pill: "expired", detail: state.unavailable.message };
 		case "unsupported":
 			return { tone: "ok", label: "Not a Google sign-in", detail: state.unavailable.message };
 		case "probe_failed":
@@ -283,10 +285,37 @@ export function usageEntries(
 	});
 }
 
+function isAntigravityProvider(provider: string): boolean {
+	return provider === "antigravity" || provider === "google-antigravity";
+}
+
+function isFirstPartyAntigravityLimit(limit: UsageLimitWire): boolean {
+	const id = limit.id.toLowerCase();
+	if (id.startsWith("3p-") || id.startsWith("claude-") || id.startsWith("gpt-")) return false;
+	return id.startsWith("gemini-") || /^gemini\b/i.test(limit.label);
+}
+
+function isFiveHourOrWeekly(limit: UsageLimitWire): boolean {
+	if (limit.windowId === "5h" || limit.windowId === "weekly") return true;
+	return /(?:^|-)5h$|(?:^|-)weekly$/i.test(limit.id);
+}
+
+/**
+ * Limits shown in the toolbar usage menu and considered for its peak ring.
+ * For Antigravity, ignores third-party (Claude & GPT) quotas and keeps first-party 5h and weekly Gemini limits.
+ */
+export function visibleLimitsForUsageMenu(report: UsageReportWire | null): readonly UsageLimitWire[] {
+	if (!report) return [];
+	if (!isAntigravityProvider(report.provider)) return report.limits;
+	const firstParty = report.limits.filter(isFirstPartyAntigravityLimit);
+	const windowed = firstParty.filter(isFiveHourOrWeekly);
+	return windowed.length > 0 ? windowed : firstParty;
+}
+
 /** The limit closest to running out: what an account's ring shows. */
 export function peakLimit(report: UsageReportWire | null): UsageLimitWire | null {
 	let peak: UsageLimitWire | null = null;
-	for (const limit of report?.limits ?? []) {
+	for (const limit of visibleLimitsForUsageMenu(report)) {
 		if (limit.usedFraction === undefined) continue;
 		if (!peak || limit.usedFraction > (peak.usedFraction ?? 0)) peak = limit;
 	}

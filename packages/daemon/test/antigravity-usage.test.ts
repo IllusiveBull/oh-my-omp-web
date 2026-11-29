@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { refreshAntigravityAuth } from "../src/antigravity-acp";
 import {
 	AntigravityUsageProbe,
 	antigravityUserAgent,
@@ -293,5 +294,245 @@ describe("AntigravityUsageProbe", () => {
 		const ack = await probe.probe();
 		expect(ack.report?.identity).toBe("fresh@example.com");
 		expect(ack.report?.limits[0]!.usedFraction).toBeCloseTo(0.1, 5);
+	});
+
+	test("silently refreshes an expired CLI token when refresh_token is present and retries the quota fetch", async () => {
+		const dir = tempDir("agy-usage-refresh-");
+		const nowMs = Date.parse("2026-11-22T10:00:00Z");
+		let keyringPayload = JSON.stringify({
+			token: {
+				access_token: "ya29.expired",
+				refresh_token: "1//valid-refresh",
+				expiry: "2026-11-22T09:00:00Z",
+			},
+		});
+		let refreshCalls = 0;
+
+		const probe = new AntigravityUsageProbe({
+			tokenDirs: [dir],
+			now: () => nowMs,
+			readKeyring: async () => keyringPayload,
+			refreshAuth: async () => {
+				refreshCalls++;
+				keyringPayload = JSON.stringify({
+					token: {
+						access_token: "ya29.renewed",
+						refresh_token: "1//valid-refresh",
+						expiry: "2026-11-22T11:00:00Z",
+					},
+				});
+			},
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+				expect((init?.headers as Record<string, string>)?.Authorization).toBe("Bearer ya29.renewed");
+				if (url.endsWith("/userinfo")) return Response.json({ id: "1", email: "renewed@example.com" });
+				return Response.json({
+					groups: [
+						{
+							displayName: "Gemini",
+							buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.75 }],
+						},
+					],
+				});
+			}) as typeof fetch,
+		});
+
+		const ack = await probe.probe();
+		expect(refreshCalls).toBe(1);
+		expect(ack.unavailable).toBeUndefined();
+		expect(ack.report?.identity).toBe("renewed@example.com");
+		expect(ack.report?.limits[0]!.usedFraction).toBeCloseTo(0.25, 5);
+	});
+
+	test("does not loop refreshAuth for the same failed expired token until clear() or a new token appears", async () => {
+		const dir = tempDir("agy-usage-refresh-fail-");
+		const nowMs = Date.parse("2026-11-22T10:00:00Z");
+		let keyringPayload = JSON.stringify({
+			token: {
+				access_token: "ya29.expired",
+				refresh_token: "1//revoked-refresh",
+				expiry: "2026-11-22T09:00:00Z",
+			},
+		});
+		let refreshCalls = 0;
+		let shouldFail = true;
+
+		const probe = new AntigravityUsageProbe({
+			tokenDirs: [dir],
+			now: () => nowMs,
+			readKeyring: async () => keyringPayload,
+			refreshAuth: async () => {
+				refreshCalls++;
+				if (shouldFail) throw new Error("refresh timed out");
+				keyringPayload = JSON.stringify({
+					token: {
+						access_token: "ya29.recovered",
+						refresh_token: "1//revoked-refresh",
+						expiry: "2026-11-22T11:00:00Z",
+					},
+				});
+			},
+			fetch: (async (input: string | URL | Request) => {
+				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+				if (url.endsWith("/userinfo")) return Response.json({ id: "1", email: "recovered@example.com" });
+				return Response.json({
+					groups: [
+						{
+							displayName: "Gemini",
+							buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.5 }],
+						},
+					],
+				});
+			}) as typeof fetch,
+		});
+
+		const first = await probe.probe();
+		const second = await probe.probe();
+		expect(first.unavailable?.reason).toBe("expired");
+		expect(second.unavailable?.reason).toBe("expired");
+		expect(refreshCalls).toBe(1);
+
+		// Explicit clear() allows retrying refreshAuth again.
+		shouldFail = false;
+		probe.clear();
+		const third = await probe.probe();
+		expect(refreshCalls).toBe(2);
+		expect(third.report?.identity).toBe("recovered@example.com");
+	});
+
+	test("skips refreshAuth when expired CLI token has no refresh_token", async () => {
+		const dir = tempDir("agy-usage-no-rt-");
+		let refreshCalls = 0;
+		const probe = new AntigravityUsageProbe({
+			tokenDirs: [dir],
+			now: () => Date.parse("2026-11-22T10:00:00Z"),
+			readKeyring: async () =>
+				JSON.stringify({ token: { access_token: "ya29.expired", expiry: "2026-11-22T09:00:00Z" } }),
+			refreshAuth: async () => {
+				refreshCalls++;
+			},
+		});
+
+		const ack = await probe.probe();
+		expect(ack.unavailable?.reason).toBe("expired");
+		expect(refreshCalls).toBe(0);
+	});
+
+	test("refreshes and retries once when an apparently fresh CLI token gets HTTP 401 from quota endpoints", async () => {
+		const dir = tempDir("agy-usage-401-");
+		const nowMs = Date.parse("2026-11-22T10:00:00Z");
+		let keyringPayload = JSON.stringify({
+			token: {
+				access_token: "ya29.stale",
+				refresh_token: "1//valid-refresh",
+				expiry: "2026-11-22T11:00:00Z",
+			},
+		});
+		let refreshCalls = 0;
+
+		const probe = new AntigravityUsageProbe({
+			tokenDirs: [dir],
+			now: () => nowMs,
+			readKeyring: async () => keyringPayload,
+			refreshAuth: async () => {
+				refreshCalls++;
+				keyringPayload = JSON.stringify({
+					token: {
+						access_token: "ya29.fresh-after-401",
+						refresh_token: "1//valid-refresh",
+						expiry: "2026-11-22T11:00:00Z",
+					},
+				});
+			},
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+				const auth = (init?.headers as Record<string, string>)?.Authorization;
+				if (auth === "Bearer ya29.stale") {
+					return new Response("unauthorized", { status: 401 });
+				}
+				if (url.endsWith("/userinfo")) return Response.json({ id: "1", email: "after401@example.com" });
+				return Response.json({
+					groups: [
+						{
+							displayName: "Gemini",
+							buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.8 }],
+						},
+					],
+				});
+			}) as typeof fetch,
+		});
+
+		const ack = await probe.probe();
+		expect(refreshCalls).toBe(1);
+		expect(ack.unavailable).toBeUndefined();
+		expect(ack.report?.identity).toBe("after401@example.com");
+		expect(ack.report?.limits[0]!.usedFraction).toBeCloseTo(0.2, 5);
+	});
+});
+
+describe("refreshAntigravityAuth", () => {
+	test("selects oauth-personal by default, falls back to first oauth-* method, and honors configuredMethod", async () => {
+		const dir = tempDir("agy-refresh-acp-");
+		const scriptPath = join(dir, "fake-acp.ts");
+		writeFileSync(
+			scriptPath,
+			`
+import { createInterface } from "node:readline";
+const methods = JSON.parse(process.env.FAKE_METHODS ?? "[]");
+const rl = createInterface({ input: process.stdin });
+const send = (obj: unknown) => process.stdout.write(JSON.stringify(obj) + "\\n");
+for await (const line of rl) {
+	if (!line.trim()) continue;
+	const msg = JSON.parse(line);
+	if (msg.method === "initialize") {
+		send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, authMethods: methods } });
+	} else if (msg.method === "authenticate") {
+		send({ jsonrpc: "2.0", id: msg.id, result: {} });
+	}
+}
+`,
+			"utf8",
+		);
+		const binary = { path: process.execPath, args: [scriptPath] };
+
+		expect(
+			await refreshAntigravityAuth(binary, {
+				env: {
+					FAKE_METHODS: JSON.stringify([
+						{ id: "oauth-business", name: "Enterprise" },
+						{ id: "oauth-personal", name: "Google" },
+					]),
+				},
+			}),
+		).toEqual({ methodId: "oauth-personal", authenticated: true });
+
+		expect(
+			await refreshAntigravityAuth(binary, {
+				env: {
+					FAKE_METHODS: JSON.stringify([
+						{ id: "gemini-api-key", name: "API Key" },
+						{ id: "oauth-business", name: "Enterprise" },
+					]),
+				},
+			}),
+		).toEqual({ methodId: "oauth-business", authenticated: true });
+
+		expect(
+			await refreshAntigravityAuth(binary, {
+				configuredMethod: "oauth-business",
+				env: {
+					FAKE_METHODS: JSON.stringify([
+						{ id: "oauth-personal", name: "Google" },
+						{ id: "oauth-business", name: "Enterprise" },
+					]),
+				},
+			}),
+		).toEqual({ methodId: "oauth-business", authenticated: true });
+
+		await expect(
+			refreshAntigravityAuth(binary, {
+				env: { FAKE_METHODS: JSON.stringify([{ id: "gemini-api-key", name: "API Key" }]) },
+			}),
+		).rejects.toThrow(/does not advertise an OAuth auth method/);
 	});
 });

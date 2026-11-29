@@ -11,6 +11,7 @@ import { act } from "react";
 import { AccountsPanel } from "../src/components/accounts-panel";
 import { SessionList } from "../src/components/session-list";
 import { SessionView } from "../src/components/session-view";
+import { UsageMenu } from "../src/components/usage-menu";
 import type { Selection } from "../src/lib/environment";
 import { switchAvailability } from "../src/lib/handoff";
 import { parseWebCommand, withWebCommands } from "../src/lib/web-commands";
@@ -457,6 +458,148 @@ describe("Antigravity web UI", () => {
 				() => mounted.query('[data-testid="antigravity-identity-m1"]')?.textContent === "Not signed in",
 			);
 			expect(mounted.query('[data-testid="antigravity-identity-m1"] [data-tone="bad"]')).not.toBeNull();
+		} finally {
+			await mounted.unmount();
+		}
+	});
+
+	test("UsageMenu distinguishes expired Antigravity tokens from signed-out accounts in the toolbar pill", async () => {
+		const mountWithReason = async (reason: "expired" | "unauthenticated", message: string): Promise<string> => {
+			const client = new DaemonClient("ws://x/ws");
+			client.request = (async (_machine: string, request: ClientRequest): Promise<Ack> => {
+				if (request.t === "antigravity.usage") {
+					return {
+						t: "ack",
+						reqId: "1",
+						ok: true,
+						data: { fetchedAt: 1, report: null, unavailable: { reason, message } },
+					};
+				}
+				return { t: "ack", reqId: "1", ok: true };
+			}) as DaemonClient["request"];
+			const machine = machineSummary({ id: "m1", online: true, antigravity: { available: true } });
+			const mounted = await dom.mount(
+				<UsageMenu
+					client={client}
+					auth={{
+						broker: brokerStatus({ phase: "disabled" }),
+						accounts: {
+							providers: null,
+							accounts: [],
+							disabled: [],
+							error: null,
+							loadedAt: null,
+							migration: null,
+						},
+						flow: null,
+						usage: { fetchedAt: null, generatedAt: null, reports: [], error: null },
+					}}
+					machines={[machine]}
+					provider="antigravity"
+					pin={null}
+					onSeeAll={noop}
+				/>,
+			);
+			try {
+				await mounted.until(() => mounted.query(".usage-pct--signed-out") !== null);
+				return mounted.query(".usage-pct--signed-out")?.textContent ?? "";
+			} finally {
+				await mounted.unmount();
+			}
+		};
+
+		expect(await mountWithReason("expired", "Antigravity's saved sign-in has expired.")).toBe("expired");
+		expect(await mountWithReason("unauthenticated", "Sign in with Google to see quota.")).toBe("signed out");
+	});
+
+	test("UsageMenu ignores third-party Antigravity quotas and only shows first-party 5h and weekly limits", async () => {
+		const client = new DaemonClient("ws://x/ws");
+		client.request = (async (_machine: string, request: ClientRequest): Promise<Ack> => {
+			if (request.t === "antigravity.usage") {
+				return {
+					t: "ack",
+					reqId: "1",
+					ok: true,
+					data: {
+						fetchedAt: 1_760_000_000_000,
+						report: {
+							provider: "antigravity",
+							fetchedAt: 1_760_000_000_000,
+							identity: "agy-user@example.com",
+							limits: [
+								{
+									id: "gemini-5h",
+									label: "Gemini · 5-hour",
+									windowId: "5h",
+									windowLabel: "5-hour",
+									usedFraction: 0.2,
+									status: "ok",
+									unit: "percent",
+								},
+								{
+									id: "gemini-weekly",
+									label: "Gemini · Weekly",
+									windowId: "weekly",
+									windowLabel: "Weekly",
+									usedFraction: 0.35,
+									status: "ok",
+									unit: "percent",
+								},
+								{
+									id: "3p-5h",
+									label: "Claude & GPT (shared) · 5-hour",
+									windowId: "5h",
+									windowLabel: "5-hour",
+									usedFraction: 1,
+									status: "exhausted",
+									unit: "percent",
+								},
+								{
+									id: "3p-weekly",
+									label: "Claude & GPT (shared) · Weekly",
+									windowId: "weekly",
+									windowLabel: "Weekly",
+									usedFraction: 0.95,
+									status: "warning",
+									unit: "percent",
+								},
+							],
+						},
+					},
+				};
+			}
+			return { t: "ack", reqId: "1", ok: true };
+		}) as DaemonClient["request"];
+		const machine = machineSummary({ id: "m1", online: true, antigravity: { available: true } });
+		const mounted = await dom.mount(
+			<UsageMenu
+				client={client}
+				auth={{
+					broker: brokerStatus({ phase: "disabled" }),
+					accounts: { providers: null, accounts: [], disabled: [], error: null, loadedAt: null, migration: null },
+					flow: null,
+					usage: { fetchedAt: null, generatedAt: null, reports: [], error: null },
+				}}
+				machines={[machine]}
+				provider="antigravity"
+				pin={null}
+				onSeeAll={noop}
+			/>,
+		);
+		try {
+			await mounted.until(() => mounted.query(".usage-pct") !== null);
+			// Pill displays the peak of first-party 5h/weekly (35%), not the exhausted 3p bucket (100%).
+			expect(mounted.query(".usage-pct")?.textContent).toBe("35%");
+			expect(mounted.query(".usage-item")?.getAttribute("data-status")).toBe("ok");
+
+			// Opening the menu lists only first-party 5h and weekly limits, excluding third-party rows.
+			await mounted.click(".usage-pill");
+			await mounted.until(() => mounted.query('[data-testid="usage-panel"]') !== null);
+			const rows = mounted.queryAll(".usage-limit").map(el => el.textContent ?? "");
+			expect(rows).toHaveLength(2);
+			expect(rows.some(r => r.includes("5-hour") && r.includes("20%"))).toBe(true);
+			expect(rows.some(r => r.includes("Weekly") && r.includes("35%"))).toBe(true);
+			expect(mounted.query('[data-testid="usage-panel"]')?.textContent).not.toContain("Claude & GPT");
 		} finally {
 			await mounted.unmount();
 		}

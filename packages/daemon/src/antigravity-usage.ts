@@ -349,6 +349,11 @@ export interface AntigravityUsageOptions {
 	env?: Record<string, string | undefined>;
 	/** Override OS keyring reader (for tests). */
 	readKeyring?: () => Promise<string | undefined>;
+	/**
+	 * Optional callback that asks the local `agy` CLI to renew an expired OAuth access token when a stored
+	 * `refresh_token` is present (e.g. via ACP `authenticate`).
+	 */
+	refreshAuth?: () => Promise<void>;
 	/** Override `fetch` (for tests). */
 	fetch?: typeof globalThis.fetch;
 	/** Override clock (for tests). */
@@ -392,6 +397,15 @@ function readFirstExistingFile(dirs: readonly string[], filenames: readonly stri
 	return readAllExistingFiles(dirs, filenames)[0];
 }
 
+class HttpStatusError extends Error {
+	constructor(
+		readonly status: number,
+		hostname: string,
+	) {
+		super(`HTTP ${status} from ${hostname}`);
+	}
+}
+
 async function fetchJson(fetchFn: typeof globalThis.fetch, url: string, init: RequestInit): Promise<unknown> {
 	const response = await fetchFn(url, {
 		...init,
@@ -399,9 +413,40 @@ async function fetchJson(fetchFn: typeof globalThis.fetch, url: string, init: Re
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 	if (!response.ok) {
-		throw new Error(`HTTP ${response.status} from ${new URL(url).hostname}`);
+		throw new HttpStatusError(response.status, new URL(url).hostname);
 	}
 	return response.json();
+}
+
+function pickFreshCliToken(tokens: readonly CliTokenFile[], now: number): CliTokenFile | undefined {
+	return tokens
+		.map(token => ({
+			token,
+			expiryMs: token.expiry === undefined ? Number.POSITIVE_INFINITY : Date.parse(token.expiry),
+		}))
+		.filter(entry =>
+			Number.isFinite(entry.expiryMs) ? entry.expiryMs > now + EXPIRY_MARGIN_MS : entry.token.expiry === undefined,
+		)
+		.sort((a, b) => b.expiryMs - a.expiryMs)[0]?.token;
+}
+
+function pickRefreshableCliToken(tokens: readonly CliTokenFile[]): CliTokenFile | undefined {
+	return tokens
+		.filter(token => typeof token.refresh_token === "string" && token.refresh_token.length > 0)
+		.map(token => ({
+			token,
+			expiryMs: token.expiry === undefined ? Number.NEGATIVE_INFINITY : Date.parse(token.expiry),
+		}))
+		.sort(
+			(a, b) =>
+				(Number.isFinite(b.expiryMs) ? b.expiryMs : Number.NEGATIVE_INFINITY) -
+				(Number.isFinite(a.expiryMs) ? a.expiryMs : Number.NEGATIVE_INFINITY),
+		)[0]?.token;
+}
+
+function cliTokenRefreshKey(token: CliTokenFile): string | undefined {
+	if (!token.refresh_token) return undefined;
+	return `${token.refresh_token}\0${token.access_token}\0${token.expiry ?? ""}`;
 }
 
 /**
@@ -410,12 +455,14 @@ async function fetchJson(fetchFn: typeof globalThis.fetch, url: string, init: Re
  */
 export class AntigravityUsageProbe {
 	#cachedToken: { key: string; accessToken: string; identity?: string; expiresAt: number } | undefined;
+	#failedRefreshKey: string | undefined;
 	#inFlight: Promise<AntigravityUsageAck> | null = null;
 
 	constructor(private readonly options: AntigravityUsageOptions = {}) {}
 
 	clear(): void {
 		this.#cachedToken = undefined;
+		this.#failedRefreshKey = undefined;
 	}
 
 	probe(): Promise<AntigravityUsageAck> {
@@ -447,9 +494,58 @@ export class AntigravityUsageProbe {
 		const arch = this.options.arch ?? process.arch;
 		const userAgent = antigravityUserAgent(platform, arch);
 
+		const readCliTokens = async (): Promise<{ rawCount: number; parsed: CliTokenFile[] }> => {
+			// Check both `antigravity-oauth-token` files and the OS keyring; prefer the freshest non-expired token
+			// so a stale leftover token file never shadows an active OS keyring sign-in.
+			const rawCandidates = readAllExistingFiles(dirs, ["antigravity-oauth-token"]);
+			const keyringRaw = await (this.options.readKeyring
+				? this.options.readKeyring()
+				: readSystemKeyringSecret(platform));
+			if (keyringRaw) rawCandidates.push(keyringRaw);
+			const parsed = rawCandidates
+				.map(raw => parseCliToken(raw))
+				.filter((token): token is CliTokenFile => token !== undefined);
+			return { rawCount: rawCandidates.length, parsed };
+		};
+
+		const tryRefreshCliToken = async (
+			candidate: CliTokenFile | undefined,
+			previousAccessToken?: string,
+		): Promise<CliTokenFile | undefined> => {
+			const key = candidate ? cliTokenRefreshKey(candidate) : undefined;
+			if (!key || !this.options.refreshAuth || this.#failedRefreshKey === key) return undefined;
+			try {
+				await this.options.refreshAuth();
+			} catch {
+				this.#failedRefreshKey = key;
+				return undefined;
+			}
+			const reloaded = await readCliTokens();
+			const fresh = pickFreshCliToken(reloaded.parsed, nowFn());
+			if (!fresh || (previousAccessToken !== undefined && fresh.access_token === previousAccessToken)) {
+				this.#failedRefreshKey = key;
+				return undefined;
+			}
+			this.#failedRefreshKey = undefined;
+			return fresh;
+		};
+
+		const expiredAck = (): AntigravityUsageAck => ({
+			fetchedAt,
+			report: null,
+			unavailable: {
+				reason: "expired",
+				message:
+					"Antigravity's saved sign-in has expired. Sign in again or send a turn in Antigravity, then refresh.",
+			},
+		});
+
 		let accessToken: string;
 		let identity: string | undefined;
 		let projectId: string | undefined;
+		let cliToken: CliTokenFile | undefined;
+		let refreshedInRun = false;
+		let usedCachedLegacy = false;
 
 		try {
 			const legacyRaw = readFirstExistingFile(dirs, ["acp_token.json"]);
@@ -461,6 +557,7 @@ export class AntigravityUsageProbe {
 				if (this.#cachedToken?.key === cacheKey && this.#cachedToken.expiresAt > nowFn() + EXPIRY_MARGIN_MS) {
 					accessToken = this.#cachedToken.accessToken;
 					identity = this.#cachedToken.identity;
+					usedCachedLegacy = true;
 				} else {
 					this.#cachedToken = undefined;
 					const tokenBody = new URLSearchParams({
@@ -494,15 +591,9 @@ export class AntigravityUsageProbe {
 				}
 			} else {
 				this.#cachedToken = undefined;
-				// Check both `antigravity-oauth-token` files and the OS keyring; prefer the freshest non-expired token
-				// so a stale leftover token file never shadows an active OS keyring sign-in.
-				const rawCandidates = readAllExistingFiles(dirs, ["antigravity-oauth-token"]);
-				const keyringRaw = await (this.options.readKeyring
-					? this.options.readKeyring()
-					: readSystemKeyringSecret(platform));
-				if (keyringRaw) rawCandidates.push(keyringRaw);
+				const { rawCount, parsed: parsedTokens } = await readCliTokens();
 
-				if (rawCandidates.length === 0) {
+				if (rawCount === 0) {
 					return {
 						fetchedAt,
 						report: null,
@@ -513,9 +604,6 @@ export class AntigravityUsageProbe {
 					};
 				}
 
-				const parsedTokens = rawCandidates
-					.map(raw => parseCliToken(raw))
-					.filter((token): token is CliTokenFile => token !== undefined);
 				if (parsedTokens.length === 0) {
 					return {
 						fetchedAt,
@@ -527,30 +615,16 @@ export class AntigravityUsageProbe {
 					};
 				}
 
-				const now = nowFn();
-				const fresh = parsedTokens
-					.map(token => ({
-						token,
-						expiryMs: token.expiry === undefined ? Number.POSITIVE_INFINITY : Date.parse(token.expiry),
-					}))
-					.filter(entry =>
-						Number.isFinite(entry.expiryMs)
-							? entry.expiryMs > now + EXPIRY_MARGIN_MS
-							: entry.token.expiry === undefined,
-					)
-					.sort((a, b) => b.expiryMs - a.expiryMs);
-				const chosen = fresh[0]?.token;
+				let chosen = pickFreshCliToken(parsedTokens, nowFn());
 				if (!chosen) {
-					return {
-						fetchedAt,
-						report: null,
-						unavailable: {
-							reason: "expired",
-							message:
-								"Antigravity's saved sign-in has expired. Send a turn in Antigravity to renew it, then refresh.",
-						},
-					};
+					const refreshable = pickRefreshableCliToken(parsedTokens);
+					chosen = await tryRefreshCliToken(refreshable);
+					refreshedInRun = Boolean(chosen);
+				} else {
+					this.#failedRefreshKey = undefined;
 				}
+				if (!chosen) return expiredAck();
+				cliToken = chosen;
 				accessToken = chosen.access_token;
 				identity = await this.#fetchIdentity(fetchFn, accessToken);
 			}
@@ -558,9 +632,12 @@ export class AntigravityUsageProbe {
 			const endpoints =
 				authMethod === "oauth-business" ? [PROD_ENDPOINT, DAILY_ENDPOINT] : [DAILY_ENDPOINT, PROD_ENDPOINT];
 			const fetchOperation = async (
+				token: string,
 				operation: string,
 				parse: (body: unknown, requestedAt: number) => UsageLimitWire[],
-			): Promise<UsageLimitWire[]> => {
+			): Promise<{ limits: UsageLimitWire[]; unauthorized: boolean }> => {
+				let saw401 = false;
+				let sawNon401 = false;
 				const batches = await Promise.all(
 					endpoints.map(async endpoint => {
 						const requestedAt = nowFn();
@@ -568,14 +645,17 @@ export class AntigravityUsageProbe {
 							const body = await fetchJson(fetchFn, `${endpoint}/v1internal:${operation}`, {
 								method: "POST",
 								headers: {
-									Authorization: `Bearer ${accessToken}`,
+									Authorization: `Bearer ${token}`,
 									"Content-Type": "application/json",
 									"User-Agent": userAgent,
 								},
 								body: JSON.stringify(projectId ? { project: projectId } : {}),
 							});
+							sawNon401 = true;
 							return parse(body, requestedAt);
-						} catch {
+						} catch (error) {
+							if (error instanceof HttpStatusError && error.status === 401) saw401 = true;
+							else sawNon401 = true;
 							return [];
 						}
 					}),
@@ -584,16 +664,33 @@ export class AntigravityUsageProbe {
 				for (const limit of batches.flat()) {
 					if (!merged.has(limit.id)) merged.set(limit.id, limit);
 				}
-				return [...merged.values()];
+				const limits = [...merged.values()];
+				return { limits, unauthorized: limits.length === 0 && saw401 && !sawNon401 };
 			};
 
-			const summaryLimits = await fetchOperation("retrieveUserQuotaSummary", parseAntigravityQuotaSummary);
-			const limits =
-				summaryLimits.length > 0
-					? summaryLimits
-					: await fetchOperation("fetchAvailableModels", body => parseAntigravityAvailableModelsQuota(body));
+			const fetchQuota = async (token: string): Promise<{ limits: UsageLimitWire[]; unauthorized: boolean }> => {
+				const summary = await fetchOperation(token, "retrieveUserQuotaSummary", parseAntigravityQuotaSummary);
+				if (summary.limits.length > 0) return summary;
+				if (summary.unauthorized) return summary;
+				return fetchOperation(token, "fetchAvailableModels", body => parseAntigravityAvailableModelsQuota(body));
+			};
 
-			if (limits.length === 0) {
+			let quota = await fetchQuota(accessToken);
+			if (quota.limits.length === 0 && quota.unauthorized) {
+				if (cliToken && !refreshedInRun) {
+					const renewed = await tryRefreshCliToken(cliToken, accessToken);
+					if (renewed) {
+						accessToken = renewed.access_token;
+						identity = await this.#fetchIdentity(fetchFn, accessToken);
+						quota = await fetchQuota(accessToken);
+					}
+				} else if (usedCachedLegacy) {
+					this.#cachedToken = undefined;
+				}
+				if (quota.limits.length === 0 && quota.unauthorized) return expiredAck();
+			}
+
+			if (quota.limits.length === 0) {
 				return {
 					fetchedAt,
 					report: null,
@@ -610,7 +707,7 @@ export class AntigravityUsageProbe {
 					provider: "antigravity",
 					fetchedAt,
 					...(identity ? { identity } : {}),
-					limits,
+					limits: quota.limits,
 				},
 			};
 		} catch {

@@ -16,6 +16,7 @@ import {
 	AntigravityAuthError,
 	authenticateAntigravity,
 	probeAntigravityAuth,
+	refreshAntigravityAuth,
 } from "./antigravity-acp";
 import type { AntigravityBinary } from "./antigravity-binary";
 import { type AntigravitySessionRegistry, scanAntigravityConversations } from "./antigravity-sessions";
@@ -162,7 +163,19 @@ export class SessionManager {
 				const result = await config(["get", key], cwd);
 				return typeof result === "object" && result !== null && "value" in result ? result.value : undefined;
 			});
-		this.#antigravityUsage = new AntigravityUsageProbe({ authMethod: options.antigravity?.authMethod });
+		const agy = options.antigravity;
+		this.#antigravityUsage = new AntigravityUsageProbe({
+			authMethod: agy?.authMethod,
+			refreshAuth: agy?.authenticate
+				? async () => {
+						await agy.authenticate!(agy.authMethod ?? "oauth-personal");
+					}
+				: agy?.binary
+					? async () => {
+							await refreshAntigravityAuth(agy.binary!, { configuredMethod: agy.authMethod });
+						}
+					: undefined,
+		});
 	}
 
 	/** Queries ACP authentication methods advertised by this machine's Antigravity CLI. */
