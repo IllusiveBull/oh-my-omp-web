@@ -285,10 +285,37 @@ export function usageEntries(
 	});
 }
 
+function isAntigravityProvider(provider: string): boolean {
+	return provider === "antigravity" || provider === "google-antigravity";
+}
+
+function isFirstPartyAntigravityLimit(limit: UsageLimitWire): boolean {
+	const id = limit.id.toLowerCase();
+	if (id.startsWith("3p-") || id.startsWith("claude-") || id.startsWith("gpt-")) return false;
+	return id.startsWith("gemini-") || /^gemini\b/i.test(limit.label);
+}
+
+function isFiveHourOrWeekly(limit: UsageLimitWire): boolean {
+	if (limit.windowId === "5h" || limit.windowId === "weekly") return true;
+	return /(?:^|-)5h$|(?:^|-)weekly$/i.test(limit.id);
+}
+
+/**
+ * Limits shown in the toolbar usage menu and considered for its peak ring.
+ * For Antigravity, ignores third-party (Claude & GPT) quotas and keeps first-party 5h and weekly Gemini limits.
+ */
+export function visibleLimitsForUsageMenu(report: UsageReportWire | null): readonly UsageLimitWire[] {
+	if (!report) return [];
+	if (!isAntigravityProvider(report.provider)) return report.limits;
+	const firstParty = report.limits.filter(isFirstPartyAntigravityLimit);
+	const windowed = firstParty.filter(isFiveHourOrWeekly);
+	return windowed.length > 0 ? windowed : firstParty;
+}
+
 /** The limit closest to running out: what an account's ring shows. */
 export function peakLimit(report: UsageReportWire | null): UsageLimitWire | null {
 	let peak: UsageLimitWire | null = null;
-	for (const limit of report?.limits ?? []) {
+	for (const limit of visibleLimitsForUsageMenu(report)) {
 		if (limit.usedFraction === undefined) continue;
 		if (!peak || limit.usedFraction > (peak.usedFraction ?? 0)) peak = limit;
 	}
