@@ -260,7 +260,7 @@ export function UsageMenu({ client, auth, machines, provider, pin, onSeeAll }: P
 					<span className="usage-main">
 						<span className="usage-name">{main.name}</span>
 						{main.report === null ? (
-							<span className="usage-pct usage-pct--signed-out">signed out</span>
+							<span className="usage-pct usage-pct--signed-out">{main.signIn?.pill ?? "signed out"}</span>
 						) : (
 							dial.fraction !== undefined && (
 								<span className={`usage-pct usage-pct--${dial.tone}`}>{percent(dial.fraction)}</span>

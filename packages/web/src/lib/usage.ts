@@ -168,6 +168,8 @@ export interface SignIn {
 	tone: "ok" | "warn" | "bad" | "off";
 	/** "Signed in", "Not signed in", … */
 	label: string;
+	/** Short text for the compact toolbar pill ("signed out", "expired") when there is no report. */
+	pill?: string;
 	/** Why, or what to do; null when the label says it all. */
 	detail: string | null;
 }
@@ -179,9 +181,9 @@ export function antigravitySignIn(state: MachineUsage | undefined): SignIn {
 	if (state.report) return { tone: "ok", label: "Signed in", detail: failed };
 	switch (state.unavailable?.reason) {
 		case "unauthenticated":
-			return { tone: "bad", label: "Not signed in", detail: failed };
+			return { tone: "bad", label: "Not signed in", pill: "signed out", detail: failed };
 		case "expired":
-			return { tone: "bad", label: "Sign-in expired", detail: state.unavailable.message };
+			return { tone: "bad", label: "Sign-in expired", pill: "expired", detail: state.unavailable.message };
 		case "unsupported":
 			return { tone: "ok", label: "Not a Google sign-in", detail: state.unavailable.message };
 		case "probe_failed":

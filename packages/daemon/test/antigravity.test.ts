@@ -14,6 +14,7 @@ import {
 	AntigravityAuthError,
 	authenticateAntigravity,
 	probeAntigravityAuth,
+	refreshAntigravityAuth,
 } from "../src/antigravity-acp";
 import { locateAntigravity } from "../src/antigravity-binary";
 import {
@@ -1432,6 +1433,15 @@ describe("Antigravity config, binary locator and GatewayStore persistence", () =
 			methodId: "oauth-personal",
 			authenticated: true,
 		});
+
+		// Silent refresh picks oauth-personal by default and honors configuredMethod
+		expect(await refreshAntigravityAuth(binary, { env: {} })).toEqual({
+			methodId: "oauth-personal",
+			authenticated: true,
+		});
+		await expect(refreshAntigravityAuth(binary, { configuredMethod: "oauth-business", env: {} })).rejects.toThrow(
+			/does not advertise auth method "oauth-business"/,
+		);
 
 		// Unauthenticated session/new returns -32000 -> AntigravityAuthError (and SessionActionError code="auth_required")
 		const unauth = new AntigravityAcpSource({

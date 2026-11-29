@@ -11,6 +11,7 @@ import { act } from "react";
 import { AccountsPanel } from "../src/components/accounts-panel";
 import { SessionList } from "../src/components/session-list";
 import { SessionView } from "../src/components/session-view";
+import { UsageMenu } from "../src/components/usage-menu";
 import type { Selection } from "../src/lib/environment";
 import { switchAvailability } from "../src/lib/handoff";
 import { parseWebCommand, withWebCommands } from "../src/lib/web-commands";
@@ -460,6 +461,55 @@ describe("Antigravity web UI", () => {
 		} finally {
 			await mounted.unmount();
 		}
+	});
+
+	test("UsageMenu distinguishes expired Antigravity tokens from signed-out accounts in the toolbar pill", async () => {
+		const mountWithReason = async (reason: "expired" | "unauthenticated", message: string): Promise<string> => {
+			const client = new DaemonClient("ws://x/ws");
+			client.request = (async (_machine: string, request: ClientRequest): Promise<Ack> => {
+				if (request.t === "antigravity.usage") {
+					return {
+						t: "ack",
+						reqId: "1",
+						ok: true,
+						data: { fetchedAt: 1, report: null, unavailable: { reason, message } },
+					};
+				}
+				return { t: "ack", reqId: "1", ok: true };
+			}) as DaemonClient["request"];
+			const machine = machineSummary({ id: "m1", online: true, antigravity: { available: true } });
+			const mounted = await dom.mount(
+				<UsageMenu
+					client={client}
+					auth={{
+						broker: brokerStatus({ phase: "disabled" }),
+						accounts: {
+							providers: null,
+							accounts: [],
+							disabled: [],
+							error: null,
+							loadedAt: null,
+							migration: null,
+						},
+						flow: null,
+						usage: { fetchedAt: null, generatedAt: null, reports: [], error: null },
+					}}
+					machines={[machine]}
+					provider="antigravity"
+					pin={null}
+					onSeeAll={noop}
+				/>,
+			);
+			try {
+				await mounted.until(() => mounted.query(".usage-pct--signed-out") !== null);
+				return mounted.query(".usage-pct--signed-out")?.textContent ?? "";
+			} finally {
+				await mounted.unmount();
+			}
+		};
+
+		expect(await mountWithReason("expired", "Antigravity's saved sign-in has expired.")).toBe("expired");
+		expect(await mountWithReason("unauthenticated", "Sign in with Google to see quota.")).toBe("signed out");
 	});
 
 	test("Antigravity SessionView exposes permission mode selector and one-click auto-approve on open permission prompts", async () => {
