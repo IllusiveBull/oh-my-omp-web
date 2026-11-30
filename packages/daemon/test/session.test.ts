@@ -610,12 +610,13 @@ describe("HostedSession shared state (queue, todos, model, thinking, compaction,
 		expect(session.info.title).toBe("Parser work");
 	});
 
-	test("manual compaction is visible to everyone while it runs and when it ends, and the compaction entry is synced", async () => {
+	test("manual compaction is visible to everyone while it runs and when it ends, and the compaction entry and context use are synced", async () => {
 		const { source, session } = await hosted(
 			new FakeSource([user("u1", null, "q", "2026-11-01T10:00:01.000Z") as never]),
 		);
 		const seen: SessionEvent[] = [];
 		session.subscribe(events => seen.push(...events.map(e => e.ev)), 0, undefined);
+		source.state.contextUsage = { tokens: 800_000, contextWindow: 1_000_000, percent: 80 } as never;
 		source.emit({ type: "manual_compaction_start" } as never);
 		await settle();
 		expect(snapshotOf(session).status!.isCompacting).toBe(true);
@@ -628,10 +629,12 @@ describe("HostedSession shared state (queue, todos, model, thinking, compaction,
 			firstKeptEntryId: "u1",
 			tokensBefore: 10,
 		} as never);
+		source.state.contextUsage = { tokens: 29_000, contextWindow: 1_000_000, percent: 2.9 } as never;
 		source.emit({ type: "manual_compaction_end", aborted: false, result: {} } as never);
 		await session.whenSynced();
 		await settle();
 		expect(snapshotOf(session).status!.isCompacting).toBe(false);
+		expect(snapshotOf(session).status!.contextUsage).toMatchObject({ label: "2.9%/1M", percent: 2.9 });
 		expect(seen.filter(e => e.k === "compaction")).toEqual([
 			{ k: "compaction", phase: "start" },
 			{ k: "compaction", phase: "end", outcome: "compacted", message: undefined },
