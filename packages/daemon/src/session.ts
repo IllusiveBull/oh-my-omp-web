@@ -832,7 +832,8 @@ export class HostedSession implements SessionHandle {
 
 	/**
 	 * State that omp announces through its own events is patched from them (no `get_state` round trip); what has no
-	 * event carrying the value (model, todos, name) triggers one refresh when its signal event arrives.
+	 * event carrying the value (model, todos, name, context use after a compaction) triggers one refresh when its
+	 * signal event arrives.
 	 */
 	#trackState(raw: AgentSessionEvent): void {
 		switch (raw.type) {
@@ -844,6 +845,7 @@ export class HostedSession implements SessionHandle {
 				break;
 			case "auto_compaction_end":
 				this.#patch({ isCompacting: false });
+				void this.#refreshStatus();
 				break;
 			case "manual_compaction_start":
 				this.#patch({ isCompacting: true });
@@ -857,6 +859,7 @@ export class HostedSession implements SessionHandle {
 					outcome: raw.aborted ? "aborted" : raw.skipped ? "skipped" : raw.errorMessage ? "failed" : "compacted",
 					message: raw.errorMessage,
 				});
+				void this.#refreshStatus();
 				break;
 			case "model_changed":
 			case "thinking_level_changed":
