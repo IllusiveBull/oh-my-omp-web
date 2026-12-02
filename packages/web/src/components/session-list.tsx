@@ -6,7 +6,7 @@ import type {
 	SessionPhase,
 } from "@omp-web/protocol";
 import { KeyRound, Lock, Pencil, Search, SquarePen, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { loadPermissionModePreference, startSession } from "../lib/new-session";
 import type { Tone } from "../lib/accounts";
 import {
@@ -116,7 +116,13 @@ export function SessionList({
 		setQuery("");
 	};
 	const [notice, setNotice] = useState<{ text: string; needsAuth?: boolean } | null>(null);
-	const [busy, setBusy] = useState(false);
+	// The folder a session is being started in; its placeholder row leads the list until omp answers.
+	const [starting, setStarting] = useState<string | null>(null);
+	// Sessions whose close is in flight: each keeps its row, marked, while the rest of the list stays usable.
+	const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
+	// What is open now, for requests that answer after the user has moved on to another session.
+	const current = useRef(selected);
+	current.current = selected;
 	const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
 	// On a phone the open session replaces the list; its row keeps the touch row actions (Rename, Close) on return.
 	const [lastOpened, setLastOpened] = useState<string | null>(null);
@@ -138,16 +144,19 @@ export function SessionList({
 
 	const create = async (): Promise<void> => {
 		if (!machine || !target.ok) return;
-		setBusy(true);
+		const from = selected;
+		setStarting(target.cwd);
 		setNotice(null);
 		const permMode =
 			activeBackend === "antigravity"
 				? loadPermissionModePreference(typeof localStorage === "undefined" ? undefined : localStorage)
 				: undefined;
 		const started = await startSession(client, machine.id, target.cwd, activeBackend, permMode);
-		setBusy(false);
-		if (started.ok) onSelect({ machine: machine.id, id: started.id });
-		else setNotice({ text: started.error, needsAuth: started.code === "auth_required" });
+		setStarting(null);
+		if (!started.ok) setNotice({ text: started.error, needsAuth: started.code === "auth_required" });
+		// A session opened while this one started stays open; the new one waits in the list.
+		else if (current.current?.machine === from?.machine && current.current?.id === from?.id)
+			onSelect({ machine: machine.id, id: started.id });
 	};
 	const revision = `${known.length}:${known.reduce((newest, s) => Math.max(newest, s.modifiedAt), 0)}`;
 	const daemonSearch = useDaemonSessionSearch(client, machine?.id, !offline, query, revision);
@@ -159,9 +168,17 @@ export function SessionList({
 	const now = Date.now();
 
 	const close = async (machineId: string, id: string): Promise<void> => {
+		const key = `${machineId}:${id}`;
+		setClosing(ids => new Set(ids).add(key));
 		const ack = await client.request(machineId, { t: "session.close", sessionId: id });
+		setClosing(ids => {
+			const next = new Set(ids);
+			next.delete(key);
+			return next;
+		});
 		if (!ack.ok) setNotice({ text: ack.error });
-		else if (selected?.machine === machineId && selected.id === id) onSelect(null);
+		// Only the session still open is left; one picked while this closed stays.
+		else if (current.current?.machine === machineId && current.current.id === id) onSelect(null);
 	};
 
 	const rename = async (e: FormEvent, machineId: string): Promise<void> => {
@@ -231,10 +248,10 @@ export function SessionList({
 						icon={SquarePen}
 						label="New session"
 						className="side-new-button"
-						disabled={busy || !target.ok}
-						aria-busy={busy || undefined}
+						disabled={starting !== null || !target.ok}
+						aria-busy={starting !== null || undefined}
 						title={
-							busy
+							starting !== null
 								? activeBackend === "antigravity"
 									? "Starting Antigravity…"
 									: "Starting omp…"
@@ -273,6 +290,16 @@ export function SessionList({
 				</div>
 			)}
 			<ul className="side-list">
+				{machine && starting !== null && (
+					<li className="side-item side-item--starting" aria-busy="true" data-testid="session-starting">
+						<span className="side-pick">
+							<span className="dot dot--starting" aria-label={DOT_LABEL.starting} />
+							<span className="side-name">New session</span>
+							<span className="side-sub">{displayPath(starting, machine)}</span>
+						</span>
+						<span className="side-pending">starting…</span>
+					</li>
+				)}
 				{machine &&
 					shown.map(s => (
 						<li
@@ -347,6 +374,11 @@ export function SessionList({
 									switching…
 								</button>
 							)}
+							{closing.has(`${machine.id}:${s.id}`) && (
+								<span className="side-pending" role="status" data-testid="session-closing">
+									closing…
+								</span>
+							)}
 							<span className="side-actions icon-row">
 								<IconButton
 									icon={Pencil}
@@ -359,7 +391,7 @@ export function SessionList({
 										setRenaming(current => (current?.id === s.id ? null : { id: s.id, draft: s.title ?? "" }))
 									}
 								/>
-								{s.access === "hosted" && (
+								{s.access === "hosted" && !closing.has(`${machine.id}:${s.id}`) && (
 									<IconButton
 										icon={X}
 										label="Close session"
@@ -372,7 +404,9 @@ export function SessionList({
 							</span>
 						</li>
 					))}
-				{shown.length === 0 && <li className="side-none">{scoped.length === 0 ? "No sessions" : "No match"}</li>}
+				{shown.length === 0 && starting === null && (
+					<li className="side-none">{scoped.length === 0 ? "No sessions" : "No match"}</li>
+				)}
 			</ul>
 			{notice && (
 				<div className="form-error" role="alert">
