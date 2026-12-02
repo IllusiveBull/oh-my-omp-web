@@ -569,7 +569,7 @@ textarea:focus {
 	border-bottom-left-radius: 0;
 	border-left: 1px solid color-mix(in oklch, var(--accent-fg) 30%, transparent);
 }
-/* "+": photos and files, left of the input. */
+/* "+": photos, files and skills, left of the input. */
 .composer-add {
 	display: inline-flex;
 	align-items: center;
@@ -602,6 +602,20 @@ textarea:focus {
 	padding: 6px 8px;
 	font-family: var(--font-ui);
 	font-size: var(--fs-md);
+}
+/* A skill in the "+" menu: its name, then its description on one clipped line. */
+.composer-skill {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-width: 360px;
+}
+.composer-skill-desc {
+	overflow: hidden;
+	font-family: var(--font-ui);
+	color: var(--fg-muted);
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 /* omp's large-paste choice: a wrapped block, a [Paste #N] marker, or the text as it is. */
 .paste-menu {
