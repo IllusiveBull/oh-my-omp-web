@@ -273,9 +273,16 @@ describe("SessionList: New session", () => {
 	class RecordingClient extends DaemonClient {
 		requests: { machine: string; request: ClientRequest }[] = [];
 		answer: Ack = { t: "ack", reqId: "", ok: true, data: { sessionId: "new1" } };
+		/** When set, requests wait for the test to release them. */
+		hold: Promise<void> | null = null;
+		/** How many requests have produced an answer (including after a hold). */
+		finished = 0;
 		override request(machine: string, request: ClientRequest): Promise<Ack> {
 			this.requests.push({ machine, request });
-			return Promise.resolve(this.answer);
+			return (this.hold ?? Promise.resolve()).then(() => {
+				this.finished++;
+				return this.answer;
+			});
 		}
 	}
 
@@ -293,10 +300,12 @@ describe("SessionList: New session", () => {
 		client: RecordingClient;
 		selected: (SessionRef | null)[];
 		selections: Selection[];
+		show(selected: SessionRef | null): Promise<void>;
 		mount(options: {
 			machine?: MachineSummary;
 			sessions?: GatewaySessionInfo[];
 			selection: Selection;
+			selected?: SessionRef | null;
 		}): Promise<Mounted>;
 	}
 	const rig = (): Rig => {
@@ -304,20 +313,27 @@ describe("SessionList: New session", () => {
 			client: new RecordingClient("ws://x/ws"),
 			selected: [],
 			selections: [],
-			mount: ({ machine = home, sessions = [], selection }) =>
-				dom.mount(
+			show: async () => {
+				throw new Error("show() is only available after mount");
+			},
+			mount: async ({ machine = home, sessions = [], selection, selected = null }) => {
+				const list = (current: SessionRef | null) => (
 					<SessionList
 						client={r.client}
 						machines={[machine]}
 						sessions={{ [machine.id]: sessions }}
 						selection={selection}
-						selected={null}
+						selected={current}
 						onSelection={next => r.selections.push(next)}
 						onSelect={ref => r.selected.push(ref)}
 						accounts={noAccounts}
 						onOpenHandoff={noop}
-					/>,
-				),
+					/>
+				);
+				const view = await dom.mount(list(selected));
+				r.show = (current: SessionRef | null) => view.rerender(list(current));
+				return view;
+			},
 		};
 		return r;
 	};
@@ -484,6 +500,105 @@ describe("SessionList: New session", () => {
 		await view.until(() => view.query(".form-error") !== null);
 		expect(view.query(".form-error")?.textContent).toBe("the daemon did not report the new session");
 		expect(r.selected).toEqual([]);
+		await view.unmount();
+	});
+
+	test("while a session starts, a placeholder leads the list and the button stays busy", async () => {
+		const r = rig();
+		const { promise, resolve: release } = Promise.withResolvers<void>();
+		r.client.hold = promise;
+		const view = await r.mount({
+			sessions: [gatewaySession({ id: "a", title: "Existing" })],
+			selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" },
+		});
+		await view.click(".side-section .side-new-button");
+		await view.until(() => view.query("[data-testid=session-starting]") !== null);
+		const row = view.query("[data-testid=session-starting]")!;
+		expect(row.getAttribute("aria-busy")).toBe("true");
+		expect(row.textContent).toContain("New session");
+		expect(row.textContent).toContain("/p/solo");
+		expect(row.textContent).toContain("starting…");
+		expect(button(view).hasAttribute("disabled")).toBe(true);
+		expect(button(view).getAttribute("aria-busy")).toBe("true");
+		expect(button(view).getAttribute("title")).toBe("Starting omp…");
+		release();
+		await view.until(() => r.selected.length > 0);
+		expect(view.query("[data-testid=session-starting]")).toBeNull();
+		expect(button(view).hasAttribute("disabled")).toBe(false);
+		expect(r.selected).toEqual([{ machine: "home", id: "new1" }]);
+		await view.unmount();
+	});
+
+	test("a session opened while one starts stays open; the new one is not selected", async () => {
+		const r = rig();
+		const { promise, resolve: release } = Promise.withResolvers<void>();
+		r.client.hold = promise;
+		const view = await r.mount({
+			sessions: [gatewaySession({ id: "a", title: "Existing" })],
+			selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" },
+		});
+		await view.click(".side-section .side-new-button");
+		expect(view.query("[data-testid=session-starting]")).not.toBeNull();
+		await r.show({ machine: "home", id: "a" });
+		release();
+		await view.until(() => r.client.finished > 0);
+		expect(view.query("[data-testid=session-starting]")).toBeNull();
+		expect(r.selected).toEqual([]);
+		await view.unmount();
+	});
+
+	test("while a session closes, its row stays and says closing; the rest of the list stays usable", async () => {
+		const r = rig();
+		const { promise, resolve: release } = Promise.withResolvers<void>();
+		r.client.hold = promise;
+		const view = await r.mount({
+			sessions: [
+				gatewaySession({ id: "a", title: "Keep", cwd: "/p/solo", projectRoot: "/p/solo", worktreeRoot: "/p/solo" }),
+				gatewaySession({ id: "b", title: "Drop", cwd: "/p/solo", projectRoot: "/p/solo", worktreeRoot: "/p/solo" }),
+			],
+			selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" },
+		});
+		await view.click('.side-item[data-session="b"] [aria-label="Close session"]');
+		const row = view.query('.side-item[data-session="b"]')!;
+		expect(row.querySelector("[data-testid=session-closing]")?.textContent).toBe("closing…");
+		expect(row.querySelector('[aria-label="Close session"]')).toBeNull();
+		expect(view.query('.side-item[data-session="a"] [aria-label="Close session"]')).not.toBeNull();
+		expect(button(view).hasAttribute("disabled")).toBe(false);
+		release();
+		await view.until(() => r.client.finished > 0);
+		expect(view.query("[data-testid=session-closing]")).toBeNull();
+		expect(view.query('.side-item[data-session="b"] [aria-label="Close session"]')).not.toBeNull();
+		expect(r.selected).toEqual([]);
+		await view.unmount();
+	});
+
+	test("closing the open session clears the selection; one picked while it closed stays", async () => {
+		const sessions = [gatewaySession({ id: "a", title: "Open" }), gatewaySession({ id: "b", title: "Other" })];
+		const selection: Selection = { machine: "home", project: "", worktree: "" };
+
+		const cleared = rig();
+		const first = Promise.withResolvers<void>();
+		cleared.client.hold = first.promise;
+		const open = await cleared.mount({ sessions, selection, selected: { machine: "home", id: "a" } });
+		await open.click('.side-item[data-session="a"] [aria-label="Close session"]');
+		expect(open.query("[data-testid=session-closing]")).not.toBeNull();
+		first.resolve();
+		await open.until(() => cleared.selected.length > 0);
+		expect(cleared.selected).toEqual([null]);
+		expect(open.query("[data-testid=session-closing]")).toBeNull();
+		await open.unmount();
+
+		const kept = rig();
+		const second = Promise.withResolvers<void>();
+		kept.client.hold = second.promise;
+		const view = await kept.mount({ sessions, selection, selected: { machine: "home", id: "a" } });
+		await view.click('.side-item[data-session="a"] [aria-label="Close session"]');
+		expect(view.query("[data-testid=session-closing]")).not.toBeNull();
+		await kept.show({ machine: "home", id: "b" });
+		second.resolve();
+		await view.until(() => kept.client.finished > 0);
+		expect(view.query("[data-testid=session-closing]")).toBeNull();
+		expect(kept.selected).toEqual([]);
 		await view.unmount();
 	});
 });
