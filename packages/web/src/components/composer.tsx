@@ -1,6 +1,17 @@
 import { shouldSubmitOnEnter } from "@oh-my-pi/collab-web/src/components/shell/Composer";
 import { type ImageWire, MAX_MESSAGE_IMAGE_CHARS, type SlashCommandWire } from "@omp-web/protocol";
-import { ChevronsUpDown, FileUp, ImageIcon, ListPlus, Plus, SendHorizontal, Square, X } from "lucide-react";
+import {
+	ChevronLeft,
+	ChevronsUpDown,
+	FileUp,
+	ImageIcon,
+	ListPlus,
+	Plus,
+	SendHorizontal,
+	Sparkles,
+	Square,
+	X,
+} from "lucide-react";
 import {
 	type ClipboardEvent,
 	type DragEvent,
@@ -8,6 +19,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -135,6 +147,9 @@ export function Composer({
 	const [mode, setMode] = useState<"steer" | "queue">("steer");
 	/** A marker-sized paste waiting for the user's choice of how it goes in. */
 	const [pendingPaste, setPendingPaste] = useState<string | null>(null);
+	/** What the "+" menu shows: its entries, or the session's skills. */
+	const [addView, setAddView] = useState<"root" | "skills">("root");
+	const [skillFilter, setSkillFilter] = useState("");
 	const composing = useRef(false);
 	const input = useRef<HTMLTextAreaElement>(null);
 	const photoInput = useRef<HTMLInputElement>(null);
@@ -161,6 +176,12 @@ export function Composer({
 	const steering = working && !isSlash;
 	const effectiveMode: "steer" | "queue" = canSteer ? mode : "queue";
 	const sendLabel = !steering ? "Send" : effectiveMode === "steer" ? "Steer" : "Queue";
+	const skills = useMemo(() => commands.filter(c => c.source === "skill"), [commands]);
+	const shownSkills = useMemo(() => {
+		const q = skillFilter.trim().toLowerCase();
+		if (!q) return skills;
+		return skills.filter(s => s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q));
+	}, [skills, skillFilter]);
 
 	// Fetched afresh each time the model argument is reached: the list changes with logins and provider setup.
 	useEffect(() => {
@@ -307,6 +328,15 @@ export function Composer({
 		}
 		edit(item.fill);
 		if (item.submit) void send(onPrompt, item.fill);
+	};
+
+	/** `/skill:name ` in front of the draft: what is already typed becomes the skill's arguments. */
+	const pickSkill = (skill: SlashCommandWire): void => {
+		const current = latest.current;
+		const text = `/${skill.name} ${current.draft.trimStart()}`;
+		caret.current = text.length;
+		change(text, current.attachments);
+		input.current?.focus();
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -478,40 +508,95 @@ export function Composer({
 			<div className="composer-row">
 				<ChipMenu
 					label={<Plus size={18} aria-hidden="true" />}
-					title="Add photos or files"
-					ariaLabel="Add photos or files"
+					title="Add photos, files or a skill"
+					ariaLabel="Add photos, files or a skill"
 					buttonClass="composer-add"
 					placement="up"
 					disabled={disabled}
+					onOpen={() => {
+						setAddView("root");
+						setSkillFilter("");
+					}}
 				>
-					{close => (
-						<div className="chip-list" role="listbox" aria-label="Add">
-							<button
-								type="button"
-								role="option"
-								aria-selected={false}
-								className="chip-option composer-add-option"
-								onClick={() => {
-									close();
-									photoInput.current?.click();
-								}}
-							>
-								<ImageIcon size={16} aria-hidden="true" /> Photos
-							</button>
-							<button
-								type="button"
-								role="option"
-								aria-selected={false}
-								className="chip-option composer-add-option"
-								onClick={() => {
-									close();
-									fileInput.current?.click();
-								}}
-							>
-								<FileUp size={16} aria-hidden="true" /> Add files
-							</button>
-						</div>
-					)}
+					{close =>
+						addView === "skills" ? (
+							<>
+								<button
+									type="button"
+									className="chip-option composer-add-option"
+									onClick={() => setAddView("root")}
+								>
+									<ChevronLeft size={16} aria-hidden="true" /> Skills
+								</button>
+								<input
+									className="chip-filter"
+									value={skillFilter}
+									onChange={e => setSkillFilter(e.target.value)}
+									placeholder={`Filter ${skills.length} skills`}
+									name="skill-filter"
+									autoFocus
+								/>
+								<div className="chip-list" role="listbox" aria-label="Skills">
+									{shownSkills.map(skill => (
+										<button
+											key={skill.name}
+											type="button"
+											role="option"
+											aria-selected={false}
+											className="chip-option composer-skill"
+											title={skill.description}
+											onClick={() => {
+												close();
+												pickSkill(skill);
+											}}
+										>
+											<span className="composer-skill-name">{skill.name.replace(/^skill:/, "")}</span>
+											{skill.description && <span className="composer-skill-desc">{skill.description}</span>}
+										</button>
+									))}
+									{shownSkills.length === 0 && <div className="faint">No match</div>}
+								</div>
+							</>
+						) : (
+							<div className="chip-list" role="listbox" aria-label="Add">
+								<button
+									type="button"
+									role="option"
+									aria-selected={false}
+									className="chip-option composer-add-option"
+									onClick={() => {
+										close();
+										photoInput.current?.click();
+									}}
+								>
+									<ImageIcon size={16} aria-hidden="true" /> Photos
+								</button>
+								<button
+									type="button"
+									role="option"
+									aria-selected={false}
+									className="chip-option composer-add-option"
+									onClick={() => {
+										close();
+										fileInput.current?.click();
+									}}
+								>
+									<FileUp size={16} aria-hidden="true" /> Add files
+								</button>
+								{skills.length > 0 && (
+									<button
+										type="button"
+										role="option"
+										aria-selected={false}
+										className="chip-option composer-add-option"
+										onClick={() => setAddView("skills")}
+									>
+										<Sparkles size={16} aria-hidden="true" /> Skills
+									</button>
+								)}
+							</div>
+						)
+					}
 				</ChipMenu>
 				<input
 					ref={photoInput}
