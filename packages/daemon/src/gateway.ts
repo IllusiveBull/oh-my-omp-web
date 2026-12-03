@@ -14,6 +14,8 @@ import {
 	type EnvBrokerStatus,
 	type EnvLinkMessage,
 	type GatewayFrame,
+	type GatewaySessionInfo,
+	type HeldSessionList,
 	type MachineSummary,
 	type ParsedBrowserMessage,
 	type ProjectInfo,
@@ -24,6 +26,7 @@ import {
 	type HandoffLimits,
 	type HandoffWire,
 	type SessionFacts,
+	sessionListFrame,
 	snapshotFrames,
 } from "@omp-web/protocol";
 import { GatewayStore, UnknownSessionError, type ReadReport, type StoredMachine } from "./db";
@@ -213,6 +216,8 @@ export class BrowserConn {
 	#viewing: { machine: string; sessionId: string; visible: boolean } | null = null;
 	/** Sessions this connection reads from the gateway's replica (their machine is offline), by outbox label. */
 	readonly #replicaSubs = new Map<string, { machine: string; sessionId: string }>();
+	/** Per machine: the session list this browser holds once the written frames are applied, and the newest to send. */
+	readonly #sessionLists = new Map<string, { held: HeldSessionList | null; latest: GatewaySessionInfo[] }>();
 
 	constructor(
 		private readonly gateway: Gateway,
@@ -236,14 +241,29 @@ export class BrowserConn {
 		this.#heartbeat.start();
 	}
 
-	/** A frame the gateway itself produced; list-like frames collapse while the browser is behind. */
+	/**
+	 * A frame the gateway itself produced; list-like frames collapse while the browser is behind. A session list goes out
+	 * whole the first time, then as `sessions.patch` against what this browser holds (nothing when nothing changed).
+	 */
 	sendGateway(frame: GatewayFrame): void {
+		if (frame.t === "sessions") return this.#sendSessions(frame.m, frame.sessions);
 		const text = JSON.stringify(frame);
 		if (frame.t === "machines") this.#outbox.coalesced("machines", text);
-		else if (frame.t === "sessions") this.#outbox.coalesced(`sessions:${frame.m}`, text);
 		else if (frame.t.startsWith("auth.")) this.#outbox.coalesced(frame.t, text);
 		else if (frame.t === "handoff.state") this.#outbox.coalesced("handoff.state", text);
 		else this.#outbox.control(text);
+	}
+
+	#sendSessions(machine: string, sessions: GatewaySessionInfo[]): void {
+		const list = this.#sessionLists.get(machine);
+		if (list) list.latest = sessions;
+		else this.#sessionLists.set(machine, { held: null, latest: sessions });
+		this.#outbox.deferred(`sessions:${machine}`, () => {
+			const current = this.#sessionLists.get(machine)!;
+			const { frame, held } = sessionListFrame(machine, current.held, current.latest);
+			current.held = held;
+			return frame;
+		});
 	}
 
 	/** The socket can take more: flush what the gateway queued and let paused daemons write again. */
@@ -368,6 +388,8 @@ export class BrowserConn {
 			if (oneway) return; // keystrokes for a machine that went away are dropped; the page shows it offline
 			if (message.t === "subscribe") {
 				await this.#subscribeReplica(machine, message.reqId, message.sessionId);
+			} else if (message.t === "session.history") {
+				await this.#replicaHistory(machine, message.reqId, message.sessionId, message.beforeId);
 			} else if (message.t === "unsubscribe") {
 				const label = `${machine}/${message.sessionId}`;
 				this.#replicaSubs.delete(label);
@@ -450,6 +472,22 @@ export class BrowserConn {
 				})(),
 			);
 			this.sendGateway({ t: "ack", reqId, ok: true, data: { mode: "snapshot", replica }, m: machine });
+		} catch (error) {
+			this.sendGateway({
+				t: "ack",
+				reqId,
+				ok: false,
+				error: error instanceof Error ? error.message : String(error),
+				m: machine,
+			});
+		}
+	}
+
+	/** Answers a `session.history` for an offline machine from the gateway's copy of the session. */
+	async #replicaHistory(machine: string, reqId: string, sessionId: string, beforeId: string): Promise<void> {
+		try {
+			const { session } = await this.gateway.replicaSession(machine, sessionId);
+			this.sendGateway({ t: "ack", reqId, ok: true, data: session.history(beforeId), m: machine });
 		} catch (error) {
 			this.sendGateway({
 				t: "ack",

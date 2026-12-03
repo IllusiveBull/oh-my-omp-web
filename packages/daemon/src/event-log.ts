@@ -27,10 +27,18 @@ export class EventLog {
 	#pendingUpdateSeq: number | null = null;
 	/** Seq of the retained `btw` event of each side-question topic. */
 	#btwSeq = new Map<string, number>();
-	/** Identifies this log; `seq` is only comparable within one epoch (a new log starts at 1 again, e.g. after a daemon restart). */
-	readonly epoch: string = crypto.randomUUID();
+	/**
+	 * Identifies this log; `seq` is only comparable within one epoch (a new log starts at 1 again, e.g. after a daemon
+	 * restart). Random unless the owner derives it from the content the log starts from (see `StoredSession`).
+	 */
+	readonly epoch: string;
 
-	constructor(private readonly options: EventLogOptions) {}
+	constructor(
+		private readonly options: EventLogOptions,
+		epoch: string = crypto.randomUUID(),
+	) {
+		this.epoch = epoch;
+	}
 
 	get headSeq(): number {
 		return this.#head;

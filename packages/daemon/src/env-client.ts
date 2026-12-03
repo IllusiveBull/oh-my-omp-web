@@ -410,6 +410,8 @@ export class EnvClient {
 					fromByte: msg.fromByte,
 					beforeByte: msg.beforeByte,
 				});
+			case "session.history":
+				return (await manager.view(msg.sessionId)).history(msg.beforeId);
 			case "ui.response":
 				this.#session(msg.sessionId).respondUi(msg.requestId, msg.response);
 				return undefined;

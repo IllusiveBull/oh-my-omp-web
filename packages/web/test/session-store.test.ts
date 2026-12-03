@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-wire";
 import type { SequencedEvent, SessionEvent } from "@omp-web/protocol";
 import { SessionStore } from "../src/store/session-store";
-import { emptySnapshot } from "./fixtures";
+import { emptySnapshot, userEntry } from "./fixtures";
 
 const msg = (text: string): AssistantMessage => ({
 	role: "assistant",
@@ -169,5 +169,30 @@ describe("SessionStore replica marker", () => {
 		h.store.setReplica(null);
 		h.store.applySnapshot(9, "live", emptySnapshot());
 		expect(h.store.getSnapshot()).toMatchObject({ replica: null, waiting: null, lastSeq: 9 });
+	});
+});
+
+describe("SessionStore earlier entries", () => {
+	const ids = (h: ReturnType<typeof harness>) => h.store.getSnapshot().view.entries.map(e => e.id);
+
+	test("a tail snapshot reads the page before its first entry and prepends it", () => {
+		const h = harness();
+		h.store.applySnapshot(1, "e", emptySnapshot({ entries: [userEntry("c", "c")], omitted: 2 }));
+		expect(h.store.beginEarlier()).toBe("c");
+		expect(h.store.beginEarlier()).toBeNull(); // one page at a time
+		h.store.applyEarlier("c", { entries: [userEntry("a", "a"), userEntry("b", "b")], omitted: 0 });
+		expect(ids(h)).toEqual(["a", "b", "c"]);
+		expect(h.store.getSnapshot()).toMatchObject({ omitted: 0, loadingEarlier: false });
+		expect(h.store.beginEarlier()).toBeNull(); // nothing left
+	});
+
+	test("a page for entries that were replaced meanwhile is dropped; a branch switch has nothing earlier", () => {
+		const h = harness();
+		h.store.applySnapshot(1, "e", emptySnapshot({ entries: [userEntry("c", "c")], omitted: 2 }));
+		expect(h.store.beginEarlier()).toBe("c");
+		h.store.applyEvents([other(2, { k: "entries", entries: [userEntry("x", "x")], reset: true })]);
+		h.store.applyEarlier("c", { entries: [userEntry("b", "b")], omitted: 1 });
+		expect(ids(h)).toEqual(["x"]);
+		expect(h.store.getSnapshot()).toMatchObject({ omitted: 0, loadingEarlier: false });
 	});
 });

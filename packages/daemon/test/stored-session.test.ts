@@ -105,4 +105,75 @@ describe("stored session transcript", () => {
 		expect(view.kind === "snapshot" && view.snapshot.status?.sessionFile).toBe(second);
 		expect(seen.some(e => e.ev.k === "state")).toBe(true);
 	});
+
+	test("reopening a file that did not change answers a client holding its transcript with an empty replay", async () => {
+		const path = writeSessionFile(dir, { id: "S", created: at(0), entries: entries() });
+		const open = () => StoredSession.open({ conversation: conversationOf(path, "S"), access: "free" });
+		const first = (await open()).subscribe(() => {}, 0, undefined).result;
+		if (first.kind !== "snapshot") throw new Error("expected snapshot");
+
+		const again = (await open()).subscribe(() => {}, first.seq, first.epoch).result;
+		expect(again).toEqual({ kind: "replay", events: [] });
+
+		appendFileSync(path, `${JSON.stringify(user("u3", "a2b", "more", at(7)))}\n`);
+		const changed = (await open()).subscribe(() => {}, first.seq, first.epoch).result;
+		expect(changed.kind === "snapshot" && changed.snapshot.entries.at(-1)?.id).toBe("u3");
+	});
+
+	test("a long transcript goes tail first; history pages read the rest back without splitting a call from its results", async () => {
+		const big = "x".repeat(20_000);
+		type Entry = { id: string; [key: string]: unknown };
+		const file: Entry[] = [];
+		let parent: string | null = null;
+		const push = (entry: Entry): void => {
+			file.push(entry);
+			parent = entry.id;
+		};
+		for (let i = 0; i < 60; i++) {
+			push(user(`u${i}`, parent, `question ${i}`, at(i * 10)));
+			const call = assistant(`c${i}`, parent, "", at(i * 10 + 1));
+			call.message.content = [{ type: "toolCall", id: `t${i}`, name: "read", arguments: {} }] as never;
+			push(call);
+			for (const n of [0, 1]) {
+				push({
+					type: "message",
+					id: `r${i}-${n}`,
+					parentId: parent,
+					timestamp: at(i * 10 + 2 + n),
+					message: {
+						role: "toolResult",
+						toolCallId: `t${i}`,
+						toolName: "read",
+						content: [{ type: "text", text: big }],
+						isError: false,
+						timestamp: Date.parse(at(i * 10 + 2 + n)),
+					},
+				});
+			}
+			push(assistant(`a${i}`, parent, `answer ${i}`, at(i * 10 + 5)));
+		}
+		const ids = file.map(entry => entry.id);
+		const path = writeSessionFile(dir, { id: "S", created: at(0), entries: file });
+		const stored = await StoredSession.open({ conversation: conversationOf(path, "S"), access: "free" });
+		const { result } = stored.subscribe(() => {}, 0, undefined);
+		if (result.kind !== "snapshot") throw new Error("expected snapshot");
+		const isResult = (id: string | undefined) => id?.startsWith("r") === true;
+		let omitted = result.snapshot.omitted ?? 0;
+		let held = result.snapshot.entries.map(entry => entry.id);
+		expect(omitted).toBeGreaterThan(0);
+		expect(JSON.stringify(result.snapshot.entries).length).toBeLessThan(1024 * 1024);
+		expect(omitted + held.length).toBe(ids.length);
+		expect(isResult(held[0])).toBe(false);
+
+		while (omitted > 0) {
+			const page = stored.history(held[0]!);
+			expect(page.entries.length).toBeGreaterThan(0);
+			expect(isResult(page.entries[0]?.id)).toBe(false);
+			held = [...page.entries.map(entry => entry.id), ...held];
+			omitted = page.omitted;
+			expect(omitted + held.length).toBe(ids.length);
+		}
+		expect(held).toEqual(ids);
+		expect(() => stored.history("no-such-entry")).toThrow();
+	});
 });

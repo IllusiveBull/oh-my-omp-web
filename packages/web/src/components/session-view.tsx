@@ -14,9 +14,11 @@ import {
 } from "@omp-web/protocol";
 import {
 	type ReactNode,
+	type UIEvent,
 	useCallback,
 	useEffect,
 	useEffectEvent,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -111,6 +113,8 @@ interface Props {
 
 /** Slash command output arrives as notices and can be long and multi-line. */
 const NOTICE_MAX_CHARS = 2000;
+/** Within this distance of the top of the transcript, the page of entries before it is read. */
+const EARLIER_TRIGGER_PX = 80;
 /** How long a sidebar choice must stand before a fresh session moves to it (one move per settled choice, not per click). */
 const SIDEBAR_SETTLE_MS = 300;
 
@@ -138,10 +142,8 @@ export function SessionView({
 		client.open(machine, sessionId);
 		return () => client.release(machine, sessionId);
 	}, [client, machine, sessionId]);
-	const { view, draft, attachments, loading, lost, attention, replica } = useSyncExternalStore(
-		store.subscribe,
-		store.getSnapshot,
-	);
+	const { view, draft, attachments, loading, lost, attention, replica, omitted, loadingEarlier, earlierError } =
+		useSyncExternalStore(store.subscribe, store.getSnapshot);
 	const status = view.status;
 	const promptHistory = useMemo(
 		() =>
@@ -221,7 +223,39 @@ export function SessionView({
 	const shownEntries = useMemo(() => presentEntries(view.entries), [view.entries]);
 	useToolPathLinks(transcriptRef, toolLinks);
 	useTranscriptTimes(transcriptRef, shownEntries);
-	const tail = useTranscriptTail(transcriptRef, view.entries.length + (view.stream ? 1 : 0));
+	// Entries read from before the tail are not news: count everything the transcript has, read or not.
+	const tail = useTranscriptTail(transcriptRef, omitted + view.entries.length + (view.stream ? 1 : 0));
+	// A long transcript arrives tail first; reaching the top of everything shown (upstream reveals its own hidden rows
+	// first) reads the page before it, which lands above what the reader looks at: that stays in place (its distance
+	// from the bottom).
+	const earlierAnchor = useRef<number | null>(null);
+	const loadEarlier = useCallback((): void => {
+		const state = store.getSnapshot();
+		if (state.omitted === 0 || state.loadingEarlier) return;
+		const scroller = transcriptRef.current?.querySelector(".tr-root");
+		earlierAnchor.current = scroller ? scroller.scrollHeight - scroller.scrollTop : null;
+		void client.loadEarlier(machine, sessionId);
+	}, [store, client, machine, sessionId]);
+	useLayoutEffect(() => {
+		const distance = earlierAnchor.current;
+		if (distance === null || loadingEarlier) return;
+		earlierAnchor.current = null;
+		const scroller = transcriptRef.current?.querySelector(".tr-root");
+		if (scroller) scroller.scrollTop = scroller.scrollHeight - distance;
+	}, [view.entries, loadingEarlier]);
+	// A tail too short to scroll gives the reader no top to reach.
+	useEffect(() => {
+		const scroller = transcriptRef.current?.querySelector(".tr-root");
+		if (omitted > 0 && earlierError === null && scroller && scroller.scrollHeight <= scroller.clientHeight) {
+			loadEarlier();
+		}
+	}, [omitted, earlierError, view.entries, loadEarlier]);
+	const onTranscriptScroll = (event: UIEvent<HTMLDivElement>): void => {
+		const target = event.target as Element;
+		if (omitted === 0 || earlierError !== null) return;
+		if (!target.classList.contains("tr-root") || target.scrollTop > EARLIER_TRIGGER_PX) return;
+		if (target.querySelector(".tr-earlier") === null) loadEarlier();
+	};
 
 	// An extension's title replaces the tab title while this session is shown.
 	useEffect(() => {
@@ -344,7 +378,7 @@ export function SessionView({
 	const hosted = !readOnly && !loading;
 	// Until its first message a session can still move to another project or worktree (as a new session there: omp's
 	// directory is fixed for a process). The status line offers it in place of the directory.
-	const fresh = hosted && !view.working && !view.entries.some(e => e.type === "message");
+	const fresh = hosted && !view.working && omitted === 0 && !view.entries.some(e => e.type === "message");
 	const here: Selection = { machine, project: info?.projectRoot ?? "", worktree: info?.worktreeRoot ?? "" };
 	const [moveError, setMoveError] = useState<string | null>(null);
 	// Pending relocation of a fresh session (starting a new agent process takes seconds), by the move generation that started it.
@@ -503,7 +537,7 @@ export function SessionView({
 			)}
 			<div className="session-body">
 				<div className="session-main">
-					<div className="session-transcript" ref={transcriptRef}>
+					<div className="session-transcript" ref={transcriptRef} onScrollCapture={onTranscriptScroll}>
 						{offline && loading ? (
 							<div className="session-offline-empty">
 								{copyPending
@@ -512,6 +546,19 @@ export function SessionView({
 							</div>
 						) : (
 							<>
+								{(loadingEarlier || earlierError !== null) && (
+									<button
+										type="button"
+										className="transcript-earlier"
+										disabled={loadingEarlier}
+										title={earlierError ?? undefined}
+										onClick={loadEarlier}
+									>
+										{loadingEarlier
+											? `loading earlier messages… (${omitted.toLocaleString("en-US")} more)`
+											: "earlier messages failed to load: retry"}
+									</button>
+								)}
 								<Transcript
 									entries={shownEntries}
 									stream={view.stream}

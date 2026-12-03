@@ -12,7 +12,7 @@ import { GatewayStore } from "../src/db";
 import { Gateway, type BrowserConn, type BrowserSocket, type EnvPeer } from "../src/gateway";
 import type { LinkEnd } from "../src/link-end";
 import type { OutboxLimits } from "../src/outbox";
-import { HELLO } from "./gateway-harness";
+import { HELLO, SessionListFolder } from "./gateway-harness";
 
 class FakeLink implements LinkEnd {
 	sent: string[] = [];
@@ -56,8 +56,12 @@ class FakeBrowser implements BrowserSocket {
 	terminate(): void {
 		this.terminated = true;
 	}
+	/** Parsed frames, session-list patches folded into whole lists (see {@link SessionListFolder}). */
 	get frames(): ServerMessage[] {
-		return this.sent.filter(t => t !== PING_FRAME && t !== PONG_FRAME).map(t => JSON.parse(t) as ServerMessage);
+		const lists = new SessionListFolder();
+		return this.sent
+			.filter(t => t !== PING_FRAME && t !== PONG_FRAME)
+			.map(t => lists.fold(JSON.parse(t) as ServerMessage));
 	}
 }
 

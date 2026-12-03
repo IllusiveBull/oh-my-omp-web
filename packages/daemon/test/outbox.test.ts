@@ -74,6 +74,27 @@ describe("client outbox under backpressure", () => {
 		expect(tags(socket).indexOf("tool")).toBeLessThan(tags(socket).indexOf("ulast"));
 	});
 
+	test("a deferred frame is built only when written, from the newest state, and may turn out to be nothing", () => {
+		const { socket, outbox, drain } = harness();
+		for (let i = 0; i < 12; i++) outbox.event("s", frame(`fill${i}`));
+		let state = "v1";
+		let builds = 0;
+		const build = () => {
+			builds++;
+			return state === "same" ? null : frame(state);
+		};
+		outbox.deferred("list", build);
+		state = "v2";
+		outbox.deferred("list", build);
+		for (let i = 0; i < 10; i++) drain();
+		expect(tags(socket).filter(t => t?.startsWith("v"))).toEqual(["v2"]);
+		expect(builds).toBe(1);
+
+		state = "same";
+		outbox.deferred("list", build);
+		expect(tags(socket).filter(t => t?.startsWith("v"))).toEqual(["v2"]);
+	});
+
 	test("past the queue cap the queued events are discarded and the client is resynced with fresh snapshots once it drains", () => {
 		const { socket, outbox, resyncs, drain } = harness();
 		for (let i = 0; i < 300; i++) outbox.event(i % 2 ? "a" : "b", frame(`e${i}`, 100));
