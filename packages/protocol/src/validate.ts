@@ -265,6 +265,8 @@ function parseClientRecord(raw: Rec): ClientMessage {
 			if (typeof raw.args !== "string") throw new Error('session.loop: "args" must be a string');
 			return { t: "session.loop", reqId, sessionId: str(raw, "sessionId"), args: raw.args };
 		}
+		case "session.history":
+			return { t: "session.history", reqId, sessionId: str(raw, "sessionId"), beforeId: str(raw, "beforeId") };
 		case "session.agent_transcript": {
 			const byte = (key: "fromByte" | "beforeByte"): number | undefined => {
 				const value = raw[key];

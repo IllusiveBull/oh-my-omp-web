@@ -10,6 +10,7 @@ import {
 	defaultCapabilities,
 	emptySessionView,
 	selectActiveBranch,
+	type SessionHistoryPage,
 	type SessionInfo,
 	type SessionStatus,
 } from "@omp-web/protocol";
@@ -44,6 +45,20 @@ function fileSignature(path: string): string {
 	if (!path) return "";
 	const stat = statSync(path);
 	return `${stat.mtimeMs}:${stat.size}`;
+}
+
+/** Part of every content-derived epoch: a client never keeps entries rendered by another daemon process (or version). */
+const PROCESS_EPOCH = crypto.randomUUID();
+
+/**
+ * The epoch of a stored session's log, derived from what its view is seeded from: reopening a file that did not change
+ * yields the same epoch, so a client that still holds the transcript resubscribes with a (usually empty) replay
+ * instead of a whole snapshot. Antigravity transcripts also read other files (usage database, local reads): random.
+ */
+function contentEpoch(conversation: Conversation, loaded: Loaded, replica: boolean): string | undefined {
+	if (conversation.backend === "antigravity" || !loaded.signature) return undefined;
+	const key = JSON.stringify([conversation.path, loaded.signature, replica, loaded.status]);
+	return `${PROCESS_EPOCH}:${Bun.hash(key).toString(36)}`;
 }
 
 /** The list entry of a conversation that no process of this daemon runs. */
@@ -107,7 +122,11 @@ export class StoredSession implements SessionHandle {
 	private constructor(options: StoredSessionOptions, loaded: Loaded) {
 		this.#replica = options.replica === true;
 		const now = options.now ?? Date.now;
-		this.#channel = new ViewChannel({ log: options.log, now });
+		this.#channel = new ViewChannel({
+			log: options.log,
+			now,
+			epoch: contentEpoch(options.conversation, loaded, this.#replica),
+		});
 		this.#conversation = options.conversation;
 		this.#access = options.access;
 		this.#loaded = loaded;
@@ -227,6 +246,10 @@ export class StoredSession implements SessionHandle {
 		epoch: string | undefined,
 	): { result: SubscribeResult; unsubscribe: () => void } {
 		return this.#channel.subscribe(listener, lastSeq, epoch);
+	}
+
+	history(beforeId: string): SessionHistoryPage {
+		return this.#channel.history(beforeId);
 	}
 
 	/** Index refresh: new lease state, and possibly a newer copy of the conversation (then {@link refresh} reloads from it). */

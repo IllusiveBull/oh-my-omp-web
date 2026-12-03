@@ -9,6 +9,7 @@ export * from "./link";
 export * from "./messages";
 export * from "./push";
 export * from "./relay";
+export * from "./session-list";
 export * from "./session-search";
 export * from "./session-view";
 export * from "./snapshot-frames";

@@ -24,6 +24,7 @@ import {
 	type SessionBackend,
 	type SessionCapabilities,
 	type SessionEvent,
+	type SessionHistoryPage,
 	type SessionInfo,
 	type SessionOptions,
 	type SessionStatus,
@@ -344,6 +345,10 @@ export class HostedSession implements SessionHandle {
 		epoch: string | undefined,
 	): { result: SubscribeResult; unsubscribe: () => void } {
 		return this.#channel.subscribe(listener, lastSeq, epoch);
+	}
+
+	history(beforeId: string): SessionHistoryPage {
+		return this.#channel.history(beforeId);
 	}
 
 	async prompt(message: string, images?: ImageContent[]): Promise<void> {

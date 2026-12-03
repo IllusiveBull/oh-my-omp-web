@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { dirname } from "node:path";
+import type { SessionHistoryPage } from "@omp-web/protocol";
 import { FakeSource, loadTurn, replayTurn } from "./fake-source";
 import { Harness, SELF, makeRepo, sig, type TestClient } from "./gateway-harness";
 import { assistant, turns, writeSessionFile } from "./session-files";
@@ -316,7 +317,7 @@ describe("gateway relay of controls and large sessions", () => {
 		expect(source.subscriptionCalls).toEqual(["progress", "off"]);
 	});
 
-	test("a snapshot of a large session arrives in bounded frames and assembles to exactly the daemon's view", async () => {
+	test("a large session arrives tail first in bounded frames; history pages through the gateway read back exactly the daemon's view", async () => {
 		const history = Array.from({ length: 60 }, (_, i) =>
 			assistant(`a${i}`, i === 0 ? null : `a${i - 1}`, `${i} ${"z".repeat(20_000)}`, "2026-11-01T10:00:00.000Z"),
 		);
@@ -329,12 +330,22 @@ describe("gateway relay of controls and large sessions", () => {
 			const c = await big.connect();
 			const id = await big.createSession(c);
 			await c.call({ t: "subscribe", sessionId: id, lastSeq: 0 });
-			await c.until(() => c.view.entries.length === 60);
+			await c.until(() => c.snapshots === 1);
 			const raw = c.rawFrames.filter(f => f.includes('"snapshot.'));
-			expect(raw.length).toBeGreaterThan(8);
+			expect(raw.length).toBeGreaterThan(4);
 			expect(Math.max(...raw.map(f => f.length))).toBeLessThan(100_000 + 20_500 + 400);
-			expect(c.snapshots).toBe(1);
-			expect(c.view.entries.map(e => e.id)).toEqual(history.map(e => e.id));
+			expect(c.omitted).toBeGreaterThan(0);
+			expect(c.omitted + c.view.entries.length).toBe(60);
+
+			let entries = [...c.view.entries];
+			let omitted = c.omitted;
+			while (omitted > 0) {
+				const ack = await c.call({ t: "session.history", sessionId: id, beforeId: entries[0]!.id });
+				const page = ack.data as SessionHistoryPage;
+				entries = [...page.entries, ...entries];
+				omitted = page.omitted;
+			}
+			expect(entries.map(e => e.id)).toEqual(history.map(e => e.id));
 		} finally {
 			await big.stop();
 		}

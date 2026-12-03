@@ -5,6 +5,7 @@ import {
 	type ReplicaInfo,
 	type SequencedEvent,
 	type SessionEvent,
+	type SessionHistoryPage,
 	type SessionSnapshot,
 	type SessionView,
 } from "@omp-web/protocol";
@@ -58,6 +59,12 @@ export interface SessionState {
 	replica: ReplicaInfo | null;
 	/** Undismissed attention items, newest last, each identified by the seq of its event. Cleared by a snapshot. */
 	attention: readonly AttentionItem[];
+	/** Committed entries before the first of `view.entries` not read yet (a long transcript arrives tail first). */
+	omitted: number;
+	/** A page of earlier entries is being read. */
+	loadingEarlier: boolean;
+	/** Why the last read of earlier entries failed; cleared by the next attempt. */
+	earlierError: string | null;
 }
 
 /** High-rate events whose publish may wait for the next animation frame; every other event publishes synchronously. */
@@ -93,6 +100,9 @@ export class SessionStore {
 		waiting: null,
 		replica: null,
 		attention: [],
+		omitted: 0,
+		loadingEarlier: false,
+		earlierError: null,
 	};
 	#published: SessionState = this.#state;
 	#listeners = new Set<() => void>();
@@ -139,7 +149,39 @@ export class SessionStore {
 			waiting: this.#state.replica === null ? null : this.#state.waiting,
 			replica: this.#state.replica,
 			attention: [],
+			omitted: snapshot.omitted ?? 0,
+			loadingEarlier: false,
+			earlierError: null,
 		};
+		this.#publish();
+	}
+
+	/**
+	 * Starts reading the page of entries before the first one held: returns that entry's id to ask for, or null when
+	 * nothing is left before it or a page is already being read.
+	 */
+	beginEarlier(): string | null {
+		const first = this.#state.view.entries[0];
+		if (this.#state.omitted === 0 || this.#state.loadingEarlier || !first) return null;
+		this.#state = { ...this.#state, loadingEarlier: true, earlierError: null };
+		this.#publish();
+		return first.id;
+	}
+
+	/** The page before entry `beforeId` arrived; dropped when the entries were replaced meanwhile (snapshot, branch switch). */
+	applyEarlier(beforeId: string, page: SessionHistoryPage): void {
+		const { view } = this.#state;
+		const current = view.entries[0]?.id === beforeId && this.#state.omitted > 0;
+		this.#state = {
+			...this.#state,
+			...(current ? { view: { ...view, entries: [...page.entries, ...view.entries] }, omitted: page.omitted } : {}),
+			loadingEarlier: false,
+		};
+		this.#publish();
+	}
+
+	failEarlier(error: string): void {
+		this.#state = { ...this.#state, loadingEarlier: false, earlierError: error };
 		this.#publish();
 	}
 
@@ -147,11 +189,14 @@ export class SessionStore {
 		let view = this.#state.view;
 		let attention = this.#state.attention;
 		let lastSeq = this.#state.lastSeq;
+		let omitted = this.#state.omitted;
 		let urgent = false;
 		let applied = false;
 		for (const { seq, ev } of events) {
 			if (seq <= lastSeq) continue; // duplicate from a replay overlapping live delivery
 			view = applySessionEvent(view, ev, this.now());
+			// A branch switch carries the whole new branch.
+			if (ev.k === "entries" && ev.reset) omitted = 0;
 			const item = toAttention(seq, ev);
 			if (item) attention = [...attention, item].slice(-MAX_ATTENTION);
 			lastSeq = seq;
@@ -159,7 +204,7 @@ export class SessionStore {
 			if (!isCoalescable(ev)) urgent = true;
 		}
 		if (!applied) return;
-		this.#state = { ...this.#state, view, attention, lastSeq, loading: false };
+		this.#state = { ...this.#state, view, attention, lastSeq, omitted, loading: false };
 		if (urgent) this.#publish();
 		else this.#scheduleFrame();
 	}

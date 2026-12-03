@@ -230,6 +230,25 @@ textarea:focus {
 	background: var(--panel);
 	border-color: var(--fg-faint);
 }
+/* Reading the page of a long transcript before what is shown (it arrives tail first): a pill over the transcript's top. */
+.transcript-earlier {
+	position: absolute;
+	top: 8px;
+	left: 50%;
+	z-index: 1;
+	transform: translateX(-50%);
+	padding: 4px 12px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--panel);
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	cursor: pointer;
+}
+.transcript-earlier:disabled {
+	cursor: default;
+}
 /* Upstream keeps CJK runs unbroken (`word-break: keep-all`) and relies on `overflow-wrap: break-word` for emergency breaks,
  * but that does not lower min-content: a custom message (shrink-to-fit `.tr-custom`) with one long CJK line or URL grew to
  * ~2000 px and was clipped at a 390 px viewport. `anywhere` does lower it; the bounds keep the block (and a `pre` inside it,

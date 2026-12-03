@@ -1,4 +1,5 @@
 import {
+	applySessionsPatch,
 	type Ack,
 	type AuthAccountsWire,
 	type AuthMessage,
@@ -17,6 +18,7 @@ import {
 	type ReadMessage,
 	type ServerMessage,
 	SnapshotAssembler,
+	type SessionHistoryPage,
 	type UsageWire,
 } from "@omp-web/protocol";
 import { ackedReplica } from "../lib/ack";
@@ -291,6 +293,21 @@ export class DaemonClient {
 		if (open) this.#agentsWatched.add(key);
 		else this.#agentsWatched.delete(key);
 		if (this.#live.has(key)) void this.request(machine, { t: "session.agents", sessionId: id, open });
+	}
+
+	/**
+	 * Reads the page of the session's transcript before the entries held (a long transcript arrives tail first) and
+	 * prepends it. No-op while a page is being read or nothing is left; a failure is kept in the store's `earlierError`.
+	 */
+	async loadEarlier(machine: string, id: string): Promise<void> {
+		const key = keyOf(machine, id);
+		const store = this.#replicas.get(key)?.store;
+		const beforeId = store?.beginEarlier() ?? null;
+		if (!store || beforeId === null) return;
+		const request: ClientRequest = { t: "session.history", sessionId: id, beforeId };
+		const ack = await this.#relay(machine, request, REQUEST_TIMEOUT_MS, this.#viaGateway.has(key));
+		if (ack.ok) store.applyEarlier(beforeId, ack.data as SessionHistoryPage);
+		else store.failEarlier(ack.error);
 	}
 
 	/** Sends `request` to the machine's daemon through the gateway. An offline machine fails at once, nothing is sent. */
@@ -612,12 +629,14 @@ export class DaemonClient {
 				break;
 			}
 			case "sessions":
-				this.#setState({ sessions: { ...this.#state.sessions, [message.m]: message.sessions } });
-				// A session of an offline machine may just have been announced as copied: its copy can be opened now.
-				if (this.#machinesFresh && this.#machine(message.m)?.online === false) {
-					for (const replica of this.#replicasOf(message.m)) this.#subscribeCopy(replica);
-				}
+				this.#setSessions(message.m, message.sessions);
 				break;
+			case "sessions.patch": {
+				// The gateway patches only a list it sent whole on this socket first.
+				const current = this.#state.sessions[message.m];
+				if (current) this.#setSessions(message.m, applySessionsPatch(current, message));
+				break;
+			}
 			case "ack": {
 				const pending = this.#pending.get(message.reqId);
 				if (!pending) break;
@@ -647,6 +666,14 @@ export class DaemonClient {
 				store.applyEvents(message.events);
 				break;
 			}
+		}
+	}
+
+	#setSessions(machine: string, sessions: readonly GatewaySessionInfo[]): void {
+		this.#setState({ sessions: { ...this.#state.sessions, [machine]: sessions } });
+		// A session of an offline machine may just have been announced as copied: its copy can be opened now.
+		if (this.#machinesFresh && this.#machine(machine)?.online === false) {
+			for (const replica of this.#replicasOf(machine)) this.#subscribeCopy(replica);
 		}
 	}
 

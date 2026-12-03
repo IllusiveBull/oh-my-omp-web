@@ -42,7 +42,15 @@ export const DEFAULT_OUTBOX_LIMITS: OutboxLimits = {
 type Item =
 	| { kind: "control"; frame: string; bytes: number }
 	| { kind: "event"; sessionId: string; frame: string; bytes: number }
-	| { kind: "coalesced"; key: string; sessionId?: string; frame: string; bytes: number; dead: boolean }
+	| {
+			kind: "coalesced";
+			key: string;
+			sessionId?: string;
+			/** The frame, or (deferred) how to build it when it is written; null then means there is nothing to send. */
+			frame: string | (() => string | null);
+			bytes: number;
+			dead: boolean;
+	  }
 	| { kind: "snapshot"; sessionId: string; frames: Iterator<string> };
 
 export class Outbox {
@@ -96,12 +104,30 @@ export class Outbox {
 	coalesced(key: string, frame: string, sessionId?: string): void {
 		if (this.#closed || (sessionId !== undefined && this.#stale.has(sessionId))) return;
 		if (this.#queue.length === 0 && this.#writable()) return this.#write(frame);
+		this.#enqueueCoalesced(key, frame, frame.length, sessionId);
+	}
+
+	/**
+	 * Like {@link coalesced}, but the frame is built when it is written (`null`: nothing to send): a sender that diffs
+	 * against what the client already has sees exactly the frames written before. Holds no serialization while queued.
+	 */
+	deferred(key: string, build: () => string | null): void {
+		if (this.#closed) return;
+		if (this.#queue.length === 0 && this.#writable()) {
+			const frame = build();
+			if (frame !== null) this.#write(frame);
+			return;
+		}
+		this.#enqueueCoalesced(key, build, 0);
+	}
+
+	#enqueueCoalesced(key: string, frame: string | (() => string | null), bytes: number, sessionId?: string): void {
 		const previous = this.#latest.get(key);
 		if (previous) {
 			previous.dead = true;
 			this.#queuedBytes -= previous.bytes;
 		}
-		const item = { kind: "coalesced" as const, key, sessionId, frame, bytes: frame.length, dead: false };
+		const item = { kind: "coalesced" as const, key, sessionId, frame, bytes, dead: false };
 		this.#latest.set(key, item);
 		this.#enqueueEvent(item);
 	}
@@ -144,6 +170,9 @@ export class Outbox {
 				if (item.dead) continue;
 				this.#queuedBytes -= item.bytes;
 				if (this.#latest.get(item.key) === item) this.#latest.delete(item.key);
+				const frame = typeof item.frame === "string" ? item.frame : item.frame();
+				if (frame !== null) this.#write(frame);
+				continue;
 			}
 			this.#write(item.frame);
 		}

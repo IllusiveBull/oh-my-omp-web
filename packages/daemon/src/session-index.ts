@@ -79,6 +79,11 @@ async function newestCopy(members: readonly DiskSession[]): Promise<DiskSession>
 const TAIL_BYTES = 16 * 1024;
 /** Last activity per file, by path, valid while the file's mtime and size are unchanged. */
 const activityCache = new Map<string, { mtime: number; size: number; at: number }>();
+/**
+ * How much of the first prompt a listed session carries (as Antigravity's previews): the list shows its first line, and
+ * a search reads the whole prompt from `searchText`. Untrimmed, previews made up most of a session list's bytes.
+ */
+const PREVIEW_CHARS = 200;
 
 /**
  * When the file last changed in a way a reader cares about: its mtime, unless the file ends in the `session_exit`
@@ -152,7 +157,7 @@ export async function foldConversations(sessions: readonly DiskSession[]): Promi
 			files: members.length,
 			cwd: head.cwd,
 			title,
-			preview: first?.firstMessage,
+			preview: first?.firstMessage.slice(0, PREVIEW_CHARS),
 			createdAt: Math.min(...members.map(m => m.created.getTime()).filter(Number.isFinite), Date.now()),
 			modifiedAt: Math.max(...(await Promise.all(members.map(lastActivity)))),
 			messageCount: head.messageCount,

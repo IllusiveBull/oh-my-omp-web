@@ -5,6 +5,7 @@ import {
 	AUTH_COOKIE,
 	PROTOCOL_VERSION,
 	SnapshotAssembler,
+	applySessionsPatch,
 	applySessionEvent,
 	emptySessionView,
 	fromSnapshot,
@@ -13,6 +14,7 @@ import {
 	type AuthFrame,
 	type AuthMessage,
 	type DaemonHello,
+	type GatewaySessionInfo,
 	type EnvFrame,
 	type ReadMessage,
 	type SequencedEvent,
@@ -282,11 +284,29 @@ interface Ack {
 	m?: string;
 }
 
+/**
+ * Folds session-list frames the way the web client does: each `sessions.patch` becomes the `sessions` frame of the whole
+ * list it leaves the browser with, so a test reads the list from the newest `sessions` frame of a machine.
+ */
+export class SessionListFolder {
+	readonly #lists = new Map<string, GatewaySessionInfo[]>();
+
+	fold(frame: ServerMessage): ServerMessage {
+		if (frame.t === "sessions") this.#lists.set(frame.m, frame.sessions);
+		if (frame.t !== "sessions.patch") return frame;
+		const sessions = applySessionsPatch(this.#lists.get(frame.m) ?? [], frame);
+		this.#lists.set(frame.m, sessions);
+		return { t: "sessions", m: frame.m, sessions };
+	}
+}
+
 /** Minimal browser: folds the frames of one machine the way the web client does. */
 export class TestClient {
 	frames: ServerMessage[] = [];
 	rawFrames: string[] = [];
 	view: SessionView = emptySessionView;
+	/** Entries before the first of `view.entries` that the last snapshot left out (see `session.history`). */
+	omitted = 0;
 	lastSeq = 0;
 	epoch: string | undefined;
 	updateFrames = 0;
@@ -294,6 +314,7 @@ export class TestClient {
 	closedWith: { code: number; reason: string } | null = null;
 	#seq = 0;
 	#assembler = new SnapshotAssembler();
+	#lists = new SessionListFolder();
 	#waiters: (() => void)[] = [];
 
 	private constructor(
@@ -311,7 +332,7 @@ export class TestClient {
 				return;
 			}
 			this.rawFrames.push(text);
-			const m = JSON.parse(text) as ServerMessage;
+			const m = this.#lists.fold(JSON.parse(text) as ServerMessage);
 			this.frames.push(m);
 			if (
 				"m" in m &&
@@ -321,6 +342,7 @@ export class TestClient {
 				const assembled = this.#assembler.push(m as EnvFrame);
 				if (assembled && assembled !== "incomplete") {
 					this.view = fromSnapshot(assembled.snapshot);
+					this.omitted = assembled.snapshot.omitted ?? 0;
 					this.lastSeq = assembled.seq;
 					this.epoch = assembled.epoch;
 					this.snapshots++;

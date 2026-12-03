@@ -14,6 +14,7 @@ import type { AuthFrame, AuthMessage, EnvBrokerStatus, UsageReportWire } from ".
 import type { FilesClientMessage, FilesErrorCode } from "./files";
 import type { HandoffFrame, HandoffMessage, ThreadHop } from "./handoff";
 import type { TerminalClientMessage, TerminalEnvFrame } from "./terminal";
+import type { SessionsPatch } from "./session-list";
 import type {
 	AgentEvent,
 	AgentSnapshot,
@@ -24,7 +25,7 @@ import type {
 } from "@oh-my-pi/pi-wire";
 
 /** Bumped on any incompatible change to the frames below. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 // ---------------------------------------------------------------------------
 // Sessions
@@ -405,6 +406,13 @@ export interface SubagentTranscript {
 	reset: boolean;
 }
 
+/** Ack data of `session.history`: the committed entries right before the requested one, oldest first. */
+export interface SessionHistoryPage {
+	entries: SessionEntry[];
+	/** Entries before the first of `entries` that are still not read (0: the page reaches the start). */
+	omitted: number;
+}
+
 /** An image attached to a message (pasted into the composer); omp resizes it for the model. */
 export interface ImageWire {
 	/** Base64 of the bytes. */
@@ -628,7 +636,10 @@ export interface SequencedEvent {
 
 /** JSON-safe form of the folded session state (see `session-view.ts`). */
 export interface SessionSnapshot {
+	/** The newest committed entries; a long transcript's earlier ones are left out (see `omitted`). */
 	entries: SessionEntry[];
+	/** Committed entries before the first of `entries` that the snapshot leaves out: read them with `session.history`. */
+	omitted?: number;
 	stream: AssistantMessage | null;
 	streamDone: boolean;
 	activeTools: ActiveToolWire[];
@@ -779,6 +790,11 @@ export type ClientMessage =
 			beforeByte?: number;
 	  }
 	/**
+	 * The committed entries right before entry `beforeId` of the session's current transcript, a page of them. Acks a
+	 * {@link SessionHistoryPage}; fails when the transcript no longer holds `beforeId` (its branch was switched).
+	 */
+	| { t: "session.history"; reqId: string; sessionId: string; beforeId: string }
+	/**
 	 * Registers a git repository as a project on the machine: `path` is resolved (symlinks) and must be a directory inside
 	 * a git worktree with at least one commit; the project root is that worktree's top level. Acks a {@link ProjectInfo}.
 	 */
@@ -920,8 +936,13 @@ export type GatewayFrame =
 	| HandoffFrame
 	/** Every machine, replaced wholesale on each change. Reconnecting daemons change `linkId` (see {@link MachineInfo}). */
 	| { t: "machines"; machines: MachineSummary[] }
-	/** One machine's session list, replaced wholesale; for an offline machine it is the gateway's cached copy. */
+	/**
+	 * One machine's session list, whole: the first list a connection gets of a machine. For an offline machine it is the
+	 * gateway's cached copy. Later changes on the same connection arrive as `sessions.patch` against it.
+	 */
 	| { t: "sessions"; m: string; sessions: GatewaySessionInfo[] }
+	/** What changed in a machine's session list since the last `sessions`/`sessions.patch` this connection got. */
+	| SessionsPatch
 	/** Answer to a request the gateway handled itself (`read`) or could not forward (machine offline). */
 	| { t: "ack"; reqId: string; ok: true; data?: unknown; m?: string }
 	| { t: "ack"; reqId: string; ok: false; error: string; code?: AckErrorCode; m?: string };
