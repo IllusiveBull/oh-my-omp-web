@@ -40,7 +40,7 @@ export function ImageViewer(): ReactNode {
 	const [gallery, setGallery] = useState<Gallery | null>(null);
 	const [actual, setActual] = useState(false);
 	const dialog = useRef<HTMLDivElement>(null);
-	const touchX = useRef<number | null>(null);
+	const touchStart = useRef<{ x: number; y: number } | null>(null);
 	const open = gallery !== null;
 	const onModalKeyDown = useModalFocus(dialog, { open, initialFocus: ".imgv-close" });
 
@@ -110,14 +110,21 @@ export function ImageViewer(): ReactNode {
 				className={`imgv-stage${actual ? " imgv-stage--actual" : ""}`}
 				onClick={e => e.target === e.currentTarget && close()}
 				onTouchStart={e => {
-					touchX.current = e.touches.length === 1 ? e.touches[0]!.clientX : null;
+					touchStart.current =
+						e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null;
 				}}
 				onTouchEnd={e => {
-					const start = touchX.current;
-					touchX.current = null;
-					if (start === null || actual || !many) return;
-					const dx = e.changedTouches[0]!.clientX - start;
-					if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+					const start = touchStart.current;
+					touchStart.current = null;
+					if (!start || actual || !many) return;
+					const touch = e.changedTouches[0];
+					if (!touch) return;
+					const dx = touch.clientX - start.x;
+					const dy = touch.clientY - start.y;
+					if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+				}}
+				onTouchCancel={() => {
+					touchStart.current = null;
 				}}
 			>
 				<img

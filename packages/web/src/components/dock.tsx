@@ -1,5 +1,5 @@
 import { FileDiff, Folder, List, type LucideIcon, MessageCircleQuestionMark, SquareTerminal, X } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChangeStats } from "../lib/files";
 import type { DockTab } from "../lib/route";
 import { changeSummary, DiffLines } from "./files/diff-stat";
@@ -125,6 +125,17 @@ interface DockProps {
 export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 	const label = ITEMS.find(i => i.tab === tab)!.label;
 	const [width, setWidth] = useState(storedWidth);
+	const dragCleanup = useRef<(() => void) | null>(null);
+
+	useEffect(() => () => dragCleanup.current?.(), []);
+
+	useEffect(() => {
+		const onResize = (): void => {
+			setWidth(w => Math.min(w, maxWidth()));
+		};
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
 
 	const max = maxWidth();
 	const clampedWidth = Math.min(width, max);
@@ -153,22 +164,30 @@ export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 	const startResize = (e: PointerEvent<HTMLDivElement>): void => {
 		if (e.button !== 0) return;
 		e.preventDefault();
+		dragCleanup.current?.();
 		const handle = e.currentTarget;
-		handle.setPointerCapture(e.pointerId);
+		handle.setPointerCapture?.(e.pointerId);
 		let next = clampedWidth;
 		const move = (ev: globalThis.PointerEvent): void => {
 			next = Math.min(maxWidth(), Math.max(MIN_WIDTH, window.innerWidth - ev.clientX));
 			setWidth(next);
 		};
-		const end = (): void => {
+		const cleanup = (): void => {
 			handle.removeEventListener("pointermove", move);
 			handle.removeEventListener("pointerup", end);
 			handle.removeEventListener("pointercancel", end);
+			handle.removeEventListener("lostpointercapture", end);
+			dragCleanup.current = null;
+		};
+		const end = (): void => {
+			cleanup();
 			saveWidth(next);
 		};
+		dragCleanup.current = cleanup;
 		handle.addEventListener("pointermove", move);
 		handle.addEventListener("pointerup", end);
 		handle.addEventListener("pointercancel", end);
+		handle.addEventListener("lostpointercapture", end);
 	};
 
 	return (

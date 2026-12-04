@@ -850,6 +850,7 @@ ol.uireq-text {
 	user-select: none;
 }
 .tr-copy {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -864,6 +865,11 @@ ol.uireq-text {
 	transition:
 		background-color 120ms,
 		color 120ms;
+}
+.tr-copy::after {
+	content: "";
+	position: absolute;
+	inset: -3px;
 }
 .tr-copy:hover {
 	background: var(--selected);
@@ -897,8 +903,9 @@ ol.uireq-text {
 	.btn--small {
 		min-height: 40px;
 	}
-	.chip--button {
-		min-height: 32px;
+	.chip--button,
+	.status-line .chip--button {
+		min-height: 36px;
 	}
 	.chip-pop {
 		left: calc(12px + env(safe-area-inset-left));
@@ -1160,7 +1167,7 @@ ol.uireq-text {
 .status-seg,
 .status-line .chip {
 	box-sizing: border-box;
-	height: 24px;
+	min-height: 24px;
 	white-space: nowrap;
 }
 .status-line .chip {
@@ -1519,5 +1526,25 @@ button.tr-think-head {
 		right: -12px;
 		width: 32px;
 		height: 32px;
+	}
+	.composer-image-remove::after {
+		content: "";
+		position: absolute;
+		inset: -6px;
+	}
+	.tr-copy::after {
+		inset: -13px;
+	}
+	.transcript-jump {
+		width: 44px;
+		height: 44px;
+	}
+	.composer-actions .send-mode {
+		min-width: 40px;
+		min-height: 40px;
+	}
+	.chip--button,
+	.status-line .chip--button {
+		min-height: 36px;
 	}
 }

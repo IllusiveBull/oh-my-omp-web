@@ -716,6 +716,9 @@
 	.btn {
 		min-height: 40px;
 	}
+	.env .chip--button {
+		min-height: 40px;
+	}
 	.side-pick {
 		min-height: 48px;
 	}

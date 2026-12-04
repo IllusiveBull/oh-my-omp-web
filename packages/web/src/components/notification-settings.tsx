@@ -1,6 +1,6 @@
 import type { PushSubscriptionInfo } from "@omp-web/protocol";
 import { Bell, BellOff } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { browserPushDeps, LABEL_MAX, PushSettings } from "../lib/push";
 import { notificationSounds, type NotificationSound } from "../lib/notification-sound";
 import { Moment } from "./moment";
@@ -246,6 +246,22 @@ export function NotificationSettings({ push }: Props): ReactNode {
 	);
 }
 
+function placePopover(trigger: HTMLElement, pop: HTMLElement): void {
+	const rect = trigger.getBoundingClientRect();
+	const vv = window.visualViewport;
+	const vw = vv ? vv.width : window.innerWidth;
+	const vh = vv ? vv.height : window.innerHeight;
+	const vTop = vv ? vv.offsetTop : 0;
+	const vLeft = vv ? vv.offsetLeft : 0;
+	const popWidth = pop.offsetWidth || 300;
+	const top = Math.max(vTop + 8, rect.bottom + 4);
+	const left = Math.max(vLeft + 8, Math.min(rect.left, vLeft + vw - popWidth - 8));
+	// The CSS width shrinks on narrow screens; clamp's minimum wins if 300px cannot fit.
+	pop.style.top = `${top}px`;
+	pop.style.left = `clamp(calc(8px + env(safe-area-inset-left)), ${left}px, calc(100vw - env(safe-area-inset-right) - ${popWidth + 8}px))`;
+	pop.style.maxHeight = `min(480px, 70dvh, calc(${vTop + vh}px - ${top}px - env(safe-area-inset-bottom) - 8px))`;
+}
+
 /**
  * A bell in a corner of the sidebar: lit when this device gets notifications, struck through otherwise. Clicking it
  * opens the notification settings in a popover that closes on an outside click and Escape.
@@ -253,21 +269,22 @@ export function NotificationSettings({ push }: Props): ReactNode {
 export function NotificationBell({ push }: Props): ReactNode {
 	const [settings] = useState(() => push ?? new PushSettings(browserPushDeps()));
 	const snapshot = useSyncExternalStore(settings.subscribe, settings.getSnapshot, settings.getSnapshot);
-	const [pop, setPop] = useState<CSSProperties | null>(null);
+	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLSpanElement>(null);
 	const button = useRef<HTMLButtonElement>(null);
+	const pop = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		void settings.refresh();
 	}, [settings]);
 
 	useEffect(() => {
-		if (!pop) return;
+		if (!open) return;
 		const onPointer = (e: PointerEvent): void => {
-			if (!root.current?.contains(e.target as Node)) setPop(null);
+			if (!root.current?.contains(e.target as Node)) setOpen(false);
 		};
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key === "Escape") {
-				setPop(null);
+				setOpen(false);
 				button.current?.focus();
 			}
 		};
@@ -277,22 +294,30 @@ export function NotificationBell({ push }: Props): ReactNode {
 			document.removeEventListener("pointerdown", onPointer);
 			document.removeEventListener("keydown", onKey);
 		};
-	}, [pop]);
+	}, [open]);
 
-	const toggle = (): void => {
-		const rect = button.current?.getBoundingClientRect();
-		if (pop || !rect) {
-			setPop(null);
-			return;
-		}
-		// The CSS width shrinks on narrow screens; clamp's minimum wins if 300px cannot fit.
-		const top = rect.bottom + 4;
-		setPop({
-			top,
-			left: `clamp(calc(8px + env(safe-area-inset-left)), ${rect.left}px, calc(100vw - env(safe-area-inset-right) - 308px))`,
-			maxHeight: `min(480px, 70dvh, calc(100dvh - ${top}px - env(safe-area-inset-bottom) - 8px))`,
-		});
-	};
+	useLayoutEffect(() => {
+		if (!open) return;
+		const follow = (): void => {
+			if (button.current && pop.current) placePopover(button.current, pop.current);
+		};
+		follow();
+		window.addEventListener("resize", follow);
+		// Capture: the scrolling element may be an ancestor (the sidebar), not the window.
+		window.addEventListener("scroll", follow, true);
+		const vv = window.visualViewport;
+		vv?.addEventListener("resize", follow);
+		vv?.addEventListener("scroll", follow);
+		const resized = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : undefined;
+		if (pop.current) resized?.observe(pop.current);
+		return () => {
+			window.removeEventListener("resize", follow);
+			window.removeEventListener("scroll", follow, true);
+			vv?.removeEventListener("resize", follow);
+			vv?.removeEventListener("scroll", follow);
+			resized?.disconnect();
+		};
+	}, [open]);
 
 	const on = snapshot.ready && snapshot.state === "on";
 	const label = on ? "Notifications: on" : "Notifications: off";
@@ -305,13 +330,13 @@ export function NotificationBell({ push }: Props): ReactNode {
 				title={label}
 				aria-label={label}
 				aria-haspopup="dialog"
-				aria-expanded={pop !== null}
-				onClick={toggle}
+				aria-expanded={open}
+				onClick={() => setOpen(o => !o)}
 			>
 				{on ? <Bell size={16} aria-hidden="true" /> : <BellOff size={16} aria-hidden="true" />}
 			</button>
-			{pop && (
-				<div className="notif-pop" role="dialog" aria-label="Notifications" style={pop}>
+			{open && (
+				<div ref={pop} className="notif-pop" role="dialog" aria-label="Notifications">
 					<NotificationSettings push={settings} />
 				</div>
 			)}
