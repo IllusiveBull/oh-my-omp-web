@@ -885,14 +885,15 @@ ol.uireq-text {
 		left: calc(12px + env(safe-area-inset-left));
 		right: calc(12px + env(safe-area-inset-right));
 		top: auto;
-		bottom: calc(12px + env(safe-area-inset-bottom));
+		/* Above the soft keyboard (--vv-*, lib/visual-viewport.ts). */
+		bottom: calc(12px + env(safe-area-inset-bottom) + var(--vv-bottom, 0px));
 		max-width: none;
-		max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+		max-height: calc(var(--vv-height, 100dvh) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	}
 	.chip-scrim {
 		display: block;
 		position: fixed;
-		inset: 0;
+		inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 		z-index: 29;
 		background: oklch(0.15 0.01 260 / 0.32);
 	}
@@ -1350,7 +1351,7 @@ ol.uireq-text {
 /* Transcript image viewer (`ImageViewer`): above every sheet; dark in both themes, like any photo viewer. */
 .imgv {
 	position: fixed;
-	inset: 0;
+	inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 	z-index: 60;
 	display: flex;
 	flex-direction: column;

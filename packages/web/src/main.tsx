@@ -4,6 +4,7 @@ import { exposeTerminals } from "./components/terminal/debug";
 import { initializeTheme } from "./components/theme-toggle";
 import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";
+import { followVisualViewport } from "./lib/visual-viewport";
 import { DaemonClient } from "./store/daemon-client";
 import "@oh-my-pi/collab-web/src/styles/tokens.css";
 import "@oh-my-pi/collab-web/src/styles/base.css";
@@ -19,6 +20,7 @@ import "./styles/terminal.css";
 import "@xterm/xterm/css/xterm.css";
 
 initializeTheme();
+followVisualViewport();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
