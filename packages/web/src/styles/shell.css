@@ -340,6 +340,11 @@
 	box-shadow: 0 0 0 3px color-mix(in oklch, var(--warn) 22%, transparent);
 	animation: pulse 1.6s ease-in-out infinite;
 }
+@media (prefers-reduced-motion: reduce) {
+	.dot--working {
+		animation: none;
+	}
+}
 .dot--idle {
 	background: var(--ok);
 	opacity: 0.6;
@@ -377,7 +382,7 @@
 .dot--error {
 	border: 1.5px solid var(--err);
 	background: color-mix(in oklch, var(--err) 14%, transparent);
-	color: var(--err);
+	color: var(--err-text);
 }
 .dot--error::after {
 	content: "!";

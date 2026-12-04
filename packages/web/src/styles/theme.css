@@ -15,7 +15,7 @@
 	--fg: light-dark(oklch(0.18 0.01 260), oklch(0.93 0.005 260));
 	--fg-muted: light-dark(oklch(0.40 0.01 260), oklch(0.72 0.01 260));
 	/* Faint is still text: ≥4.5:1 on --bg, --panel and the selected row in both themes. */
-	--fg-faint: light-dark(oklch(0.49 0.01 260), oklch(0.62 0.01 260));
+	--fg-faint: light-dark(oklch(0.49 0.01 260), oklch(0.64 0.01 260));
 	--fg-inverse: light-dark(white, oklch(0.145 0.01 260));
 	--accent-a: oklch(0.65 0.20 300);
 	--accent-b: oklch(0.57 0.24 293);
@@ -32,7 +32,7 @@
 	/* Status hues dark enough (light) or light enough (dark) for small text on panels and their own tints. */
 	--ok-text: color-mix(in oklab, var(--ok) 80%, var(--fg));
 	--warn-text: color-mix(in oklab, var(--warn) 65%, var(--fg));
-	--err-text: color-mix(in oklab, var(--err) 75%, var(--fg));
+	--err-text: light-dark(color-mix(in oklab, var(--err) 75%, var(--fg)), color-mix(in oklab, var(--err) 55%, var(--fg)));
 	--border: light-dark(oklch(0.80 0.01 260 / 0.25), oklch(0.30 0.01 260 / 0.3));
 	--border-strong: light-dark(oklch(0.75 0.01 260 / 0.35), oklch(0.35 0.01 260 / 0.5));
 	--edge-top: var(--border-strong);

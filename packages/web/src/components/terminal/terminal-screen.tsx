@@ -74,9 +74,10 @@ export function TerminalScreen({
 		const token = (name: string): string => getComputedStyle(root).getPropertyValue(name);
 		const listed = terminals.getSnapshot().machines[machine]?.terminals.find(t => t.id === id);
 		const known = listed ?? terminals.preferredSize;
+		const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 		const xterm = new Terminal({
 			scrollback: 5000,
-			cursorBlink: true,
+			cursorBlink: !(reducedMotion?.matches ?? false),
 			allowProposedApi: true,
 			fontFamily: token("--font-mono").trim() || "monospace",
 			fontSize: 13,
@@ -152,6 +153,10 @@ export function TerminalScreen({
 		themeObserver.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
 		const scheme = window.matchMedia?.("(prefers-color-scheme: light)");
 		scheme?.addEventListener("change", applyTheme);
+		const applyMotion = (): void => {
+			xterm.options.cursorBlink = !(reducedMotion?.matches ?? false);
+		};
+		reducedMotion?.addEventListener("change", applyMotion);
 
 		latest.current.onReady({
 			focus,
@@ -169,6 +174,7 @@ export function TerminalScreen({
 			observer.disconnect();
 			themeObserver.disconnect();
 			scheme?.removeEventListener("change", applyTheme);
+			reducedMotion?.removeEventListener("change", applyMotion);
 			element.removeEventListener("paste", paste, true);
 			element.removeEventListener("click", focus);
 			data.dispose();

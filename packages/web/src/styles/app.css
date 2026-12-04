@@ -3,7 +3,7 @@ textarea {
 	background: var(--bg-inset);
 	border: 1px solid var(--border-strong);
 	padding: 6px 12px;
-	outline: none;
+	outline: 2px solid transparent;
 }
 /* Listed with :focus-visible so base.css's 4px focus radius does not square them off. */
 input:not([type="checkbox"]):not([type="radio"]),
@@ -18,6 +18,11 @@ input:focus,
 textarea:focus {
 	border-color: var(--ring);
 	box-shadow: 0 0 0 3px var(--ring-soft);
+}
+input:focus-visible,
+textarea:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
 }
 
 .faint {
