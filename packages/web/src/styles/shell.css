@@ -262,6 +262,11 @@
 	width: 100%;
 }
 
+/* A close waiting for its confirmation takes the row's place, inset like the row's own content. */
+.side-confirm {
+	padding: 4px 6px;
+}
+
 .side-none {
 	padding: 6px 12px;
 	color: var(--fg-faint);
@@ -651,8 +656,8 @@
 	text-align: center;
 }
 
-/* Touch screens: a row's actions belong to its active row only (the open one; on a phone the one just left), so the
-   list is not a wall of pencils. */
+/* Touch screens: renaming belongs to the active row only (the open one; on a phone the one just left), so the list is
+   not a wall of pencils. Closing stays on every hosted row: opening a session just to close it costs a round trip. */
 @media (hover: none) {
 	.side-list .side-actions,
 	.machine-list .side-actions {
@@ -664,10 +669,12 @@
 		pointer-events: auto;
 		transform: none;
 	}
-	.side-list .side-item--on .side-actions,
-	.side-list .side-item--recent .side-actions,
+	.side-list .side-actions,
 	.machine-list .machine-row:has(.machine-item--on) .side-actions {
 		display: flex;
+	}
+	.side-list .side-item:not(.side-item--on, .side-item--recent) .side-rename-btn {
+		display: none;
 	}
 }
 @media (pointer: coarse) {
