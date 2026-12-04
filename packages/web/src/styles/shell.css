@@ -273,6 +273,24 @@
 	color: var(--fg-faint);
 }
 
+.side-more {
+	padding: 4px 8px;
+}
+.side-more-btn {
+	width: 100%;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: none;
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.side-more-btn:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
 /* Offline machine: the list is the gateway's cached copy, its names muted (never faded: faint text stays legible). */
 .side-item--cached .side-name {
 	color: var(--fg-muted);

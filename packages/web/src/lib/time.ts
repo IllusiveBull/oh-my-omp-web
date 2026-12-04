@@ -4,25 +4,68 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+const dtfCache = new Map<string, Intl.DateTimeFormat>();
+const rtfCache = new Map<string, Intl.RelativeTimeFormat>();
+
+function dateFormat(key: string, locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+	const cacheKey = `${key}\0${locale ?? ""}`;
+	let fmt = dtfCache.get(cacheKey);
+	if (!fmt) {
+		fmt = new Intl.DateTimeFormat(locale, options);
+		dtfCache.set(cacheKey, fmt);
+	}
+	return fmt;
+}
+
+function relativeFormat(locale: string | undefined): Intl.RelativeTimeFormat {
+	const cacheKey = locale ?? "";
+	let fmt = rtfCache.get(cacheKey);
+	if (!fmt) {
+		fmt = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+		rtfCache.set(cacheKey, fmt);
+	}
+	return fmt;
+}
+
+const sameCalendarDay = (a: Date, b: Date): boolean =>
+	a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
 /** "Nov 12, 2026, 15:04" in the reader's locale, 24-hour. */
 export function formatAbsolute(at: number, locale?: string): string {
-	return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(at);
+	return dateFormat("abs", locale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(at);
 }
 
 /** "Thursday, November 19, 2026 at 14:03:27" in the reader's locale and time zone, 24-hour: a message's tooltip. */
 export function formatExact(at: number, locale?: string): string {
-	return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium", hourCycle: "h23" }).format(at);
+	return dateFormat("exact", locale, { dateStyle: "full", timeStyle: "medium", hourCycle: "h23" }).format(at);
 }
 
 /** "14:03:27" today, "Nov 19, 14:03:27" earlier this year, "Nov 19, 2025, 14:03:27" before: a chat message's stamp. */
 export function formatMessageTime(at: number, now: number, locale?: string): string {
 	const day = new Date(at);
 	const today = new Date(now);
-	const sameDay = day.toDateString() === today.toDateString();
-	return new Intl.DateTimeFormat(locale, {
-		month: sameDay ? undefined : "short",
-		day: sameDay ? undefined : "numeric",
-		year: sameDay || day.getFullYear() === today.getFullYear() ? undefined : "numeric",
+	if (sameCalendarDay(day, today)) {
+		return dateFormat("msg-day", locale, {
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+			hourCycle: "h23",
+		}).format(at);
+	}
+	if (day.getFullYear() === today.getFullYear()) {
+		return dateFormat("msg-year", locale, {
+			month: "short",
+			day: "numeric",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+			hourCycle: "h23",
+		}).format(at);
+	}
+	return dateFormat("msg-old", locale, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
 		hour: "2-digit",
 		minute: "2-digit",
 		second: "2-digit",
@@ -34,20 +77,18 @@ export function formatMessageTime(at: number, now: number, locale?: string): str
 export function formatStamp(at: number, now: number, locale?: string): string {
 	const day = new Date(at);
 	const today = new Date(now);
-	if (day.toDateString() === today.toDateString()) {
-		return new Intl.DateTimeFormat(locale, { timeStyle: "short", hourCycle: "h23" }).format(at);
+	if (sameCalendarDay(day, today)) {
+		return dateFormat("stamp-day", locale, { timeStyle: "short", hourCycle: "h23" }).format(at);
 	}
-	const thisYear = day.getFullYear() === today.getFullYear();
-	return new Intl.DateTimeFormat(locale, {
-		month: "short",
-		day: "numeric",
-		year: thisYear ? undefined : "numeric",
-	}).format(at);
+	if (day.getFullYear() === today.getFullYear()) {
+		return dateFormat("stamp-year", locale, { month: "short", day: "numeric" }).format(at);
+	}
+	return dateFormat("stamp-old", locale, { month: "short", day: "numeric", year: "numeric" }).format(at);
 }
 
 /** "5 minutes ago", "yesterday", "in 2 hours": the coarsest unit that keeps the number small. Under a minute is "now". */
 export function formatRelative(at: number, now: number, locale?: string): string {
-	const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+	const format = relativeFormat(locale);
 	const diff = at - now;
 	const age = Math.abs(diff);
 	if (age < MINUTE) return format.format(0, "second");
@@ -80,10 +121,10 @@ export function formatCountdown(at: number, now: number): string {
 export function formatResetAt(at: number, now: number, locale?: string): string {
 	if (at <= now) return "now";
 	const day = new Date(at);
-	const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", hourCycle: "h23" }).format(at);
-	if (day.toDateString() === new Date(now).toDateString()) return time;
-	if (at - now < 6 * DAY) return `${new Intl.DateTimeFormat(locale, { weekday: "short" }).format(at)} ${time}`;
-	return `${new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(at)}, ${time}`;
+	const time = dateFormat("stamp-day", locale, { timeStyle: "short", hourCycle: "h23" }).format(at);
+	if (sameCalendarDay(day, new Date(now))) return time;
+	if (at - now < 6 * DAY) return `${dateFormat("weekday", locale, { weekday: "short" }).format(at)} ${time}`;
+	return `${dateFormat("stamp-year", locale, { month: "short", day: "numeric" }).format(at)}, ${time}`;
 }
 
 /** Time spent so far: whole seconds under a minute ("42s"; a ticking clock shows no fractions), omp's compact units above. */

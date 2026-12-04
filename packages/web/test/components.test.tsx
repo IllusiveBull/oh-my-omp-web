@@ -267,6 +267,43 @@ describe("SessionList", () => {
 		expect(html).toContain("a/old");
 		expect(count(html, 'class="side-created"')).toBe(2);
 	});
+
+	test("a long session list renders the first page with a Show more control, and always includes the selected row", () => {
+		const many = Array.from({ length: 120 }, (_, i) =>
+			gatewaySession({ id: `s-${i}`, title: `Session ${i}`, modifiedAt: 100_000 - i }),
+		);
+		const html = renderToStaticMarkup(
+			<SessionList
+				client={client}
+				machines={[home]}
+				sessions={{ home: many }}
+				selection={{ machine: "home", project: "", worktree: "" }}
+				selected={null}
+				onSelection={noop}
+				onSelect={noop}
+				accounts={noAccounts}
+				onOpenHandoff={noop}
+			/>,
+		);
+		expect(count(html, 'data-session="')).toBe(80);
+		expect(html).toContain("Show more (40 remaining)");
+
+		const withDeepSelection = renderToStaticMarkup(
+			<SessionList
+				client={client}
+				machines={[home]}
+				sessions={{ home: many }}
+				selection={{ machine: "home", project: "", worktree: "" }}
+				selected={{ machine: "home", id: "s-95" }}
+				onSelection={noop}
+				onSelect={noop}
+				accounts={noAccounts}
+				onOpenHandoff={noop}
+			/>,
+		);
+		expect(withDeepSelection).toContain('data-session="s-95"');
+		expect(withDeepSelection).toContain("Show more (5 remaining)");
+	});
 });
 
 describe("SessionList: New session", () => {
