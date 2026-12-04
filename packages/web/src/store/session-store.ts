@@ -45,8 +45,10 @@ export interface SessionState {
 	epoch: string | null;
 	/** True until the first snapshot arrives. */
 	loading: boolean;
-	/** Set when the daemon no longer knows the session (restart, closed elsewhere). */
+	/** Set when subscribing to the session failed (timed out, daemon no longer knows it, etc.). */
 	lost: string | null;
+	/** A retry of a failed subscribe is in flight. */
+	retrying: boolean;
 	/**
 	 * Set while the session's machine is offline: the replica is kept but nothing can be fetched or sent until the machine
 	 * registers again (not an error, unlike `lost`). Cleared when it does.
@@ -97,6 +99,7 @@ export class SessionStore {
 		epoch: null,
 		loading: true,
 		lost: null,
+		retrying: false,
 		waiting: null,
 		replica: null,
 		attention: [],
@@ -145,6 +148,7 @@ export class SessionStore {
 			epoch,
 			loading: false,
 			lost: null,
+			retrying: false,
 			// A copy served by the gateway is a snapshot too, but its machine is still unreachable.
 			waiting: this.#state.replica === null ? null : this.#state.waiting,
 			replica: this.#state.replica,
@@ -216,7 +220,27 @@ export class SessionStore {
 	}
 
 	markLost(reason: string): void {
-		this.#state = { ...this.#state, loading: false, lost: reason };
+		this.#state = { ...this.#state, loading: false, lost: reason, retrying: false };
+		this.#publish();
+	}
+
+	/** Records whether a retry of a failed subscribe is in flight. */
+	setRetrying(retrying: boolean): void {
+		if (this.#state.retrying === retrying) return;
+		this.#state = { ...this.#state, retrying };
+		this.#publish();
+	}
+
+	/**
+	 * The daemon (or gateway copy) accepted the subscribe: clears any previous failure and retry state. Restores
+	 * `loading` when no snapshot or event has arrived yet (the snapshot frames are still on their way); a replay
+	 * against an existing snapshot stays settled.
+	 */
+	markSubscribed(): void {
+		const loading =
+			this.#state.loading || (this.#state.lost !== null && this.#state.epoch === null && this.#state.lastSeq === 0);
+		if (this.#state.lost === null && !this.#state.retrying && this.#state.loading === loading) return;
+		this.#state = { ...this.#state, lost: null, retrying: false, loading };
 		this.#publish();
 	}
 

@@ -200,6 +200,97 @@ describe("DaemonClient reconnect", () => {
 		expect(store.getSnapshot().lost).toBeNull();
 		client.close();
 	});
+
+	test("retry() after a failed subscribe tracks retrying, prevents duplicate retries, and clears lost once accepted", async () => {
+		const { client, socket } = connect();
+		const store = client.open("m1", "a");
+		socket.deliver({ t: "ack", reqId: String(socket.sent[0]!.reqId), ok: false, error: "request timed out" });
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({ lost: "request timed out", retrying: false, loading: false });
+
+		client.retry("m1", "a");
+		client.retry("m1", "a"); // duplicate while in flight is ignored
+		expect(socket.requests("subscribe")).toHaveLength(2);
+		expect(store.getSnapshot()).toMatchObject({ lost: "request timed out", retrying: true, loading: false });
+
+		// Retry acks before the snapshot frames arrive: lost and retrying clear, loading restores until the snapshot lands.
+		socket.deliver({
+			t: "ack",
+			reqId: String(socket.requests("subscribe")[1]!.reqId),
+			ok: true,
+			data: { mode: "snapshot" },
+		});
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({ lost: null, retrying: false, loading: true });
+
+		socket.deliverSnapshot("m1", "a", 5, 2);
+		expect(store.getSnapshot()).toMatchObject({ lost: null, retrying: false, loading: false, lastSeq: 5 });
+		expect(store.getSnapshot().view.entries).toHaveLength(2);
+		client.close();
+	});
+
+	test("retry() after a post-load subscribe failure clears lost even on an empty replay", async () => {
+		const { client, socket } = connect([machineSummary({ id: "m1", linkId: 1 })]);
+		const store = client.open("m1", "a");
+		socket.ackAll();
+		await flush();
+		socket.deliverSnapshot("m1", "a", 12, 1);
+
+		// Machine re-registers and that resubscribe times out.
+		socket.deliverMachines(machineSummary({ id: "m1", linkId: 2 }));
+		const secondSub = socket.requests("subscribe")[1]!;
+		socket.deliver({ t: "ack", reqId: String(secondSub.reqId), ok: false, error: "request timed out" });
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({
+			lost: "request timed out",
+			retrying: false,
+			loading: false,
+			lastSeq: 12,
+		});
+
+		// Retry succeeds with an empty replay (no new events, no snapshot).
+		client.retry("m1", "a");
+		expect(store.getSnapshot().retrying).toBe(true);
+		const thirdSub = socket.requests("subscribe")[2]!;
+		expect(thirdSub).toMatchObject({ m: "m1", sessionId: "a", lastSeq: 12, epoch: "epoch-a" });
+		socket.deliver({ t: "ack", reqId: String(thirdSub.reqId), ok: true, data: { mode: "replay" } });
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({ lost: null, retrying: false, loading: false, lastSeq: 12 });
+		client.close();
+	});
+
+	test("retry() that fails again updates lost and clears retrying; dropping the socket mid-retry clears retrying", async () => {
+		const { client, socket: first } = connect();
+		const store = client.open("m1", "a");
+		first.deliver({ t: "ack", reqId: String(first.sent[0]!.reqId), ok: false, error: "request timed out" });
+		await flush();
+
+		client.retry("m1", "a");
+		first.deliver({
+			t: "ack",
+			reqId: String(first.requests("subscribe")[1]!.reqId),
+			ok: false,
+			error: "still busy",
+		});
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({ lost: "still busy", retrying: false });
+
+		client.retry("m1", "a");
+		expect(store.getSnapshot().retrying).toBe(true);
+		first.close();
+		expect(store.getSnapshot()).toMatchObject({ lost: "still busy", retrying: false });
+
+		await until(() => FakeSocket.instances.length === 2);
+		const second = FakeSocket.instances[1]!;
+		second.open();
+		second.deliverMachines(machineSummary({ id: "m1" }));
+		expect(store.getSnapshot().retrying).toBe(true);
+		second.deliverSnapshot("m1", "a", 3, 1);
+		second.ackAll();
+		await flush();
+		expect(store.getSnapshot()).toMatchObject({ lost: null, retrying: false, loading: false });
+		client.close();
+	});
 });
 
 describe("DaemonClient state", () => {
@@ -928,6 +1019,16 @@ describe("DaemonClient replicas of offline machines", () => {
 		socket.deliverMachines(offline());
 		listed(socket, gatewaySession({ id: "a", replica: copy }));
 		expect(socket.requests("subscribe")).toHaveLength(1);
+
+		// An explicit retry asks the gateway again and recovers when it answers.
+		client.retry("m1", "a");
+		expect(socket.requests("subscribe")).toHaveLength(2);
+		expect(store.getSnapshot().retrying).toBe(true);
+		ackWith(socket, lastRequest(socket, "subscribe"), { mode: "snapshot", replica: copy });
+		await flush();
+		socket.deliverSnapshot("m1", "a", 12, 2);
+		expect(store.getSnapshot()).toMatchObject({ lost: null, retrying: false, loading: false, replica: copy });
+		expect(store.getSnapshot().view.entries).toHaveLength(2);
 		client.close();
 	});
 

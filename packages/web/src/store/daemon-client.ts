@@ -150,6 +150,8 @@ export class DaemonClient {
 	#accountsOpen = false;
 	/** Wanted sessions of offline machines that are subscribed through the gateway's copy (not the machine). */
 	#viaGateway = new Set<string>();
+	/** Monotonic per-session subscribe attempt id so a superseded or timed-out ack cannot clobber a newer attempt. */
+	#subAttempt = new Map<string, number>();
 	/** Last presence reported through {@link reportView}, and what became of sending it on the current socket. */
 	#presence: Presence | null = null;
 	#presenceSync: { presence: Presence; ws: WebSocket; result: Promise<boolean> } | null = null;
@@ -274,13 +276,30 @@ export class DaemonClient {
 		return replica.store;
 	}
 
+	/**
+	 * Retries subscribing to an open session after a failure (`lost`), for either an online machine or an offline
+	 * machine's gateway copy. No-op when the session is not open or a retry is already in flight.
+	 */
+	retry(machine: string, id: string): void {
+		const key = keyOf(machine, id);
+		if (!this.#wanted.has(key)) return;
+		const replica = this.#replicas.get(key);
+		if (!replica || replica.store.getSnapshot().retrying) return;
+		this.#live.delete(key);
+		this.#viaGateway.delete(key);
+		this.#assemblers.delete(key);
+		this.#start(replica);
+	}
+
 	/** Stops live updates; the replica is kept so reopening resumes from its `lastSeq`. */
 	release(machine: string, id: string): void {
 		const key = keyOf(machine, id);
 		if (!this.#wanted.delete(key)) return;
+		this.#subAttempt.delete(key);
 		this.#assemblers.delete(key);
 		this.setAgentsWatched(machine, id, false);
 		this.#live.delete(key);
+		this.#replicas.get(key)?.store.setRetrying(false);
 		void this.#relay(machine, { t: "unsubscribe", sessionId: id }, REQUEST_TIMEOUT_MS, this.#viaGateway.delete(key));
 	}
 
@@ -459,6 +478,7 @@ export class DaemonClient {
 		if (!this.#viaGateway.has(replica.key)) {
 			this.#live.delete(replica.key);
 			this.#assemblers.delete(replica.key);
+			replica.store.setRetrying(false);
 		}
 		this.#subscribeCopy(replica);
 	}
@@ -510,24 +530,39 @@ export class DaemonClient {
 		}
 	}
 
+	#nextSubAttempt(key: string): number {
+		const next = (this.#subAttempt.get(key) ?? 0) + 1;
+		this.#subAttempt.set(key, next);
+		return next;
+	}
+
 	async #subscribe(replica: Replica): Promise<void> {
 		const { key, machine, id, store } = replica;
 		const ws = this.#ws;
 		const link = this.#subscribedLink.get(machine);
+		const attempt = this.#nextSubAttempt(key);
+		if (store.getSnapshot().lost !== null) store.setRetrying(true);
 		const ack = await this.request(machine, {
 			t: "subscribe",
 			sessionId: id,
 			lastSeq: store.lastSeq,
 			epoch: store.epoch ?? undefined,
 		});
-		// The socket or the machine's link changed while waiting: whatever replaced them subscribes again.
-		if (!this.#wanted.has(key) || this.#ws !== ws || this.#subscribedLink.get(machine) !== link) return;
+		// The socket, machine link, or a newer subscribe attempt superseded this one.
+		if (
+			!this.#wanted.has(key) ||
+			this.#ws !== ws ||
+			this.#subscribedLink.get(machine) !== link ||
+			this.#subAttempt.get(key) !== attempt
+		)
+			return;
 		if (!ack.ok) {
 			store.markLost(ack.error);
 			return;
 		}
 		this.#live.add(key);
 		store.setReplica(ackedReplica(ack.data));
+		store.markSubscribed();
 		if (this.#agentsWatched.has(key)) void this.request(machine, { t: "session.agents", sessionId: id, open: true });
 	}
 
@@ -538,15 +573,24 @@ export class DaemonClient {
 	async #subscribeViaGateway(replica: Replica): Promise<void> {
 		const { key, machine, id, store } = replica;
 		const ws = this.#ws;
+		const attempt = this.#nextSubAttempt(key);
 		this.#viaGateway.add(key);
+		if (store.getSnapshot().lost !== null) store.setRetrying(true);
 		const ack = await this.#relay(machine, { t: "subscribe", sessionId: id, lastSeq: 0 }, REQUEST_TIMEOUT_MS, true);
-		// Closed, socket replaced, or the machine came back (which resubscribes live) while waiting.
-		if (!this.#wanted.has(key) || this.#ws !== ws || !this.#viaGateway.has(key)) return;
+		// Closed, socket replaced, a newer attempt started, or the machine came back (which resubscribes live) while waiting.
+		if (
+			!this.#wanted.has(key) ||
+			this.#ws !== ws ||
+			!this.#viaGateway.has(key) ||
+			this.#subAttempt.get(key) !== attempt
+		)
+			return;
 		if (!ack.ok) {
 			store.markLost(ack.error);
 			return;
 		}
 		store.setReplica(ackedReplica(ack.data));
+		store.markSubscribed();
 	}
 
 	#send(build: (reqId: string) => BrowserMessage, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Ack> {
@@ -575,7 +619,9 @@ export class DaemonClient {
 		this.#live.clear();
 		this.#subscribedLink.clear();
 		this.#viaGateway.clear();
+		this.#subAttempt.clear();
 		this.#machinesFresh = false;
+		for (const replica of this.#replicas.values()) replica.store.setRetrying(false);
 		for (const [reqId, pending] of this.#pending) {
 			clearTimeout(pending.timer);
 			pending.resolve({ t: "ack", reqId, ok: false, error: "connection lost" });
