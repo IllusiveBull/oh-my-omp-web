@@ -176,4 +176,32 @@ describe("NotificationBell", () => {
 		expect(view.query(".notif-pop")).toBeNull();
 		await view.unmount();
 	});
+
+	test("closes when focus moves outside the bell and popover, but stays open when focus moves inside", async () => {
+		const r = rig();
+		const view = await dom.mount(
+			<div>
+				<NotificationBell push={r.settings} />
+				<button type="button" className="outside-target">
+					Outside
+				</button>
+			</div>,
+		);
+		await view.until(() => r.settings.getSnapshot().ready);
+		await view.click(".notif-bell-button");
+		expect(view.query(".notif-pop")).not.toBeNull();
+
+		const insideToggle = view.query(toggle)!;
+		await view.act(() => {
+			insideToggle.dispatchEvent(makeEvent("focusin", true));
+		});
+		expect(view.query(".notif-pop")).not.toBeNull();
+
+		const outside = view.query(".outside-target")!;
+		await view.act(() => {
+			outside.dispatchEvent(makeEvent("focusin", true));
+		});
+		expect(view.query(".notif-pop")).toBeNull();
+		await view.unmount();
+	});
 });

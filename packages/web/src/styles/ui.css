@@ -140,9 +140,14 @@
 	cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
+	.btn,
+	.icon-btn,
 	.switch,
 	.switch-thumb {
 		transition: none;
+	}
+	.btn:active:not(:disabled) {
+		transform: none;
 	}
 }
 

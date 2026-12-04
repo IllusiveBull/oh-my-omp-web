@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { browserPushDeps, LABEL_MAX, PushSettings } from "../lib/push";
 import { notificationSounds, type NotificationSound } from "../lib/notification-sound";
 import { Moment } from "./moment";
+import { IconButton } from "./ui/icon-button";
 
 interface Props {
 	/** Defaults to one wired to this browser; tests pass their own. */
@@ -279,8 +280,9 @@ export function NotificationBell({ push }: Props): ReactNode {
 
 	useEffect(() => {
 		if (!open) return;
-		const onPointer = (e: PointerEvent): void => {
-			if (!root.current?.contains(e.target as Node)) setOpen(false);
+		const outside = (e: Event): void => {
+			const target = e.target as Node | null;
+			if (target && !root.current?.contains(target)) setOpen(false);
 		};
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key === "Escape") {
@@ -288,10 +290,12 @@ export function NotificationBell({ push }: Props): ReactNode {
 				button.current?.focus();
 			}
 		};
-		document.addEventListener("pointerdown", onPointer);
+		document.addEventListener("pointerdown", outside);
+		document.addEventListener("focusin", outside);
 		document.addEventListener("keydown", onKey);
 		return () => {
-			document.removeEventListener("pointerdown", onPointer);
+			document.removeEventListener("pointerdown", outside);
+			document.removeEventListener("focusin", outside);
 			document.removeEventListener("keydown", onKey);
 		};
 	}, [open]);
@@ -323,18 +327,15 @@ export function NotificationBell({ push }: Props): ReactNode {
 	const label = on ? "Notifications: on" : "Notifications: off";
 	return (
 		<span className="notif-bell" ref={root}>
-			<button
+			<IconButton
 				ref={button}
-				type="button"
-				className={`icon-btn notif-bell-button${on ? " notif-bell-button--on" : ""}`}
-				title={label}
-				aria-label={label}
+				icon={on ? Bell : BellOff}
+				label={label}
+				className={`notif-bell-button${on ? " notif-bell-button--on" : ""}`}
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				onClick={() => setOpen(o => !o)}
-			>
-				{on ? <Bell size={16} aria-hidden="true" /> : <BellOff size={16} aria-hidden="true" />}
-			</button>
+			/>
 			{open && (
 				<div ref={pop} className="notif-pop" role="dialog" aria-label="Notifications">
 					<NotificationSettings push={settings} />
