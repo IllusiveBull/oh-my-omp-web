@@ -117,6 +117,16 @@
 		background-color 150ms,
 		border-color 150ms;
 }
+.switch::before {
+	content: "";
+	position: absolute;
+	inset: -4px;
+}
+@media (pointer: coarse) {
+	.switch::before {
+		inset: -10px -4px;
+	}
+}
 .switch-thumb {
 	position: absolute;
 	top: 2px;

@@ -3,7 +3,8 @@ textarea {
 	background: var(--bg-inset);
 	border: 1px solid var(--border-strong);
 	padding: 6px 12px;
-	outline: none;
+	outline: 2px solid transparent;
+	outline-offset: 2px;
 }
 /* Listed with :focus-visible so base.css's 4px focus radius does not square them off. */
 input:not([type="checkbox"]):not([type="radio"]),
@@ -223,7 +224,7 @@ textarea:focus {
 	border: 1px solid var(--border);
 	background: var(--panel);
 	color: var(--fg);
-	box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	box-shadow: var(--shadow-float);
 }
 /* `--selected` is translucent: the transcript would show through. */
 .transcript-jump:hover:not(:disabled) {
@@ -243,7 +244,7 @@ textarea:focus {
 	background: var(--panel);
 	color: var(--fg-muted);
 	font-size: var(--fs-sm);
-	box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	box-shadow: var(--shadow-float);
 	cursor: pointer;
 }
 .transcript-earlier:disabled {
@@ -909,7 +910,7 @@ ol.uireq-text {
 		position: fixed;
 		inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 		z-index: 29;
-		background: oklch(0.15 0.01 260 / 0.32);
+		background: var(--scrim);
 	}
 	.chip-list {
 		max-height: 50dvh;
@@ -968,7 +969,7 @@ ol.uireq-text {
 		justify-content: center;
 	}
 	.composer-actions .send-mode {
-		min-width: 28px;
+		min-width: 40px;
 	}
 	/* Icons only, so the input keeps its width on a phone. */
 	.composer-actions .btn-label {
@@ -1512,7 +1513,7 @@ button.tr-think-head {
 	.composer-image-remove {
 		top: -12px;
 		right: -12px;
-		width: 32px;
-		height: 32px;
+		width: 40px;
+		height: 40px;
 	}
 }

@@ -20,6 +20,7 @@
 	align-items: center;
 	gap: 8px;
 }
+.accounts-head h1,
 .accounts-head h2 {
 	margin: 0;
 	font-size: var(--fs-lg);
