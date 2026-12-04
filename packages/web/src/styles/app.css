@@ -90,8 +90,8 @@ textarea:focus-visible {
 	background: var(--selected);
 }
 .chip--backend {
-	border-color: color-mix(in srgb, var(--accent) 50%, var(--border-strong));
-	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	border-color: color-mix(in oklch, var(--accent) 50%, var(--border-strong));
+	background: color-mix(in oklch, var(--accent) 12%, transparent);
 	color: var(--accent);
 	font-weight: 600;
 }
@@ -110,8 +110,8 @@ textarea:focus-visible {
 	background: var(--selected);
 }
 .status-backend-btn--agy {
-	border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
-	background: color-mix(in srgb, var(--accent) 14%, transparent);
+	border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
+	background: color-mix(in oklch, var(--accent) 14%, transparent);
 	color: var(--accent);
 }
 .status-backend-btn--switching,
@@ -228,7 +228,7 @@ textarea:focus-visible {
 	border: 1px solid var(--border);
 	background: var(--panel);
 	color: var(--fg);
-	box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	box-shadow: var(--shadow-float);
 }
 /* `--selected` is translucent: the transcript would show through. */
 .transcript-jump:hover:not(:disabled) {
@@ -248,7 +248,7 @@ textarea:focus-visible {
 	background: var(--panel);
 	color: var(--fg-muted);
 	font-size: var(--fs-sm);
-	box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	box-shadow: var(--shadow-float);
 	cursor: pointer;
 }
 .transcript-earlier:disabled {
@@ -319,13 +319,13 @@ textarea:focus-visible {
 	font-size: var(--fs-sm);
 }
 .banner--warn {
-	background: color-mix(in srgb, var(--warn) 14%, transparent);
+	background: color-mix(in oklch, var(--warn) 14%, transparent);
 }
 .banner--info {
 	background: var(--ring-soft);
 }
 .banner--err {
-	background: color-mix(in srgb, var(--err) 14%, transparent);
+	background: color-mix(in oklch, var(--err) 14%, transparent);
 }
 /* Multi-line text (an exit reason with omp's stderr tail): keep its lines, scroll a long one. */
 .banner--pre {
@@ -921,7 +921,7 @@ ol.uireq-text {
 		position: fixed;
 		inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 		z-index: 29;
-		background: oklch(0.15 0.01 260 / 0.32);
+		background: var(--backdrop);
 	}
 	.chip-list {
 		max-height: 50dvh;
@@ -1300,78 +1300,79 @@ ol.uireq-text {
  * session view carries both palettes as `--omp-dark-*` / `--omp-light-*`; these pick the one matching the page.
  */
 .session {
-	--omp-accent: var(--omp-dark-accent, var(--accent));
-	--omp-success: var(--omp-dark-success, var(--ok, var(--accent)));
-	--omp-warning: var(--omp-dark-warning, var(--warn));
-	--omp-error: var(--omp-dark-error, var(--err));
-	--omp-muted: var(--omp-dark-muted, var(--fg-muted));
-	--omp-dim: var(--omp-dark-dim, var(--fg-muted));
-	--omp-statusLineSep: var(--omp-dark-statusLineSep, currentColor);
-	--omp-statusLineModel: var(--omp-dark-statusLineModel, currentColor);
-	--omp-statusLinePath: var(--omp-dark-statusLinePath, currentColor);
-	--omp-statusLineGitClean: var(--omp-dark-statusLineGitClean, currentColor);
-	--omp-statusLineGitDirty: var(--omp-dark-statusLineGitDirty, currentColor);
-	--omp-statusLineDirty: var(--omp-dark-statusLineDirty, currentColor);
-	--omp-statusLineStaged: var(--omp-dark-statusLineStaged, currentColor);
-	--omp-statusLineUntracked: var(--omp-dark-statusLineUntracked, currentColor);
-	--omp-statusLineContext: var(--omp-dark-statusLineContext, currentColor);
-	--omp-statusLineCost: var(--omp-dark-statusLineCost, currentColor);
-	--omp-thinkingOff: var(--omp-dark-thinkingOff, currentColor);
-	--omp-thinkingMinimal: var(--omp-dark-thinkingMinimal, currentColor);
-	--omp-thinkingLow: var(--omp-dark-thinkingLow, currentColor);
-	--omp-thinkingMedium: var(--omp-dark-thinkingMedium, currentColor);
-	--omp-thinkingHigh: var(--omp-dark-thinkingHigh, currentColor);
-	--omp-thinkingXhigh: var(--omp-dark-thinkingXhigh, currentColor);
-}
-[data-theme="light"] .session {
-	--omp-accent: var(--omp-light-accent, var(--accent));
-	--omp-success: var(--omp-light-success, var(--ok, var(--accent)));
-	--omp-warning: var(--omp-light-warning, var(--warn));
-	--omp-error: var(--omp-light-error, var(--err));
-	--omp-muted: var(--omp-light-muted, var(--fg-muted));
-	--omp-dim: var(--omp-light-dim, var(--fg-muted));
-	--omp-statusLineSep: var(--omp-light-statusLineSep, currentColor);
-	--omp-statusLineModel: var(--omp-light-statusLineModel, currentColor);
-	--omp-statusLinePath: var(--omp-light-statusLinePath, currentColor);
-	--omp-statusLineGitClean: var(--omp-light-statusLineGitClean, currentColor);
-	--omp-statusLineGitDirty: var(--omp-light-statusLineGitDirty, currentColor);
-	--omp-statusLineDirty: var(--omp-light-statusLineDirty, currentColor);
-	--omp-statusLineStaged: var(--omp-light-statusLineStaged, currentColor);
-	--omp-statusLineUntracked: var(--omp-light-statusLineUntracked, currentColor);
-	--omp-statusLineContext: var(--omp-light-statusLineContext, currentColor);
-	--omp-statusLineCost: var(--omp-light-statusLineCost, currentColor);
-	--omp-thinkingOff: var(--omp-light-thinkingOff, currentColor);
-	--omp-thinkingMinimal: var(--omp-light-thinkingMinimal, currentColor);
-	--omp-thinkingLow: var(--omp-light-thinkingLow, currentColor);
-	--omp-thinkingMedium: var(--omp-light-thinkingMedium, currentColor);
-	--omp-thinkingHigh: var(--omp-light-thinkingHigh, currentColor);
-	--omp-thinkingXhigh: var(--omp-light-thinkingXhigh, currentColor);
-}
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme]) .session {
-		--omp-accent: var(--omp-light-accent, var(--accent));
-		--omp-success: var(--omp-light-success, var(--ok, var(--accent)));
-		--omp-warning: var(--omp-light-warning, var(--warn));
-		--omp-error: var(--omp-light-error, var(--err));
-		--omp-muted: var(--omp-light-muted, var(--fg-muted));
-		--omp-dim: var(--omp-light-dim, var(--fg-muted));
-		--omp-statusLineSep: var(--omp-light-statusLineSep, currentColor);
-		--omp-statusLineModel: var(--omp-light-statusLineModel, currentColor);
-		--omp-statusLinePath: var(--omp-light-statusLinePath, currentColor);
-		--omp-statusLineGitClean: var(--omp-light-statusLineGitClean, currentColor);
-		--omp-statusLineGitDirty: var(--omp-light-statusLineGitDirty, currentColor);
-		--omp-statusLineDirty: var(--omp-light-statusLineDirty, currentColor);
-		--omp-statusLineStaged: var(--omp-light-statusLineStaged, currentColor);
-		--omp-statusLineUntracked: var(--omp-light-statusLineUntracked, currentColor);
-		--omp-statusLineContext: var(--omp-light-statusLineContext, currentColor);
-		--omp-statusLineCost: var(--omp-light-statusLineCost, currentColor);
-		--omp-thinkingOff: var(--omp-light-thinkingOff, currentColor);
-		--omp-thinkingMinimal: var(--omp-light-thinkingMinimal, currentColor);
-		--omp-thinkingLow: var(--omp-light-thinkingLow, currentColor);
-		--omp-thinkingMedium: var(--omp-light-thinkingMedium, currentColor);
-		--omp-thinkingHigh: var(--omp-light-thinkingHigh, currentColor);
-		--omp-thinkingXhigh: var(--omp-light-thinkingXhigh, currentColor);
-	}
+	--omp-accent: light-dark(var(--omp-light-accent, var(--accent)), var(--omp-dark-accent, var(--accent)));
+	--omp-success: light-dark(
+		var(--omp-light-success, var(--ok, var(--accent))),
+		var(--omp-dark-success, var(--ok, var(--accent)))
+	);
+	--omp-warning: light-dark(var(--omp-light-warning, var(--warn)), var(--omp-dark-warning, var(--warn)));
+	--omp-error: light-dark(var(--omp-light-error, var(--err)), var(--omp-dark-error, var(--err)));
+	--omp-muted: light-dark(var(--omp-light-muted, var(--fg-muted)), var(--omp-dark-muted, var(--fg-muted)));
+	--omp-dim: light-dark(var(--omp-light-dim, var(--fg-muted)), var(--omp-dark-dim, var(--fg-muted)));
+	--omp-statusLineSep: light-dark(
+		var(--omp-light-statusLineSep, currentColor),
+		var(--omp-dark-statusLineSep, currentColor)
+	);
+	--omp-statusLineModel: light-dark(
+		var(--omp-light-statusLineModel, currentColor),
+		var(--omp-dark-statusLineModel, currentColor)
+	);
+	--omp-statusLinePath: light-dark(
+		var(--omp-light-statusLinePath, currentColor),
+		var(--omp-dark-statusLinePath, currentColor)
+	);
+	--omp-statusLineGitClean: light-dark(
+		var(--omp-light-statusLineGitClean, currentColor),
+		var(--omp-dark-statusLineGitClean, currentColor)
+	);
+	--omp-statusLineGitDirty: light-dark(
+		var(--omp-light-statusLineGitDirty, currentColor),
+		var(--omp-dark-statusLineGitDirty, currentColor)
+	);
+	--omp-statusLineDirty: light-dark(
+		var(--omp-light-statusLineDirty, currentColor),
+		var(--omp-dark-statusLineDirty, currentColor)
+	);
+	--omp-statusLineStaged: light-dark(
+		var(--omp-light-statusLineStaged, currentColor),
+		var(--omp-dark-statusLineStaged, currentColor)
+	);
+	--omp-statusLineUntracked: light-dark(
+		var(--omp-light-statusLineUntracked, currentColor),
+		var(--omp-dark-statusLineUntracked, currentColor)
+	);
+	--omp-statusLineContext: light-dark(
+		var(--omp-light-statusLineContext, currentColor),
+		var(--omp-dark-statusLineContext, currentColor)
+	);
+	--omp-statusLineCost: light-dark(
+		var(--omp-light-statusLineCost, currentColor),
+		var(--omp-dark-statusLineCost, currentColor)
+	);
+	--omp-thinkingOff: light-dark(
+		var(--omp-light-thinkingOff, currentColor),
+		var(--omp-dark-thinkingOff, currentColor)
+	);
+	--omp-thinkingMinimal: light-dark(
+		var(--omp-light-thinkingMinimal, currentColor),
+		var(--omp-dark-thinkingMinimal, currentColor)
+	);
+	--omp-thinkingLow: light-dark(
+		var(--omp-light-thinkingLow, currentColor),
+		var(--omp-dark-thinkingLow, currentColor)
+	);
+	--omp-thinkingMedium: light-dark(
+		var(--omp-light-thinkingMedium, currentColor),
+		var(--omp-dark-thinkingMedium, currentColor)
+	);
+	--omp-thinkingHigh: light-dark(
+		var(--omp-light-thinkingHigh, currentColor),
+		var(--omp-dark-thinkingHigh, currentColor)
+	);
+	--omp-thinkingXhigh: light-dark(
+		var(--omp-light-thinkingXhigh, currentColor),
+		var(--omp-dark-thinkingXhigh, currentColor)
+	);
 }
 
 /* Transcript image viewer (`ImageViewer`): above every sheet; dark in both themes, like any photo viewer. */

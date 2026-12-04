@@ -125,14 +125,14 @@
 }
 
 .banner--offline {
-	background: color-mix(in srgb, var(--warn) 14%, transparent);
+	background: color-mix(in oklch, var(--warn) 14%, transparent);
 }
 
 .banner--replica {
 	background: var(--ring-soft);
 }
 .banner--replica[data-state="partial"] {
-	background: color-mix(in srgb, var(--warn) 14%, transparent);
+	background: color-mix(in oklch, var(--warn) 14%, transparent);
 }
 
 .session-offline-empty {

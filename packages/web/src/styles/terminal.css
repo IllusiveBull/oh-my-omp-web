@@ -1,63 +1,23 @@
 /* Terminals: tabs, the xterm pane, the key bar, the sidebar section. Raw colors live ONLY in the palette below (the 16
- * ANSI colors, dark and light, switched like tokens.css); everything else uses the design tokens. */
+ * ANSI colors, light and dark via light-dark()); everything else uses the design tokens. */
 
 :root {
-	--term-ansi-0: #1c1c20;
-	--term-ansi-1: #ff6166;
-	--term-ansi-2: #3ecf8e;
-	--term-ansi-3: #f5a524;
-	--term-ansi-4: #6aa8ff;
-	--term-ansi-5: #ed4abf;
-	--term-ansi-6: #5ad8e6;
-	--term-ansi-7: #c9c9d0;
-	--term-ansi-8: #6c6c74;
-	--term-ansi-9: #ff8084;
-	--term-ansi-10: #67e0a8;
-	--term-ansi-11: #ffc04d;
-	--term-ansi-12: #8fc0ff;
-	--term-ansi-13: #f58ad6;
-	--term-ansi-14: #8be8f2;
-	--term-ansi-15: #ededef;
-}
-
-[data-theme="light"] {
-	--term-ansi-0: #151518;
-	--term-ansi-1: #c62f35;
-	--term-ansi-2: #0e8a5a;
-	--term-ansi-3: #a86500;
-	--term-ansi-4: #1f5fd1;
-	--term-ansi-5: #b02385;
-	--term-ansi-6: #13808f;
-	--term-ansi-7: #5a5a63;
-	--term-ansi-8: #8b8b94;
-	--term-ansi-9: #dc3a40;
-	--term-ansi-10: #12a36b;
-	--term-ansi-11: #c77c02;
-	--term-ansi-12: #3b7be8;
-	--term-ansi-13: #d42ea3;
-	--term-ansi-14: #1fa9bb;
-	--term-ansi-15: #2b2b30;
-}
-
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme]) {
-		--term-ansi-0: #151518;
-		--term-ansi-1: #c62f35;
-		--term-ansi-2: #0e8a5a;
-		--term-ansi-3: #a86500;
-		--term-ansi-4: #1f5fd1;
-		--term-ansi-5: #b02385;
-		--term-ansi-6: #13808f;
-		--term-ansi-7: #5a5a63;
-		--term-ansi-8: #8b8b94;
-		--term-ansi-9: #dc3a40;
-		--term-ansi-10: #12a36b;
-		--term-ansi-11: #c77c02;
-		--term-ansi-12: #3b7be8;
-		--term-ansi-13: #d42ea3;
-		--term-ansi-14: #1fa9bb;
-		--term-ansi-15: #2b2b30;
-	}
+	--term-ansi-0: light-dark(#151518, #1c1c20);
+	--term-ansi-1: light-dark(#c62f35, #ff6166);
+	--term-ansi-2: light-dark(#0e8a5a, #3ecf8e);
+	--term-ansi-3: light-dark(#a86500, #f5a524);
+	--term-ansi-4: light-dark(#1f5fd1, #6aa8ff);
+	--term-ansi-5: light-dark(#b02385, #ed4abf);
+	--term-ansi-6: light-dark(#13808f, #5ad8e6);
+	--term-ansi-7: light-dark(#5a5a63, #c9c9d0);
+	--term-ansi-8: light-dark(#8b8b94, #6c6c74);
+	--term-ansi-9: light-dark(#dc3a40, #ff8084);
+	--term-ansi-10: light-dark(#12a36b, #67e0a8);
+	--term-ansi-11: light-dark(#c77c02, #ffc04d);
+	--term-ansi-12: light-dark(#3b7be8, #8fc0ff);
+	--term-ansi-13: light-dark(#d42ea3, #f58ad6);
+	--term-ansi-14: light-dark(#1fa9bb, #8be8f2);
+	--term-ansi-15: light-dark(#2b2b30, #ededef);
 }
 
 /* -- the view ---------------------------------------------------------------------------------------------------- */
