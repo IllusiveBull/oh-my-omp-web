@@ -32,14 +32,17 @@ export function isUiRequest(value: unknown): value is RpcExtensionUIRequest {
 
 /**
  * Environment of the omp child. `PI_RPC_EMIT_TITLE`: omp only forwards an extension's `setTitle` over RPC when asked to
- * (rpc-mode `shouldEmitRpcTitles`); the web shows it, so the daemon always asks. `extra` is what this daemon adds on top of
- * its own environment, i.e. `OMP_AUTH_BROKER_URL` / `OMP_AUTH_BROKER_TOKEN` when the machine uses the gateway's broker.
+ * (rpc-mode `shouldEmitRpcTitles`); the web shows it, so the daemon always asks. `PI_INTENT_TRACING`: since omp 19.0 a
+ * tool call carries the model's intent (`i`, the tool card's title) only in the interactive TUI unless configured; the
+ * web shows it, so the daemon turns it on unless its own environment sets it (an explicit `0` keeps it off). The
+ * variable outranks `tools.intentTracing` in omp's config files. `extra` is what this daemon adds on top of its own
+ * environment, i.e. `OMP_AUTH_BROKER_URL` / `OMP_AUTH_BROKER_TOKEN` when the machine uses the gateway's broker.
  */
 export function ompChildEnv(
 	base: Record<string, string | undefined>,
 	extra: Record<string, string> = {},
 ): Record<string, string | undefined> {
-	return { ...base, ...extra, PI_RPC_EMIT_TITLE: "1" };
+	return { ...base, PI_INTENT_TRACING: base.PI_INTENT_TRACING ?? "1", ...extra, PI_RPC_EMIT_TITLE: "1" };
 }
 
 /** How many trailing stderr lines an unexpected exit reports. */

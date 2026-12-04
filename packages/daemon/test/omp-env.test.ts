@@ -23,7 +23,7 @@ const recorded = (out: string): { url: string | null; token: string | null; titl
 	JSON.parse(readFileSync(out, "utf8"));
 
 describe("ompChildEnv", () => {
-	test("adds the broker variables on top of the daemon's environment and always asks for titles", () => {
+	test("adds the broker variables on top of the daemon's environment and always asks for titles and intents", () => {
 		const env = ompChildEnv(
 			{ HOME: "/h", OMP_AUTH_BROKER_URL: "http://old", PI_RPC_EMIT_TITLE: "0" },
 			{ OMP_AUTH_BROKER_URL: "http://new:8765", OMP_AUTH_BROKER_TOKEN: "t" },
@@ -32,9 +32,13 @@ describe("ompChildEnv", () => {
 			HOME: "/h",
 			OMP_AUTH_BROKER_URL: "http://new:8765",
 			OMP_AUTH_BROKER_TOKEN: "t",
+			PI_INTENT_TRACING: "1",
 			PI_RPC_EMIT_TITLE: "1",
 		});
-		expect(ompChildEnv({ HOME: "/h" })).toEqual({ HOME: "/h", PI_RPC_EMIT_TITLE: "1" });
+		expect(ompChildEnv({ HOME: "/h" })).toEqual({ HOME: "/h", PI_INTENT_TRACING: "1", PI_RPC_EMIT_TITLE: "1" });
+	});
+	test("an intent tracing choice in the daemon's environment is kept", () => {
+		expect(ompChildEnv({ PI_INTENT_TRACING: "0" }).PI_INTENT_TRACING).toBe("0");
 	});
 });
 
