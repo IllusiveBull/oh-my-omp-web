@@ -151,6 +151,9 @@ export function Composer({
 	const [addView, setAddView] = useState<"root" | "skills">("root");
 	const [skillFilter, setSkillFilter] = useState("");
 	const composing = useRef(false);
+	/** A send awaiting its ack: rapid Enter/clicks must not deliver the same draft again (a ref, since they land before a render). */
+	const sendingRef = useRef(false);
+	const [sending, setSending] = useState(false);
 	const input = useRef<HTMLTextAreaElement>(null);
 	const photoInput = useRef<HTMLInputElement>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -311,11 +314,18 @@ export function Composer({
 		const composed = compose(text, attachments);
 		const body = composed.message.trim();
 		const images = body.startsWith("/") ? [] : composed.images;
-		if ((!body && images.length === 0) || disabled) return;
+		if ((!body && images.length === 0) || disabled || sendingRef.current) return;
 		setError(null);
-		const ack = await deliver(body, images.length > 0 ? images : undefined);
-		if (!ack.ok) return setError(ack.error ?? "send failed");
-		change("", NO_ATTACHMENTS);
+		sendingRef.current = true;
+		setSending(true);
+		try {
+			const ack = await deliver(body, images.length > 0 ? images : undefined);
+			if (!ack.ok) return setError(ack.error ?? "send failed");
+			change("", NO_ATTACHMENTS);
+		} finally {
+			sendingRef.current = false;
+			setSending(false);
+		}
 	};
 	const sendDefault = (): Promise<void> =>
 		send(!steering ? onPrompt : effectiveMode === "steer" ? onSteer : onFollowUp);
@@ -654,7 +664,7 @@ export function Composer({
 							type="button"
 							className="btn btn--primary"
 							onClick={() => void sendDefault()}
-							disabled={disabled || message === ""}
+							disabled={disabled || sending || message === ""}
 							aria-label={sendLabel}
 							title={
 								!steering
