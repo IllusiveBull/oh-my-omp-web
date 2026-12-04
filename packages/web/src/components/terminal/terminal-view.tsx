@@ -68,7 +68,6 @@ function usePageVisible(): boolean {
  */
 export function TerminalView({ terminals, machine, machineInfo, terminalId, selection, onSelect }: Props): ReactNode {
 	const state = useSyncExternalStore(terminals.subscribe, terminals.getSnapshot);
-	const root = useRef<HTMLDivElement>(null);
 	const handle = useRef<ScreenHandle | null>(null);
 	const ctrl = useRef(false);
 	const [ctrlOn, setCtrlOn] = useState(false);
@@ -106,22 +105,6 @@ export function TerminalView({ terminals, machine, machineInfo, terminalId, sele
 		const timer = setTimeout(() => setNote(null), 4000);
 		return () => clearTimeout(timer);
 	}, [note]);
-
-	// On a phone the soft keyboard shrinks the visual viewport, not the layout one: follow it.
-	useEffect(() => {
-		const viewport = window.visualViewport;
-		const element = root.current;
-		if (!viewport || !element) return;
-		const apply = (): void => element.style.setProperty("--term-vv", `${viewport.height}px`);
-		apply();
-		viewport.addEventListener("resize", apply);
-		viewport.addEventListener("scroll", apply);
-		return () => {
-			viewport.removeEventListener("resize", apply);
-			viewport.removeEventListener("scroll", apply);
-			element.style.removeProperty("--term-vv");
-		};
-	}, []);
 
 	const send = useCallback(
 		(raw: string): void => {
@@ -198,7 +181,6 @@ export function TerminalView({ terminals, machine, machineInfo, terminalId, sele
 
 	return (
 		<div
-			ref={root}
 			className="term"
 			data-view="terminal"
 			data-terminal={terminalId}

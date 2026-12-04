@@ -28,7 +28,7 @@
 /* Overlay + sheet */
 .handoff-overlay {
 	position: fixed;
-	inset: 0;
+	inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 	z-index: 50;
 	display: flex;
 	align-items: center;
@@ -550,7 +550,7 @@
 	}
 	.handoff-sheet {
 		width: 100%;
-		height: 100dvh;
+		height: 100%;
 		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
 			env(safe-area-inset-left);
 		max-height: none;

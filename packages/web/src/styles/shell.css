@@ -5,10 +5,11 @@
  */
 
 /* Let the fixed insets size the shell: 100dvh can be shorter than the iPad Home Screen viewport.
-   The opaque shell fills every edge; its content stays inside all four safe-area insets. */
+   The opaque shell fills every edge; its content stays inside all four safe-area insets. Above a soft keyboard it
+   fills the visual viewport (--vv-*, lib/visual-viewport.ts), as do the other full-screen layers. */
 .app {
 	position: fixed;
-	inset: 0;
+	inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 	display: flex;
 	min-height: 0;
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
@@ -712,7 +713,7 @@
 	}
 	.dock {
 		position: fixed;
-		inset: 0;
+		inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
 		z-index: 40;
 		width: auto !important;
 		min-width: 0;
