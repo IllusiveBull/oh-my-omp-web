@@ -11,6 +11,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { useModalFocus } from "../hooks/use-modal-focus";
 import { AgentTranscriptPoller, NO_TRANSCRIPT, type TranscriptState } from "../lib/agent-transcript-poller";
 import { backgroundCalls } from "../lib/background-calls";
 import { presentEntries } from "../lib/custom-messages";
@@ -45,6 +46,8 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	const running = useRef(false);
 	running.current = agent.status === "running";
 	const body = useRef<HTMLDivElement>(null);
+	const drawer = useRef<HTMLElement>(null);
+	const onModalKeyDown = useModalFocus(drawer);
 	const background = useMemo(
 		() => backgroundCalls(state.entries, EMPTY_TOOLS, agent.status === "running"),
 		[state.entries, agent.status],
@@ -133,7 +136,15 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	return (
 		<>
 			<div className="ag-drawer-backdrop" onClick={onClose} />
-			<aside className="ag-drawer" role="dialog" aria-label={agent.displayName}>
+			<aside
+				ref={drawer}
+				className="ag-drawer"
+				role="dialog"
+				aria-modal="true"
+				aria-label={agent.displayName}
+				tabIndex={-1}
+				onKeyDown={onModalKeyDown}
+			>
 				<header className="ag-drawer-head">
 					<div className="ag-drawer-title">
 						<span className="ag-drawer-name">{agent.displayName}</span>

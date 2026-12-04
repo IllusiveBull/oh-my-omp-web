@@ -168,6 +168,7 @@ const SessionRow = memo(function SessionRow({
 						onKeyDown={e => e.key === "Escape" && onCancelRename()}
 						onBlur={onCancelRename}
 						name="title"
+						aria-label={`Rename ${sessionLabel(s)}`}
 					/>
 				</form>
 			) : isConfirming ? (
@@ -441,7 +442,7 @@ export function SessionList({
 	);
 
 	return (
-		<aside className="side">
+		<aside className="side" aria-label="Sessions">
 			<div className="side-title">
 				<span className="side-brand">omp-web</span>
 				<span className="icon-row side-title-actions">
@@ -516,6 +517,7 @@ export function SessionList({
 						onKeyDown={e => e.key === "Escape" && closeSearch()}
 						placeholder={`Filter ${scoped.length} sessions`}
 						name="filter"
+						aria-label="Filter sessions"
 					/>
 				</label>
 			)}

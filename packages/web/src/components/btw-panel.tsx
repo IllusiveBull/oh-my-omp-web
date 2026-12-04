@@ -136,6 +136,7 @@ export function BtwPanel({ client, machine, sessionId, topics, readOnly }: Props
 						rows={2}
 						value={draft}
 						placeholder={target ? "Follow-up question" : "Ask a side question (/btw)"}
+						aria-label={target ? "Follow-up question" : "Ask a side question"}
 						onChange={e => setDraft(e.target.value)}
 						onKeyDown={onKey}
 					/>

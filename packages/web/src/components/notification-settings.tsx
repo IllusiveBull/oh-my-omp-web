@@ -266,7 +266,10 @@ export function NotificationBell({ push }: Props): ReactNode {
 			if (!root.current?.contains(e.target as Node)) setPop(null);
 		};
 		const onKey = (e: KeyboardEvent): void => {
-			if (e.key === "Escape") setPop(null);
+			if (e.key === "Escape") {
+				setPop(null);
+				button.current?.focus();
+			}
 		};
 		document.addEventListener("pointerdown", onPointer);
 		document.addEventListener("keydown", onKey);

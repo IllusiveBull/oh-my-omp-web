@@ -1,6 +1,7 @@
 import type { HandoffPlan, MachineSummary, HandoffWire, TargetChoice } from "@omp-web/protocol";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useModalFocus } from "../../hooks/use-modal-focus";
 import { defaultChoice } from "../../lib/handoff";
 import { useNow } from "../../lib/use-now";
 import type { DaemonClient } from "../../store/daemon-client";
@@ -46,6 +47,8 @@ export function SwitchEnvironment({ client, machines, handoffs, target, onClose,
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const planRequest = useRef(0);
+	const sheet = useRef<HTMLDivElement>(null);
+	const onModalKeyDown = useModalFocus(sheet);
 
 	const wire = handoffs.find(h => h.id === (target.kind === "handoff" ? target.id : started));
 	const now = useNow(wire?.phase === "awaiting_confirm");
@@ -194,7 +197,15 @@ export function SwitchEnvironment({ client, machines, handoffs, target, onClose,
 
 	return (
 		<div className="handoff-overlay" data-testid="handoff-dialog">
-			<div className="handoff-sheet" role="dialog" aria-modal="true" aria-label="Switch environment">
+			<div
+				ref={sheet}
+				className="handoff-sheet"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Switch environment"
+				tabIndex={-1}
+				onKeyDown={onModalKeyDown}
+			>
 				<div className="handoff-head">
 					<h2>Switch environment</h2>
 					<IconButton

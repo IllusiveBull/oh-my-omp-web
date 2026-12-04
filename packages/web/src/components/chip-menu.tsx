@@ -12,6 +12,8 @@ interface Props {
 	disabled?: boolean;
 	/** `up`: the popover opens above the chip (a chip at the bottom of the page). */
 	placement?: "up";
+	/** ARIA popup kind announced on the trigger (`menu`, `listbox`, `dialog`, …). */
+	haspopup?: "menu" | "listbox" | "dialog";
 	/** Called each time the menu opens (lazy loading of its options). */
 	onOpen?(): void;
 	children(close: () => void): ReactNode;
@@ -48,6 +50,7 @@ export function ChipMenu({
 	ariaBusy,
 	disabled,
 	placement,
+	haspopup = "menu",
 	onOpen,
 	children,
 }: Props): ReactNode {
@@ -63,7 +66,10 @@ export function ChipMenu({
 			if (!root.current?.contains(e.target as Node)) setOpen(false);
 		};
 		const onKey = (e: KeyboardEvent): void => {
-			if (e.key === "Escape") setOpen(false);
+			if (e.key === "Escape") {
+				setOpen(false);
+				trigger.current?.focus();
+			}
 		};
 		document.addEventListener("pointerdown", onPointer);
 		document.addEventListener("keydown", onKey);
@@ -101,7 +107,7 @@ export function ChipMenu({
 				title={title}
 				aria-label={ariaLabel}
 				aria-busy={ariaBusy || undefined}
-				aria-haspopup="listbox"
+				aria-haspopup={haspopup}
 				aria-expanded={open}
 				disabled={disabled}
 				onClick={() => {
