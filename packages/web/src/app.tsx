@@ -1,16 +1,23 @@
 import { defaultCapabilities, type GitStatus, type SessionBackend, type SessionStatus } from "@omp-web/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccountsPanel } from "./components/accounts-panel";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { Banners } from "./components/banners";
 import { Dock, DockToolbar } from "./components/dock";
-import { FilesView } from "./components/files/files-view";
-import { SwitchEnvironment, type SwitchTarget } from "./components/handoff/switch-environment";
+import type { SwitchTarget } from "./components/handoff/switch-environment";
 import { useHandoffNavigation } from "./components/handoff/use-handoff-navigation";
 import { ImageViewer } from "./components/image-viewer";
 import { SessionList } from "./components/session-list";
 import { SessionView } from "./components/session-view";
 import { TerminalNav } from "./components/terminal/terminal-nav";
-import { TerminalView } from "./components/terminal/terminal-view";
 import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
@@ -46,6 +53,13 @@ import type { AgentCounts } from "./lib/subagents";
 import { useWorktreeStatus } from "./lib/use-worktree-status";
 import type { DaemonClient } from "./store/daemon-client";
 import { terminalsOf } from "./store/terminal-client";
+
+const AccountsPanel = lazy(() => import("./components/accounts-panel").then(m => ({ default: m.AccountsPanel })));
+const FilesView = lazy(() => import("./components/files/files-view").then(m => ({ default: m.FilesView })));
+const SwitchEnvironment = lazy(() =>
+	import("./components/handoff/switch-environment").then(m => ({ default: m.SwitchEnvironment })),
+);
+const TerminalView = lazy(() => import("./components/terminal/terminal-view").then(m => ({ default: m.TerminalView })));
 
 /**
  * Shows `next`. `replace` rewrites the current history entry (switching a tab inside a view) instead of adding one;
@@ -203,19 +217,24 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					: null))
 			: null;
 	const filesBlocked = "Pick a project and worktree in the sidebar.";
-	const blocked: Partial<Record<DockTab, string>> = {};
 	const sessionCaps = defaultCapabilities(info?.backend ?? "omp");
-	if (!selected) {
-		blocked.agents = "Open a session to see its sub-agents.";
-		blocked.btw = "Open a session to ask it a side question.";
-	} else {
-		if (!sessionCaps.subagents) blocked.agents = "Sub-agents are not available for Antigravity sessions.";
-		if (!sessionCaps.btw) blocked.btw = "BTW side questions are not available for Antigravity sessions.";
-	}
-	if (!(context.machine && context.worktree)) {
-		blocked.files = filesBlocked;
-		blocked.changes = filesBlocked;
-	}
+	const hasSelected = selected !== null;
+	const hasWorktree = Boolean(context.machine && context.worktree);
+	const blocked = useMemo<Partial<Record<DockTab, string>>>(() => {
+		const next: Partial<Record<DockTab, string>> = {};
+		if (!hasSelected) {
+			next.agents = "Open a session to see its sub-agents.";
+			next.btw = "Open a session to ask it a side question.";
+		} else {
+			if (!sessionCaps.subagents) next.agents = "Sub-agents are not available for Antigravity sessions.";
+			if (!sessionCaps.btw) next.btw = "BTW side questions are not available for Antigravity sessions.";
+		}
+		if (!hasWorktree) {
+			next.files = filesBlocked;
+			next.changes = filesBlocked;
+		}
+		return next;
+	}, [hasSelected, hasWorktree, sessionCaps.btw, sessionCaps.subagents]);
 
 	// The session's own tabs are drawn by its view (which holds their state), through a portal into this element.
 	const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null);
@@ -256,35 +275,51 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		terminalMachine === null
 			? 0
 			: (terminalsState.machines[terminalMachine]?.terminals.filter(t => t.state === "running").length ?? 0);
-	const toolbar = (agents: AgentCounts = { total: 0, running: 0 }, status: SessionStatus | null = null): ReactNode => {
-		// The open session's provider: its live status once loaded, else the session list's last known model.
-		const backend = status?.backend ?? info?.backend;
-		const provider =
-			backend === "antigravity" ? "antigravity" : ((status?.model ?? info?.model)?.split("/")[0] ?? null);
-		return (
-			<>
-				<UsageMenu
-					client={client}
-					auth={daemon.auth}
-					machines={daemon.machines}
-					provider={provider}
-					pin={status?.pins?.find(p => p.provider === provider)?.hash ?? null}
-					onSeeAll={() => {
-						if (parseRoute(location.hash).main?.kind !== "accounts") toggleAccounts();
-					}}
-				/>
-				<DockToolbar
-					open={dock?.tab ?? null}
-					onToggle={toggleDock}
-					blocked={blocked}
-					agents={agents}
-					terminals={runningTerminals}
-					changes={changes}
-					branch={worktreeStatus ? describeBranch(worktreeStatus.branch) : undefined}
-				/>
-			</>
-		);
-	};
+	const toolbar = useCallback(
+		(agents: AgentCounts = { total: 0, running: 0 }, status: SessionStatus | null = null): ReactNode => {
+			// The open session's provider: its live status once loaded, else the session list's last known model.
+			const backend = status?.backend ?? info?.backend;
+			const provider =
+				backend === "antigravity" ? "antigravity" : ((status?.model ?? info?.model)?.split("/")[0] ?? null);
+			return (
+				<>
+					<UsageMenu
+						client={client}
+						auth={daemon.auth}
+						machines={daemon.machines}
+						provider={provider}
+						pin={status?.pins?.find(p => p.provider === provider)?.hash ?? null}
+						onSeeAll={() => {
+							if (parseRoute(location.hash).main?.kind !== "accounts") toggleAccounts();
+						}}
+					/>
+					<DockToolbar
+						open={dock?.tab ?? null}
+						onToggle={toggleDock}
+						blocked={blocked}
+						agents={agents}
+						terminals={runningTerminals}
+						changes={changes}
+						branch={worktreeStatus ? describeBranch(worktreeStatus.branch) : undefined}
+					/>
+				</>
+			);
+		},
+		[
+			client,
+			daemon.auth,
+			daemon.machines,
+			info?.backend,
+			info?.model,
+			toggleAccounts,
+			dock?.tab,
+			toggleDock,
+			blocked,
+			runningTerminals,
+			changes,
+			worktreeStatus,
+		],
+	);
 
 	const machine = daemon.machines.find(m => m.id === (selected?.machine ?? context.machine));
 	const terminalRef: TerminalRef | null = dock?.tab === "terminal" ? dock.ref : null;
@@ -300,17 +335,19 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		}
 		if (dock.tab === "terminal") {
 			return terminalRef ? (
-				<TerminalView
-					key={`${terminalRef.machine}/${terminalRef.id}`}
-					terminals={terminals}
-					machine={terminalRef.machine}
-					machineInfo={daemon.machines.find(m => m.id === terminalRef.machine)}
-					terminalId={terminalRef.id}
-					selection={context}
-					onSelect={id =>
-						showDock({ tab: "terminal", ref: id === null ? null : { machine: terminalRef.machine, id } })
-					}
-				/>
+				<Suspense fallback={<div className="dock-empty">Loading terminal…</div>}>
+					<TerminalView
+						key={`${terminalRef.machine}/${terminalRef.id}`}
+						terminals={terminals}
+						machine={terminalRef.machine}
+						machineInfo={daemon.machines.find(m => m.id === terminalRef.machine)}
+						terminalId={terminalRef.id}
+						selection={context}
+						onSelect={id =>
+							showDock({ tab: "terminal", ref: id === null ? null : { machine: terminalRef.machine, id } })
+						}
+					/>
+				</Suspense>
 			) : contextMachine ? (
 				<TerminalNav
 					terminals={terminals}
@@ -325,23 +362,25 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		}
 		if (!filesRef) return <div className="dock-empty">{filesBlocked}</div>;
 		return (
-			<FilesView
-				key={`${filesRef.machine}\0${filesRef.root}`}
-				client={client}
-				machine={filesRef.machine}
-				machineInfo={daemon.machines.find(m => m.id === filesRef.machine)}
-				root={filesRef.root}
-				path={filesRef.path}
-				line={filesRef.line}
-				diff={filesRef.diff}
-				tab={dock.tab === "changes" ? "changes" : "tree"}
-				onTab={tab => showDock({ tab: tab === "changes" ? "changes" : "files", ref: filesRef }, "replace")}
-				onStatus={reportStatus}
-				onNavigate={(ref, how) => {
-					const tab = parseRoute(location.hash).dock?.tab === "changes" ? "changes" : "files";
-					showDock({ tab, ref }, how);
-				}}
-			/>
+			<Suspense fallback={<div className="dock-empty">Loading files…</div>}>
+				<FilesView
+					key={`${filesRef.machine}\0${filesRef.root}`}
+					client={client}
+					machine={filesRef.machine}
+					machineInfo={daemon.machines.find(m => m.id === filesRef.machine)}
+					root={filesRef.root}
+					path={filesRef.path}
+					line={filesRef.line}
+					diff={filesRef.diff}
+					tab={dock.tab === "changes" ? "changes" : "tree"}
+					onTab={tab => showDock({ tab: tab === "changes" ? "changes" : "files", ref: filesRef }, "replace")}
+					onStatus={reportStatus}
+					onNavigate={(ref, how) => {
+						const tab = parseRoute(location.hash).dock?.tab === "changes" ? "changes" : "files";
+						showDock({ tab, ref }, how);
+					}}
+				/>
+			</Suspense>
 		);
 	};
 
@@ -416,12 +455,14 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					<>
 						<header className="app-bar">{toolbar()}</header>
 						{route.main?.kind === "accounts" ? (
-							<AccountsPanel
-								client={client}
-								auth={daemon.auth}
-								machines={daemon.machines}
-								onClose={toggleAccounts}
-							/>
+							<Suspense fallback={<div className="app-empty">Loading accounts…</div>}>
+								<AccountsPanel
+									client={client}
+									auth={daemon.auth}
+									machines={daemon.machines}
+									onClose={toggleAccounts}
+								/>
+							</Suspense>
 						) : (
 							<div className="app-empty">Create or pick a session from the list.</div>
 						)}
@@ -434,14 +475,16 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				</Dock>
 			)}
 			{dialog && (
-				<SwitchEnvironment
-					client={client}
-					machines={daemon.machines}
-					handoffs={daemon.handoffs}
-					target={dialog}
-					onClose={closeDialog}
-					confirmedHere={confirmedHere.current}
-				/>
+				<Suspense fallback={null}>
+					<SwitchEnvironment
+						client={client}
+						machines={daemon.machines}
+						handoffs={daemon.handoffs}
+						target={dialog}
+						onClose={closeDialog}
+						confirmedHere={confirmedHere.current}
+					/>
+				</Suspense>
 			)}
 			<ImageViewer />
 		</div>

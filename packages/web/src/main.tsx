@@ -1,6 +1,5 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
-import { exposeTerminals } from "./components/terminal/debug";
 import { initializeTheme } from "./components/theme-toggle";
 import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";
@@ -17,7 +16,6 @@ import "./styles/accounts.css";
 import "./styles/files.css";
 import "./styles/handoff.css";
 import "./styles/terminal.css";
-import "@xterm/xterm/css/xterm.css";
 
 initializeTheme();
 followVisualViewport();
@@ -32,7 +30,7 @@ client.connect();
 // Debug handle exposing session stores for inspection; only enabled with `?debug`.
 if (new URLSearchParams(location.search).has("debug")) {
 	Object.assign(window, { __ompClient: client });
-	exposeTerminals(client);
+	void import("./components/terminal/debug").then(m => m.exposeTerminals(client));
 }
 createRoot(root).render(<App client={client} />);
 

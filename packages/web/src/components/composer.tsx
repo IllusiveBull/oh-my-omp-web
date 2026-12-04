@@ -16,6 +16,7 @@ import {
 	type ClipboardEvent,
 	type DragEvent,
 	type KeyboardEvent,
+	memo,
 	type ReactNode,
 	useEffect,
 	useId,
@@ -118,7 +119,7 @@ interface Props {
  * text, a large paste offers omp's choice of a wrapped block, a `[Paste #N]` marker or the plain text, and a text file
  * becomes a `[File #N, name]` marker. A marker deletes as a unit; deleting it drops what it stands for.
  */
-export function Composer({
+export const Composer = memo(function Composer({
 	working,
 	disabled,
 	draft,
@@ -509,7 +510,11 @@ export function Composer({
 				<ul className="composer-images" aria-label="Attached images">
 					{attachments.images.map(image => (
 						<li key={image.n} className="composer-image" title={markerOf(image)}>
-							<img src={`data:${image.image.mimeType};base64,${image.image.data}`} alt={`Image #${image.n}`} />
+							<img
+								src={`data:${image.image.mimeType};base64,${image.image.data}`}
+								alt={`Image #${image.n}`}
+								decoding="async"
+							/>
 							<span className="composer-image-n">#{image.n}</span>
 							<IconButton
 								icon={X}
@@ -736,4 +741,4 @@ export function Composer({
 			</div>
 		</div>
 	);
-}
+});

@@ -31,6 +31,7 @@ async function build(): Promise<void> {
 		entrypoints: [join(root, "index.html")],
 		outdir: dist,
 		minify,
+		splitting: true,
 		define,
 		external,
 	});

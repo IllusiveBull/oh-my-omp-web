@@ -7,7 +7,7 @@ import type {
 	SessionView,
 } from "@omp-web/protocol";
 import { ArrowRightLeft, ChevronLeft, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { stripAnsi } from "../lib/ansi";
 import { displayPath } from "../lib/environment";
 import type { SwitchAvailability } from "../lib/handoff";
@@ -45,7 +45,7 @@ const PERMISSION_MODES: readonly { mode: PermissionMode; label: string; descript
 	{ mode: "auto", label: "auto", description: "Auto-approve all tool permission requests" },
 ];
 
-export function SessionHeader({
+export const SessionHeader = memo(function SessionHeader({
 	client,
 	machine,
 	machineInfo,
@@ -334,4 +334,4 @@ export function SessionHeader({
 			)}
 		</header>
 	);
-}
+});
