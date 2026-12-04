@@ -199,7 +199,7 @@ export interface GitStatusEntry {
 	kind: "changed" | "renamed" | "untracked" | "unmerged";
 	x: string;
 	y: string;
-	/** An untracked directory is listed as one entry (git's `normal` mode), its path ends with `/`. */
+	/** Set when git reports an untracked directory as one entry (e.g. an untracked nested repository); its path ends with `/`. */
 	dir?: boolean;
 	/** Lines of the index side (HEAD → index, the Staged row). Absent when git could not count them (binary files). */
 	staged?: LineCounts;
