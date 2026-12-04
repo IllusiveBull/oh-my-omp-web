@@ -149,7 +149,14 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 
 	return (
 		<div className="handoff-overlay" data-testid="model-hub">
-			<div ref={dialog} className="handoff-sheet model-hub" role="dialog" aria-modal="true" aria-label="Model roles" tabIndex={-1}>
+			<div
+				ref={dialog}
+				className="handoff-sheet model-hub"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Model roles"
+				tabIndex={-1}
+			>
 				<div className="handoff-head">
 					<h2>Model roles · all sessions</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />

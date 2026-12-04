@@ -1,5 +1,15 @@
 import { defaultCapabilities, type GitStatus, type SessionBackend, type SessionStatus } from "@omp-web/protocol";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { Banners } from "./components/banners";
 import { Dock, DockToolbar } from "./components/dock";
 import type { SwitchTarget } from "./components/handoff/switch-environment";
@@ -49,9 +59,7 @@ const FilesView = lazy(() => import("./components/files/files-view").then(m => (
 const SwitchEnvironment = lazy(() =>
 	import("./components/handoff/switch-environment").then(m => ({ default: m.SwitchEnvironment })),
 );
-const TerminalView = lazy(() =>
-	import("./components/terminal/terminal-view").then(m => ({ default: m.TerminalView })),
-);
+const TerminalView = lazy(() => import("./components/terminal/terminal-view").then(m => ({ default: m.TerminalView })));
 
 /**
  * Shows `next`. `replace` rewrites the current history entry (switching a tab inside a view) instead of adding one;

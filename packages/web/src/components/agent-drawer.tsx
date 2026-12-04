@@ -124,7 +124,14 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	return (
 		<>
 			<div className="ag-drawer-backdrop" aria-hidden="true" onClick={onClose} />
-			<aside ref={drawer} className="ag-drawer" role="dialog" aria-modal="true" aria-label={agent.displayName} tabIndex={-1}>
+			<aside
+				ref={drawer}
+				className="ag-drawer"
+				role="dialog"
+				aria-modal="true"
+				aria-label={agent.displayName}
+				tabIndex={-1}
+			>
 				<header className="ag-drawer-head">
 					<div className="ag-drawer-title">
 						<span className="ag-drawer-name">{agent.displayName}</span>

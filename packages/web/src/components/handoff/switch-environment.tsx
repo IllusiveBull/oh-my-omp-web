@@ -190,7 +190,14 @@ export function SwitchEnvironment({ client, machines, handoffs, target, onClose,
 
 	return (
 		<div className="handoff-overlay" data-testid="handoff-dialog">
-			<div ref={dialog} className="handoff-sheet" role="dialog" aria-modal="true" aria-label="Switch environment" tabIndex={-1}>
+			<div
+				ref={dialog}
+				className="handoff-sheet"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Switch environment"
+				tabIndex={-1}
+			>
 				<div className="handoff-head">
 					<h2>Switch environment</h2>
 					<IconButton
