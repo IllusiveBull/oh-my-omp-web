@@ -29,6 +29,7 @@ import { ackedSessionId } from "../lib/ack";
 import { stripAnsi } from "../lib/ansi";
 import { basename, findProject, type Selection, withWorktree } from "../lib/environment";
 import { appendDraft } from "../lib/attention";
+import { backgroundCalls } from "../lib/background-calls";
 import { presentEntries } from "../lib/custom-messages";
 import type { DraftAttachments } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
@@ -232,7 +233,12 @@ export function SessionView({
 		}),
 		[machine, toolPaths, client, sessionId],
 	);
-	const shownEntries = useMemo(() => presentEntries(view.entries), [view.entries]);
+	// The gateway's phase counts omp's pending background work, which keeps a job's card running while the session idles.
+	const background = useMemo(
+		() => backgroundCalls(view.entries, view.activeTools, view.working || info?.phase === "working"),
+		[view.entries, view.activeTools, view.working, info?.phase],
+	);
+	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
 	useToolPathLinks(transcriptRef, toolLinks);
 	useTranscriptTimes(transcriptRef, shownEntries);
 	// Entries read from before the tail are not news: count everything the transcript has, read or not.
@@ -589,7 +595,7 @@ export function SessionView({
 									entries={shownEntries}
 									stream={view.stream}
 									streamDone={view.streamDone}
-									activeTools={view.activeTools}
+									activeTools={background.activeTools}
 									working={view.working}
 									phase={loading || lost !== null ? "connecting" : "live"}
 								/>
