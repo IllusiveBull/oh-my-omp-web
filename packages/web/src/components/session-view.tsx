@@ -13,7 +13,9 @@ import {
 	type SessionStatus,
 } from "@omp-web/protocol";
 import {
+	lazy,
 	type ReactNode,
+	Suspense,
 	type UIEvent,
 	useCallback,
 	useEffect,
@@ -42,7 +44,6 @@ import { useOmpTheme } from "../lib/use-omp-theme";
 import { useReadReport } from "../lib/use-read-report";
 import { goalCommand, lastAssistantText, parseWebCommand, withWebCommands } from "../lib/web-commands";
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
-import { AgentDrawer } from "./agent-drawer";
 import { AgentsPanel } from "./agents-panel";
 import { AttentionBar } from "./attention-bar";
 import { ProjectPicker, WorktreePicker } from "./project-picker";
@@ -55,8 +56,6 @@ import { ReplicaBanner } from "./replica-banner";
 import { SessionHeader } from "./session-header";
 import { Takeover } from "./takeover";
 import { HandoffChip } from "./handoff/handoff-chip";
-import { ContextPanel } from "./context-panel";
-import { ModelHub } from "./model-hub";
 import { StatusLine } from "./status-line";
 import { HopHistory } from "./handoff/hop-history";
 import { MovedBanner } from "./handoff/moved-banner";
@@ -65,6 +64,10 @@ import { useTranscriptTail } from "./transcript-follow";
 import { useTranscriptTimes } from "./transcript-times";
 import { UiRequestDialog } from "./ui-request";
 import { IconButton } from "./ui/icon-button";
+
+const AgentDrawer = lazy(() => import("./agent-drawer").then(m => ({ default: m.AgentDrawer })));
+const ContextPanel = lazy(() => import("./context-panel").then(m => ({ default: m.ContextPanel })));
+const ModelHub = lazy(() => import("./model-hub").then(m => ({ default: m.ModelHub })));
 
 interface Props {
 	client: DaemonClient;
@@ -491,7 +494,33 @@ export function SessionView({
 		loadRoles();
 	}, [loadRoles]);
 	const switchRole = useCallback((role: string): void => void runCommand(`/switch @${role}`), [runCommand]);
-	const withImages = (images: ImageWire[] | undefined) => (images ? { images } : {});
+	const withImages = useCallback((images: ImageWire[] | undefined) => (images ? { images } : {}), []);
+	const sendPrompt = useCallback(
+		(message: string, images?: ImageWire[]) =>
+			client.request(machine, { t: "prompt", sessionId, message, ...withImages(images) }),
+		[client, machine, sessionId, withImages],
+	);
+	const sendSteer = useCallback(
+		(message: string, images?: ImageWire[]) =>
+			client.request(machine, { t: "steer", sessionId, message, ...withImages(images) }),
+		[client, machine, sessionId, withImages],
+	);
+	const sendFollowUp = useCallback(
+		(message: string, images?: ImageWire[]) =>
+			client.request(machine, { t: "follow_up", sessionId, message, ...withImages(images) }),
+		[client, machine, sessionId, withImages],
+	);
+	const onPrompt = useMemo(() => local(sendPrompt), [local, sendPrompt]);
+	const onSteer = useMemo(() => local(sendSteer), [local, sendSteer]);
+	const onFollowUp = useMemo(() => local(sendFollowUp), [local, sendFollowUp]);
+	const onAbort = useCallback(() => {
+		void client.request(machine, { t: "abort", sessionId });
+	}, [client, machine, sessionId]);
+	const agentCounts = useMemo(
+		() => ({ total: view.subagents.size, running: countRunningAgents(view.subagents) }),
+		[view.subagents],
+	);
+	const headerToolbar = useMemo(() => toolbar(agentCounts, status), [toolbar, agentCounts, status]);
 	// omp's effort levels, as its `/effort` command lists them: what a model role's `:thinking` suffix may be.
 	const effortLevels = useMemo(
 		() => view.commands.find(c => c.name === "effort")?.subcommands?.map(s => s.name) ?? [],
@@ -508,7 +537,7 @@ export function SessionView({
 				info={info}
 				view={view}
 				readOnly={readOnly}
-				toolbar={toolbar({ total: view.subagents.size, running: countRunningAgents(view.subagents) }, status)}
+				toolbar={headerToolbar}
 				onShowList={onShowList}
 				switchAction={switchAction}
 				onSwitch={onSwitch}
@@ -713,16 +742,10 @@ export function SessionView({
 							commands={commands}
 							loadModels={loadModels}
 							onOpenModels={openModels}
-							onPrompt={local((message, images) =>
-								client.request(machine, { t: "prompt", sessionId, message, ...withImages(images) }),
-							)}
-							onSteer={local((message, images) =>
-								client.request(machine, { t: "steer", sessionId, message, ...withImages(images) }),
-							)}
-							onFollowUp={local((message, images) =>
-								client.request(machine, { t: "follow_up", sessionId, message, ...withImages(images) }),
-							)}
-							onAbort={() => void client.request(machine, { t: "abort", sessionId })}
+							onPrompt={onPrompt}
+							onSteer={onSteer}
+							onFollowUp={onFollowUp}
+							onAbort={onAbort}
 							canSteer={caps.steer}
 							canOpenModels={caps.roles}
 							agentLabel={backend === "antigravity" ? "Antigravity" : "omp"}
@@ -835,34 +858,40 @@ export function SessionView({
 					)}
 			</div>
 			{subagent && (
-				<AgentDrawer
-					client={client}
-					machine={machine}
-					sessionId={sessionId}
-					subagent={subagent}
-					onClose={closeDrawer}
-				/>
+				<Suspense fallback={null}>
+					<AgentDrawer
+						client={client}
+						machine={machine}
+						sessionId={sessionId}
+						subagent={subagent}
+						onClose={closeDrawer}
+					/>
+				</Suspense>
 			)}
 			{contextAnchor && !readOnly && caps.context && (
-				<ContextPanel
-					client={client}
-					machine={machine}
-					sessionId={sessionId}
-					entries={view.entries}
-					anchor={contextAnchor}
-					onClose={closeContext}
-				/>
+				<Suspense fallback={null}>
+					<ContextPanel
+						client={client}
+						machine={machine}
+						sessionId={sessionId}
+						entries={view.entries}
+						anchor={contextAnchor}
+						onClose={closeContext}
+					/>
+				</Suspense>
 			)}
 			{modelsOpen && !readOnly && caps.roles && (
-				<ModelHub
-					client={client}
-					machine={machine}
-					sessionId={sessionId}
-					model={status?.model}
-					thinkingLevel={status?.thinkingLevel}
-					onRun={runCommand}
-					onClose={closeModels}
-				/>
+				<Suspense fallback={null}>
+					<ModelHub
+						client={client}
+						machine={machine}
+						sessionId={sessionId}
+						model={status?.model}
+						thinkingLevel={status?.thinkingLevel}
+						onRun={runCommand}
+						onClose={closeModels}
+					/>
+				</Suspense>
 			)}
 		</div>
 	);

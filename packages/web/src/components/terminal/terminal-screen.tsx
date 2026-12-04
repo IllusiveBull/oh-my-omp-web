@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
 import { clampTerminalSize } from "@omp-web/protocol";
 import { type ReactNode, useEffect, useRef } from "react";
 import { themeFromTokens } from "../../lib/terminal";

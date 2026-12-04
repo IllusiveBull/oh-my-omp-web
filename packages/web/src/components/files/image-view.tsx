@@ -57,6 +57,7 @@ export function ImageView({ api, path, size, mtimeMs, mime }: Props): ReactNode 
 				<img
 					src={state.url}
 					alt={path}
+					decoding="async"
 					onLoad={e =>
 						setDimensions({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
 					}
