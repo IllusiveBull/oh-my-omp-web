@@ -127,13 +127,34 @@ export function ImageViewer(): ReactNode {
 					touchStart.current = null;
 				}}
 			>
-				<img
-					className="imgv-img"
-					src={src}
-					alt={many ? `Image ${gallery.index + 1} of ${gallery.srcs.length}` : "Image"}
+				<button
+					type="button"
+					className="imgv-zoom-toggle"
+					aria-label={actual ? "Fit to screen" : "Actual size"}
+					aria-pressed={actual}
 					title={actual ? "Fit to screen" : "Actual size"}
+					style={{
+						background: "none",
+						border: 0,
+						padding: 0,
+						margin: actual ? "auto" : undefined,
+						display: actual ? "block" : "flex",
+						alignItems: "center",
+						justifyContent: "center",
+						maxWidth: actual ? "none" : "100%",
+						maxHeight: actual ? "none" : "100%",
+						minWidth: 0,
+						minHeight: 0,
+						cursor: actual ? "zoom-out" : "zoom-in",
+					}}
 					onClick={() => setActual(a => !a)}
-				/>
+				>
+					<img
+						className="imgv-img"
+						src={src}
+						alt={many ? `Image ${gallery.index + 1} of ${gallery.srcs.length}` : "Image"}
+					/>
+				</button>
 			</div>
 			{many && (
 				<>

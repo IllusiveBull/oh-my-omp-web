@@ -464,7 +464,9 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 								/>
 							</Suspense>
 						) : (
-							<div className="app-empty">Create or pick a session from the list.</div>
+							<h1 className="app-empty" style={{ fontSize: "var(--fs-base)", fontWeight: 500 }}>
+								Create or pick a session from the list.
+							</h1>
 						)}
 					</>
 				)}

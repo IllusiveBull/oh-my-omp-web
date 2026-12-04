@@ -62,8 +62,9 @@ export function ChipMenu({
 
 	useEffect(() => {
 		if (!open) return;
-		const onPointer = (e: PointerEvent): void => {
-			if (!root.current?.contains(e.target as Node)) setOpen(false);
+		const outside = (e: Event): void => {
+			const target = e.target as Node | null;
+			if (target && !root.current?.contains(target)) setOpen(false);
 		};
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key === "Escape") {
@@ -71,10 +72,12 @@ export function ChipMenu({
 				trigger.current?.focus();
 			}
 		};
-		document.addEventListener("pointerdown", onPointer);
+		document.addEventListener("pointerdown", outside);
+		document.addEventListener("focusin", outside);
 		document.addEventListener("keydown", onKey);
 		return () => {
-			document.removeEventListener("pointerdown", onPointer);
+			document.removeEventListener("pointerdown", outside);
+			document.removeEventListener("focusin", outside);
 			document.removeEventListener("keydown", onKey);
 		};
 	}, [open]);

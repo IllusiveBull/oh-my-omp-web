@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ChipMenu } from "../src/components/chip-menu";
 import { Dock } from "../src/components/dock";
 import { FileTree } from "../src/components/files/file-tree";
+import { ImageViewer } from "../src/components/image-viewer";
 import { StatusLine } from "../src/components/status-line";
 import { useModalFocus } from "../src/hooks/use-modal-focus";
 import { indexStatus } from "../src/lib/files";
@@ -119,6 +120,72 @@ describe("a11y controls", () => {
 		expect(view.query(".chip-pop")).toBeNull();
 		expect(focused).toBe(true);
 		await view.unmount();
+	});
+
+	test("ChipMenu closes when focusin moves outside the menu", async () => {
+		const outside = dom.document.createElement("button");
+		dom.document.body.appendChild(outside);
+		const view = await dom.mount(
+			<ChipMenu label="Options" title="Options">
+				{() => (
+					<button type="button" className="inside-item">
+						Item
+					</button>
+				)}
+			</ChipMenu>,
+		);
+		await view.click("button.chip");
+		expect(view.query(".chip-pop")).not.toBeNull();
+
+		// Focus moving inside the popover keeps it open.
+		const inside = view.query(".inside-item")!;
+		await view.act(() => void inside.dispatchEvent(makeEvent("focusin")));
+		expect(view.query(".chip-pop")).not.toBeNull();
+
+		// Focus moving outside closes it.
+		await view.act(() => void outside.dispatchEvent(makeEvent("focusin")));
+		expect(view.query(".chip-pop")).toBeNull();
+		dom.document.body.removeChild(outside);
+		await view.unmount();
+	});
+
+	test("ImageViewer wraps the image in a focusable zoom toggle button", async () => {
+		const thumb = dom.document.createElement("img");
+		thumb.setAttribute("class", "tr-msg-img");
+		Object.defineProperty(thumb, "src", { value: "data:image/png;base64,iVBORw0KGgo=", configurable: true });
+		Object.assign(thumb, {
+			closest: (sel: string) =>
+				sel.includes("tr-msg-img")
+					? thumb
+					: sel.includes("session-transcript")
+						? { querySelectorAll: () => [thumb] }
+						: null,
+		});
+		dom.document.body.appendChild(thumb);
+		const prevElement = globalThis.Element;
+		const prevImg = globalThis.HTMLImageElement;
+		const ElCtor = thumb.constructor as typeof Element;
+		globalThis.Element = ElCtor;
+		globalThis.HTMLImageElement = ElCtor as unknown as typeof HTMLImageElement;
+		const view = await dom.mount(<ImageViewer />);
+		try {
+			await view.act(() => {
+				thumb.dispatchEvent(Object.assign(makeEvent("click"), { button: 0 }));
+			});
+			const zoomBtn = view.query("button.imgv-zoom-toggle");
+			expect(zoomBtn).not.toBeNull();
+			expect(zoomBtn?.getAttribute("aria-pressed")).toBe("false");
+			expect(zoomBtn?.querySelector("img.imgv-img")).not.toBeNull();
+
+			await view.click("button.imgv-zoom-toggle");
+			expect(zoomBtn?.getAttribute("aria-pressed")).toBe("true");
+			expect(view.query(".imgv-stage--actual")).not.toBeNull();
+		} finally {
+			globalThis.Element = prevElement;
+			globalThis.HTMLImageElement = prevImg;
+			dom.document.body.removeChild(thumb);
+			await view.unmount();
+		}
 	});
 
 	test("StatusLine renders as a footer landmark", async () => {
