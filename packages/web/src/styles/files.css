@@ -704,6 +704,12 @@ button.files-crumb:hover {
 	.files-copy {
 		min-height: 40px;
 	}
+	.files-crumb {
+		display: inline-flex;
+		align-items: center;
+		min-height: 40px;
+		padding: 0 6px;
+	}
 	.files-goto input {
 		font-size: var(--fs-lg);
 	}
