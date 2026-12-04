@@ -277,7 +277,7 @@ export class FileService {
 	async status(root: string): Promise<GitStatus> {
 		const result = await runGit(
 			root,
-			["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal", "--renames"],
+			["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--renames"],
 			{
 				timeoutMs: 20_000,
 				maxBytes: 8 * 1024 * 1024,

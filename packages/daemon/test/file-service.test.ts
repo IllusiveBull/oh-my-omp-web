@@ -399,8 +399,9 @@ describe("git status", () => {
 		writeFileSync(join(s.root, "st/with space.txt"), "changed\n");
 		writeFileSync(join(s.root, "st/日本語.txt"), "changed\n");
 		if (!NTFS) writeFileSync(join(s.root, "st/new\nname.txt"), "untracked with a newline in its name\n");
-		mkdirSync(join(s.root, "st/newdir"));
+		mkdirSync(join(s.root, "st/newdir/sub"), { recursive: true });
 		writeFileSync(join(s.root, "st/newdir/inner.txt"), "i\n");
+		writeFileSync(join(s.root, "st/newdir/sub/deep.txt"), "a\nb\n");
 
 		const status = await s.service.status(s.root);
 		expect(status.branch.head).toBe("main");
@@ -413,8 +414,12 @@ describe("git status", () => {
 		expect(by["st/with space.txt"]).toMatchObject({ y: "M" });
 		expect(by["st/日本語.txt"]).toMatchObject({ y: "M" });
 		if (!NTFS) expect(by["st/new\nname.txt"]).toMatchObject({ kind: "untracked" });
-		expect(by["st/newdir/"]).toMatchObject({ kind: "untracked", dir: true });
-		// each side of a change counts its own lines; an untracked directory sums its files
+		expect(by["st/newdir/"]).toBeUndefined();
+		expect(by["st/newdir/inner.txt"]).toMatchObject({ kind: "untracked", x: "?", y: "?" });
+		expect(by["st/newdir/inner.txt"]!.dir).toBeUndefined();
+		expect(by["st/newdir/sub/deep.txt"]).toMatchObject({ kind: "untracked", x: "?", y: "?" });
+		expect(by["st/newdir/sub/deep.txt"]!.dir).toBeUndefined();
+		// each side of a change counts its own lines; untracked files in new directories count individually
 		expect(by["st/tracked.txt"]).toMatchObject({ unstaged: { added: 1, removed: 0 } });
 		expect(by["st/tracked.txt"]!.staged).toBeUndefined();
 		expect(by["st/to-stage.txt"]).toMatchObject({ staged: { added: 1, removed: 0 } });
@@ -423,7 +428,8 @@ describe("git status", () => {
 		expect(by["st/to-delete.txt"]).toMatchObject({ unstaged: { added: 0, removed: 1 } });
 		expect(by["st/日本語.txt"]).toMatchObject({ unstaged: { added: 1, removed: 1 } });
 		if (!NTFS) expect(by["st/new\nname.txt"]).toMatchObject({ unstaged: { added: 1, removed: 0 } });
-		expect(by["st/newdir/"]).toMatchObject({ unstaged: { added: 1, removed: 0 } });
+		expect(by["st/newdir/inner.txt"]).toMatchObject({ unstaged: { added: 1, removed: 0 } });
+		expect(by["st/newdir/sub/deep.txt"]).toMatchObject({ unstaged: { added: 2, removed: 0 } });
 		// ignored files are not part of status
 		expect(Object.keys(by)).not.toContain(".env");
 	});
