@@ -338,6 +338,11 @@ describe("SessionList: New session", () => {
 		return r;
 	};
 	const button = (view: Mounted) => view.query(".side-section .side-new-button")!;
+	/** Asks to close a session's row and confirms it. */
+	const closeRow = async (view: Mounted, id: string): Promise<void> => {
+		await view.click(`.side-item[data-session="${id}"] [aria-label="Close session"]`);
+		await view.click(`.side-item[data-session="${id}"] .env-confirm-yes`);
+	};
 
 	test("rename cancels on a second pencil click or blur, and only submit sends the draft", async () => {
 		Object.assign(dom.document.documentElement, { dataset: {} });
@@ -558,7 +563,7 @@ describe("SessionList: New session", () => {
 			],
 			selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" },
 		});
-		await view.click('.side-item[data-session="b"] [aria-label="Close session"]');
+		await closeRow(view, "b");
 		const row = view.query('.side-item[data-session="b"]')!;
 		expect(row.querySelector("[data-testid=session-closing]")?.textContent).toBe("closing…");
 		expect(row.querySelector('[aria-label="Close session"]')).toBeNull();
@@ -580,7 +585,7 @@ describe("SessionList: New session", () => {
 		const first = Promise.withResolvers<void>();
 		cleared.client.hold = first.promise;
 		const open = await cleared.mount({ sessions, selection, selected: { machine: "home", id: "a" } });
-		await open.click('.side-item[data-session="a"] [aria-label="Close session"]');
+		await closeRow(open, "a");
 		expect(open.query("[data-testid=session-closing]")).not.toBeNull();
 		first.resolve();
 		await open.until(() => cleared.selected.length > 0);
@@ -592,13 +597,30 @@ describe("SessionList: New session", () => {
 		const second = Promise.withResolvers<void>();
 		kept.client.hold = second.promise;
 		const view = await kept.mount({ sessions, selection, selected: { machine: "home", id: "a" } });
-		await view.click('.side-item[data-session="a"] [aria-label="Close session"]');
+		await closeRow(view, "a");
 		expect(view.query("[data-testid=session-closing]")).not.toBeNull();
 		await kept.show({ machine: "home", id: "b" });
 		second.resolve();
 		await view.until(() => kept.client.finished > 0);
 		expect(view.query("[data-testid=session-closing]")).toBeNull();
 		expect(kept.selected).toEqual([]);
+		await view.unmount();
+	});
+
+	test("closing waits for its confirmation; Cancel keeps the session open", async () => {
+		const r = rig();
+		const view = await r.mount({
+			sessions: [gatewaySession({ id: "a", title: "Busy" })],
+			selection: { machine: "home", project: "", worktree: "" },
+		});
+		await view.click('.side-item[data-session="a"] [aria-label="Close session"]');
+		expect(r.client.requests).toEqual([]);
+		expect(view.query('.side-item[data-session="a"] .env-confirm-label')?.textContent).toBe("Close Busy?");
+		await view.click('.side-item[data-session="a"] .env-confirm-no');
+		expect(r.client.requests).toEqual([]);
+		expect(view.query(".env-confirm")).toBeNull();
+		await closeRow(view, "a");
+		expect(r.client.requests).toEqual([{ machine: "home", request: { t: "session.close", sessionId: "a" } }]);
 		await view.unmount();
 	});
 });

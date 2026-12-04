@@ -120,6 +120,8 @@ export function SessionList({
 	const [starting, setStarting] = useState<string | null>(null);
 	// Sessions whose close is in flight: each keeps its row, marked, while the rest of the list stays usable.
 	const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
+	// The session whose close waits for its confirmation click: one stray tap on a phone must not end a session.
+	const [confirming, setConfirming] = useState<string | null>(null);
 	// What is open now, for requests that answer after the user has moved on to another session.
 	const current = useRef(selected);
 	current.current = selected;
@@ -169,6 +171,7 @@ export function SessionList({
 
 	const close = async (machineId: string, id: string): Promise<void> => {
 		const key = `${machineId}:${id}`;
+		setConfirming(null);
 		setClosing(ids => new Set(ids).add(key));
 		const ack = await client.request(machineId, { t: "session.close", sessionId: id });
 		setClosing(ids => {
@@ -321,6 +324,29 @@ export function SessionList({
 										name="title"
 									/>
 								</form>
+							) : confirming === `${machine.id}:${s.id}` ? (
+								<span
+									className="env-confirm side-confirm"
+									role="group"
+									aria-label={`Confirm closing ${sessionLabel(s)}`}
+								>
+									<span className="env-confirm-label">Close {sessionLabel(s)}?</span>
+									<button
+										type="button"
+										className="btn btn--small btn--danger env-confirm-yes"
+										disabled={offline}
+										onClick={() => void close(machine.id, s.id)}
+									>
+										Close
+									</button>
+									<button
+										type="button"
+										className="btn btn--small btn--ghost env-confirm-no"
+										onClick={() => setConfirming(null)}
+									>
+										Cancel
+									</button>
+								</span>
 							) : (
 								<button
 									type="button"
@@ -379,29 +405,33 @@ export function SessionList({
 									closing…
 								</span>
 							)}
-							<span className="side-actions icon-row">
-								<IconButton
-									icon={Pencil}
-									label="Rename"
-									className="side-x"
-									disabled={offline}
-									// Keep focus until click so blur cannot cancel and then reopen the editor.
-									onMouseDown={e => e.preventDefault()}
-									onClick={() =>
-										setRenaming(current => (current?.id === s.id ? null : { id: s.id, draft: s.title ?? "" }))
-									}
-								/>
-								{s.access === "hosted" && !closing.has(`${machine.id}:${s.id}`) && (
+							{confirming !== `${machine.id}:${s.id}` && (
+								<span className="side-actions icon-row">
 									<IconButton
-										icon={X}
-										label="Close session"
-										danger
-										className="side-x"
+										icon={Pencil}
+										label="Rename"
+										className="side-x side-rename-btn"
 										disabled={offline}
-										onClick={() => void close(machine.id, s.id)}
+										// Keep focus until click so blur cannot cancel and then reopen the editor.
+										onMouseDown={e => e.preventDefault()}
+										onClick={() =>
+											setRenaming(current =>
+												current?.id === s.id ? null : { id: s.id, draft: s.title ?? "" },
+											)
+										}
 									/>
-								)}
-							</span>
+									{s.access === "hosted" && !closing.has(`${machine.id}:${s.id}`) && (
+										<IconButton
+											icon={X}
+											label="Close session"
+											danger
+											className="side-x"
+											disabled={offline}
+											onClick={() => setConfirming(`${machine.id}:${s.id}`)}
+										/>
+									)}
+								</span>
+							)}
 						</li>
 					))}
 				{shown.length === 0 && starting === null && (
