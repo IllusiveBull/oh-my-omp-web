@@ -789,7 +789,7 @@
 		margin-top: 2px;
 	}
 	.session-head .btn--small {
-		min-height: 32px;
+		min-height: 36px;
 	}
 	/* No session open (Accounts): only the panels that work without one stay beside the usage pill. */
 	.app-bar .dock-tab:disabled {

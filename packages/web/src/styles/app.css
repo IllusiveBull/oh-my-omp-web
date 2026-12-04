@@ -980,7 +980,7 @@ ol.uireq-text {
 		justify-content: center;
 	}
 	.composer-actions .send-mode {
-		min-width: 28px;
+		min-width: 36px;
 	}
 	/* Icons only, so the input keeps its width on a phone. */
 	.composer-actions .btn-label {
@@ -1007,6 +1007,7 @@ ol.uireq-text {
 
 	/* iOS zooms on focus below 16px. */
 	input,
+	select,
 	textarea {
 		font-size: var(--fs-lg);
 	}
