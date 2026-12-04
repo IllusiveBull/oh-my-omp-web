@@ -56,6 +56,8 @@ const CACHE = `omp-web-shell-${__SW_VERSION__}`;
 // Gateway routes that must never be intercepted: the WebSocket upgrade, the HTTP API, and the login page (served
 // without a session and never part of the shell).
 const BYPASS = ["/ws", "/api/", "/login/"];
+/** How long a navigation waits on the network before falling back to the cached shell on a stalled link. */
+const NAVIGATE_TIMEOUT_MS = 2_000;
 
 // skipWaiting + clients.claim: a new build takes over immediately; main.tsx reloads the page on controllerchange.
 sw.addEventListener("install", e => {
@@ -87,18 +89,37 @@ sw.addEventListener("fetch", e => {
 	if (request.headers.get("upgrade")) return;
 
 	if (request.mode === "navigate") {
-		// Network-first; offline falls back to the cached shell.
+		// Network-first so an expired session gets the login page and deploys take effect quickly, but cap the wait
+		// when a cached shell exists so a stalled link does not leave the page blank for tens of seconds.
+		const network = fetch(request).then(res => {
+			if (res.ok && url.pathname === "/") {
+				const copy = res.clone(); // before the page consumes the body
+				void caches.open(CACHE).then(c => c.put("/", copy));
+			} else if (res.status === 401) {
+				// Session expired: drop the cached shell so a reload always lands on the login page.
+				void caches.open(CACHE).then(c => c.delete?.("/"));
+			}
+			return res;
+		});
+		const cached = typeof caches.match === "function" ? caches.match("/") : Promise.resolve(undefined);
 		e.respondWith(
-			fetch(request)
-				.then(res => {
-					if (res.ok && url.pathname === "/") {
-						const copy = res.clone(); // before the page consumes the body
-						void caches.open(CACHE).then(c => c.put("/", copy));
-					}
-					return res;
-				})
-				.catch(async () => (await caches.match("/")) ?? Response.error()),
+			(async () => {
+				const fallback = await cached;
+				if (!fallback) return network.catch(() => Response.error());
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				try {
+					return await Promise.race([
+						network.catch(() => fallback),
+						new Promise<Response>(resolve => {
+							timer = setTimeout(() => resolve(fallback), NAVIGATE_TIMEOUT_MS);
+						}),
+					]);
+				} finally {
+					clearTimeout(timer);
+				}
+			})(),
 		);
+		if (typeof e.waitUntil === "function") e.waitUntil(network.catch(() => {}));
 		return;
 	}
 	// Hashed assets and icons are precached and immutable per build: cache-first, network for the rest.

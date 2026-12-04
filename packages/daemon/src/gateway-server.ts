@@ -1,4 +1,6 @@
+import { stat } from "node:fs/promises";
 import { join, normalize, sep } from "node:path";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import {
 	AUTH_COOKIE,
 	BROWSER_WS_PATH,
@@ -63,8 +65,70 @@ const MIME: Record<string, string> = {
 const DEFAULT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_LOGIN_BODY = 4096;
 const MAX_SUBSCRIBE_BODY = 8 * 1024;
+/** Text-like static files worth compressing on the wire; PNG/ICO are already compressed. */
+const COMPRESSIBLE_EXT = new Set(["html", "js", "css", "json", "svg", "webmanifest"]);
+/** Skip HTTP compression below this size (header overhead outweighs the saving). */
+const HTTP_COMPRESS_MIN_BYTES = 512;
+/** Skip WebSocket permessage-deflate below this size (keeps pings, acks and keystrokes zero-overhead). */
+const WS_COMPRESS_MIN_BYTES = 1024;
+/** Bun HTML bundler's content-hashed chunks (`chunk-<hash>.js` / `.css`): safe to cache immutably. */
+const HASHED_CHUNK = /(?:^|[/\\])chunk-[a-z0-9]{6,}\.(?:js|css)$/i;
+const ASSET_CACHE_MAX = 64;
 /** Served without a login: they must load before one exists (install prompts fetch them without credentials). */
 const PUBLIC_ASSET = /^\/(manifest\.json|apple-touch-icon\.png|icon-[\w-]+\.png)$/;
+
+type ContentEncoding = "br" | "gzip";
+
+interface CachedAsset {
+	mtimeMs: number;
+	size: number;
+	body: Uint8Array<ArrayBuffer>;
+}
+
+/** Picks the best supported encoding (`br` > `gzip`) allowed by `Accept-Encoding` (respecting `q=0`). */
+function pickEncoding(header: string | null): ContentEncoding | null {
+	if (!header) return null;
+	let br = -1;
+	let gzip = -1;
+	for (const raw of header.split(",")) {
+		const [namePart, ...params] = raw.trim().toLowerCase().split(";");
+		const name = namePart?.trim();
+		if (name !== "br" && name !== "gzip") continue;
+		let q = 1;
+		for (const param of params) {
+			const [k, v] = param.trim().split("=");
+			if (k === "q" && v !== undefined) {
+				const parsed = Number(v);
+				if (Number.isFinite(parsed)) q = parsed;
+			}
+		}
+		if (name === "br") br = Math.max(br, q);
+		else gzip = Math.max(gzip, q);
+	}
+	if (br > 0 && br >= gzip) return "br";
+	if (gzip > 0) return "gzip";
+	if (br > 0) return "br";
+	return null;
+}
+
+/** RFC 9110 weak ETag comparison for `If-None-Match`. */
+function etagMatches(header: string | null, etag: string): boolean {
+	if (!header) return false;
+	const target = etag.replace(/^W\//, "");
+	for (const part of header.split(",")) {
+		const token = part.trim();
+		if (token === "*" || token.replace(/^W\//, "") === target) return true;
+	}
+	return false;
+}
+
+function compressBytes(raw: Uint8Array<ArrayBuffer>, encoding: ContentEncoding): Uint8Array<ArrayBuffer> {
+	if (encoding === "br") {
+		const out = brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } });
+		return new Uint8Array(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
+	}
+	return Bun.gzipSync(raw);
+}
 
 function readCookie(req: Request, name: string): string | undefined {
 	for (const part of (req.headers.get("cookie") ?? "").split(";")) {
@@ -85,7 +149,13 @@ function sessionCookie(value: string, maxAgeSeconds: number, secure: boolean): s
 }
 
 /** Serves `rel` from `root`; an extensionless path that does not exist is a client-side route and gets `fallback` (a file under `root`). */
-async function serveFrom(root: string, rel: string, fallback: string | null): Promise<Response> {
+async function serveFrom(
+	req: Request,
+	root: string,
+	rel: string,
+	fallback: string | null,
+	opts: { isPublic: boolean; cache: Map<string, CachedAsset> },
+): Promise<Response> {
 	let relative = normalize(rel).replace(/^[/\\]+/, "");
 	if (relative === "") relative = fallback ?? "index.html";
 	let file = join(root, relative);
@@ -97,14 +167,45 @@ async function serveFrom(root: string, rel: string, fallback: string | null): Pr
 		handle = Bun.file(file);
 		if (!(await handle.exists())) return new Response("not found", { status: 404 });
 	}
-	const ext = file.split(".").pop() ?? "";
-	return new Response(handle, { headers: { "content-type": MIME[ext] ?? "application/octet-stream" } });
+	const ext = file.split(".").pop()?.toLowerCase() ?? "";
+	const compressible = COMPRESSIBLE_EXT.has(ext);
+	const info = await stat(file);
+	const etag = `W/"${info.size.toString(36)}-${Math.trunc(info.mtimeMs).toString(36)}"`;
+	const scope = opts.isPublic ? "public" : "private";
+	const cacheControl = HASHED_CHUNK.test(file)
+		? `${scope}, max-age=31536000, immutable`
+		: ext === "png" || ext === "ico"
+			? `${scope}, max-age=3600`
+			: "no-cache";
+	const headers: Record<string, string> = {
+		"content-type": MIME[ext] ?? "application/octet-stream",
+		"cache-control": cacheControl,
+		etag,
+	};
+	if (compressible) headers.vary = "Accept-Encoding";
+	if (etagMatches(req.headers.get("if-none-match"), etag)) {
+		return new Response(null, { status: 304, headers });
+	}
+	const encoding =
+		compressible && info.size >= HTTP_COMPRESS_MIN_BYTES ? pickEncoding(req.headers.get("accept-encoding")) : null;
+	if (!encoding) return new Response(handle, { headers });
+	const cacheKey = `${file}\0${encoding}`;
+	let entry = opts.cache.get(cacheKey);
+	if (!entry || entry.mtimeMs !== info.mtimeMs || entry.size !== info.size) {
+		const raw = await handle.bytes();
+		const body = compressBytes(raw, encoding);
+		entry = { mtimeMs: info.mtimeMs, size: info.size, body };
+		if (opts.cache.size >= ASSET_CACHE_MAX) opts.cache.clear();
+		opts.cache.set(cacheKey, entry);
+	}
+	headers["content-encoding"] = encoding;
+	return new Response(entry.body, { headers });
 }
 
 /** Adapts a Bun server socket to the gateway's link interface. */
 function serverLink(ws: Bun.ServerWebSocket<GatewaySocketData>): LinkEnd {
 	return {
-		send: text => void ws.send(text),
+		send: text => void ws.send(text, text.length >= WS_COMPRESS_MIN_BYTES),
 		bufferedAmount: () => ws.getBufferedAmount(),
 		close: (code, reason) => ws.close(code, reason),
 		terminate: () => ws.terminate(),
@@ -121,6 +222,7 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 	const loginDir = join(webDir, "login");
 	const sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
 	const failureDelayMs = options.loginFailureDelayMs ?? 250;
+	const assetCache = new Map<string, CachedAsset>();
 
 	const authed = (req: Request): boolean => {
 		const cookie = readCookie(req, AUTH_COOKIE);
@@ -138,12 +240,30 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 		return origin === `${proto}://${host}` || (options.allowedOrigins?.includes(origin) ?? false);
 	};
 
-	const loginPage = async (status: number): Promise<Response> => {
-		const page = Bun.file(join(loginDir, "index.html"));
+	const loginPage = async (req: Request, status: number): Promise<Response> => {
+		const file = join(loginDir, "index.html");
+		const page = Bun.file(file);
 		if (!(await page.exists())) {
 			return new Response("unauthorized (the login page is not built: run `bun run build`)", { status });
 		}
-		return new Response(page, { status, headers: { "content-type": MIME.html!, "cache-control": "no-store" } });
+		const info = await stat(file);
+		const headers: Record<string, string> = {
+			"content-type": MIME.html!,
+			"cache-control": "no-store",
+			vary: "Accept-Encoding",
+		};
+		const encoding = info.size >= HTTP_COMPRESS_MIN_BYTES ? pickEncoding(req.headers.get("accept-encoding")) : null;
+		if (!encoding) return new Response(page, { status, headers });
+		const cacheKey = `${file}\0${encoding}`;
+		let entry = assetCache.get(cacheKey);
+		if (!entry || entry.mtimeMs !== info.mtimeMs || entry.size !== info.size) {
+			const body = compressBytes(await page.bytes(), encoding);
+			entry = { mtimeMs: info.mtimeMs, size: info.size, body };
+			if (assetCache.size >= ASSET_CACHE_MAX) assetCache.clear();
+			assetCache.set(cacheKey, entry);
+		}
+		headers["content-encoding"] = encoding;
+		return new Response(entry.body, { status, headers });
 	};
 
 	const isNavigation = (req: Request, url: URL): boolean =>
@@ -155,7 +275,7 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 			!url.pathname.split("/").at(-1)!.includes("."));
 
 	const unauthorized = (req: Request, url: URL): Promise<Response> | Response =>
-		isNavigation(req, url) ? loginPage(401) : Response.json({ error: "unauthorized" }, { status: 401 });
+		isNavigation(req, url) ? loginPage(req, 401) : Response.json({ error: "unauthorized" }, { status: 401 });
 
 	const login = async (req: Request, url: URL): Promise<Response> => {
 		if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
@@ -243,9 +363,9 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 		return Response.json({ error: "not found" }, { status: 404 });
 	};
 
-	const serveApp = (path: string): Promise<Response> | Response => {
+	const serveApp = (req: Request, path: string, isPublic = false): Promise<Response> | Response => {
 		try {
-			return serveFrom(webDir, decodeURIComponent(path), "index.html");
+			return serveFrom(req, webDir, decodeURIComponent(path), "index.html", { isPublic, cache: assetCache });
 		} catch {
 			return new Response("bad request", { status: 400 });
 		}
@@ -267,10 +387,17 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 			if (path === LOGIN_API && req.method === "POST") return login(req, url);
 			if (path === LOGOUT_API && req.method === "POST") return logout(req, url);
 			if (path === LOGIN_PREFIX || path.startsWith(`${LOGIN_PREFIX}/`)) {
-				if (path === LOGIN_PREFIX || path === `${LOGIN_PREFIX}/`) return loginPage(200);
-				return serveFrom(loginDir, decodeURIComponent(path.slice(LOGIN_PREFIX.length)), null);
+				if (path === LOGIN_PREFIX || path === `${LOGIN_PREFIX}/`) return loginPage(req, 200);
+				try {
+					return serveFrom(req, loginDir, decodeURIComponent(path.slice(LOGIN_PREFIX.length)), null, {
+						isPublic: true,
+						cache: assetCache,
+					});
+				} catch {
+					return new Response("bad request", { status: 400 });
+				}
 			}
-			if (PUBLIC_ASSET.test(path)) return serveApp(path);
+			if (PUBLIC_ASSET.test(path)) return serveApp(req, path, true);
 			if (!authed(req)) return unauthorized(req, url);
 			if (path === SESSION_API) return new Response(null, { status: 204 });
 			if (path.startsWith(`${MACHINES_API}/`)) {
@@ -316,16 +443,17 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 					? undefined
 					: new Response("upgrade failed", { status: 400 });
 			}
-			return serveApp(path);
+			return serveApp(req, path);
 		},
 		websocket: {
 			maxPayloadLength: 16 * 1024 * 1024,
+			perMessageDeflate: true,
 			open(ws) {
 				if (ws.data.kind === "browser") {
 					const cookie = ws.data.cookie;
 					ws.data.conn = gateway.attachBrowser(
 						{
-							send: text => ws.send(text),
+							send: text => ws.send(text, text.length >= WS_COMPRESS_MIN_BYTES),
 							getBufferedAmount: () => ws.getBufferedAmount(),
 							close: (code, reason) => ws.close(code, reason),
 							terminate: () => ws.terminate(),

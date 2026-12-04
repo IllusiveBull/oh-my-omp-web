@@ -6,7 +6,17 @@ import type {
 	SessionPhase,
 } from "@omp-web/protocol";
 import { KeyRound, Lock, Pencil, Search, SquarePen, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type FormEvent,
+	memo,
+	type ReactNode,
+	type UIEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { loadPermissionModePreference, startSession } from "../lib/new-session";
 import type { Tone } from "../lib/accounts";
 import {
@@ -48,6 +58,10 @@ interface Props {
 }
 
 const NO_SESSIONS: readonly GatewaySessionInfo[] = [];
+/** How many rows mount initially (and each scroll step adds): keeps 500+ session lists responsive on first paint. */
+const INITIAL_VISIBLE = 80;
+const VISIBLE_STEP = 80;
+const MORE_TRIGGER_PX = 240;
 
 /** The session's dot: what it waits on a human for, else its phase (herdr's blocked / working / idle). */
 const DOT_LABEL: Record<SessionAttention | SessionPhase, string> = {
@@ -96,6 +110,165 @@ function SessionSub({
 	);
 }
 
+interface SessionRowProps {
+	session: GatewaySessionInfo;
+	machine: MachineSummary;
+	offline: boolean;
+	isSelected: boolean;
+	isRecent: boolean;
+	isClosing: boolean;
+	isConfirming: boolean;
+	renamingDraft: string | null;
+	now: number;
+	onSelect: (ref: SessionRef) => void;
+	onOpenHandoff: (id: string) => void;
+	onToggleRename: (id: string, title: string) => void;
+	onRenameDraft: (id: string, draft: string) => void;
+	onCancelRename: () => void;
+	onSubmitRename: (e: FormEvent, machineId: string) => void;
+	onAskClose: (key: string) => void;
+	onCancelClose: () => void;
+	onClose: (machineId: string, id: string) => void;
+}
+
+const SessionRow = memo(function SessionRow({
+	session: s,
+	machine,
+	offline,
+	isSelected,
+	isRecent,
+	isClosing,
+	isConfirming,
+	renamingDraft,
+	now,
+	onSelect,
+	onOpenHandoff,
+	onToggleRename,
+	onRenameDraft,
+	onCancelRename,
+	onSubmitRename,
+	onAskClose,
+	onCancelClose,
+	onClose,
+}: SessionRowProps): ReactNode {
+	return (
+		<li
+			className={`side-item${isSelected ? " side-item--on" : ""}${isRecent ? " side-item--recent" : ""}${offline ? (s.replica ? " side-item--cached side-item--replica" : " side-item--cached") : ""}`}
+			data-session={s.id}
+			data-machine={machine.id}
+			data-replica={offline ? s.replica?.state : undefined}
+		>
+			{renamingDraft !== null ? (
+				<form className="side-rename" onSubmit={e => onSubmitRename(e, machine.id)}>
+					<input
+						autoFocus
+						onFocus={e => e.currentTarget.select()}
+						value={renamingDraft}
+						onChange={e => onRenameDraft(s.id, e.target.value)}
+						onKeyDown={e => e.key === "Escape" && onCancelRename()}
+						onBlur={onCancelRename}
+						name="title"
+					/>
+				</form>
+			) : isConfirming ? (
+				<span className="env-confirm side-confirm" role="group" aria-label={`Confirm closing ${sessionLabel(s)}`}>
+					<span className="env-confirm-label">Close {sessionLabel(s)}?</span>
+					<button
+						type="button"
+						className="btn btn--small btn--danger env-confirm-yes"
+						disabled={offline}
+						onClick={() => onClose(machine.id, s.id)}
+					>
+						Close
+					</button>
+					<button type="button" className="btn btn--small btn--ghost env-confirm-no" onClick={onCancelClose}>
+						Cancel
+					</button>
+				</span>
+			) : (
+				<button
+					type="button"
+					className="side-pick"
+					onClick={() => onSelect({ machine: machine.id, id: s.id })}
+					title={displayPath(s.cwd, machine)}
+				>
+					<span
+						className={`dot dot--${s.attention ?? s.phase}`}
+						aria-label={DOT_LABEL[s.attention ?? s.phase]}
+						title={DOT_LABEL[s.attention ?? s.phase]}
+					/>
+					<span className="side-name">
+						{s.access === "held" && <Lock size={12} aria-label="open in another omp process" />} {sessionLabel(s)}
+						{offline && s.replica && (
+							<span
+								className="side-replica"
+								title={`Copy held by the gateway, as of ${formatAbsolute(s.replica.asOf)}${s.replica.state === "partial" ? " (incomplete: newer data was not copied)" : ""}. Opens read-only.`}
+							>
+								copy
+							</span>
+						)}
+					</span>
+					{s.unread && <span className="side-unread" role="img" aria-label="unread" />}
+					<SessionSub session={s} machine={machine} now={now} />
+					<span
+						className={`side-backend side-backend--${s.backend === "antigravity" ? "agy" : "omp"}`}
+						title={s.backend === "antigravity" ? "Antigravity ACP session" : "omp session"}
+					>
+						{s.backend === "antigravity" ? "agy" : "omp"}
+					</span>
+					{s.hops && s.hops.length > 0 && (
+						<>
+							<span className="side-env" data-testid="side-env">
+								{environmentLabel(s, machine)}
+							</span>
+							<HopHistory hops={s.hops} now={now} limit={2} />
+						</>
+					)}
+				</button>
+			)}
+			{s.handoff?.role === "source" && (
+				<button
+					type="button"
+					className="side-switching"
+					data-testid="session-switching"
+					title="An environment switch is in progress: show it"
+					onClick={() => onOpenHandoff(s.handoff!.id)}
+				>
+					switching…
+				</button>
+			)}
+			{isClosing && (
+				<span className="side-pending" role="status" data-testid="session-closing">
+					closing…
+				</span>
+			)}
+			{!isConfirming && (
+				<span className="side-actions icon-row">
+					<IconButton
+						icon={Pencil}
+						label="Rename"
+						className="side-x side-rename-btn"
+						disabled={offline}
+						// Keep focus until click so blur cannot cancel and then reopen the editor.
+						onMouseDown={e => e.preventDefault()}
+						onClick={() => onToggleRename(s.id, s.title ?? "")}
+					/>
+					{s.access === "hosted" && !isClosing && (
+						<IconButton
+							icon={X}
+							label="Close session"
+							danger
+							className="side-x"
+							disabled={offline}
+							onClick={() => onAskClose(`${machine.id}:${s.id}`)}
+						/>
+					)}
+				</span>
+			)}
+		</li>
+	);
+});
+
 export function SessionList({
 	client,
 	machines,
@@ -136,9 +309,10 @@ export function SessionList({
 	const offline = machine?.online === false;
 	const agyAvailable = machine?.antigravity?.available === true;
 	const activeBackend: SessionBackend = agyAvailable ? preferredBackend : "omp";
-	const known = machine ? listedSessions(sessions[machine.id] ?? NO_SESSIONS) : NO_SESSIONS;
+	const machineSessions = machine ? (sessions[machine.id] ?? NO_SESSIONS) : NO_SESSIONS;
+	const known = useMemo(() => (machine ? listedSessions(machineSessions) : NO_SESSIONS), [machine, machineSessions]);
 	// The list follows the focused project; every worktree of it.
-	const scoped = scopeSessions(known, selection.project, "");
+	const scoped = useMemo(() => scopeSessions(known, selection.project, ""), [known, selection.project]);
 	// "New session" starts at once, as omp does; the session's status line moves it to another project or worktree
 	// until its first message.
 	const start = startSelection(machine, selection, known);
@@ -160,42 +334,111 @@ export function SessionList({
 		else if (current.current?.machine === from?.machine && current.current?.id === from?.id)
 			onSelect({ machine: machine.id, id: started.id });
 	};
-	const revision = `${known.length}:${known.reduce((newest, s) => Math.max(newest, s.modifiedAt), 0)}`;
+	const revision = useMemo(
+		() => `${known.length}:${known.reduce((newest, s) => Math.max(newest, s.modifiedAt), 0)}`,
+		[known],
+	);
 	const daemonSearch = useDaemonSessionSearch(client, machine?.id, !offline, query, revision);
-	const matched = searchSessions(scoped, query, daemonSearch.state === "ready" ? daemonSearch.matches : undefined);
-	// Without a filter, sessions running in an omp process here (hosted) lead; a filter keeps its relevance order.
-	const shown = query.trim()
-		? matched
-		: [...matched.filter(s => s.access === "hosted"), ...matched.filter(s => s.access !== "hosted")];
-	const now = Date.now();
+	const daemonMatches = daemonSearch.state === "ready" ? daemonSearch.matches : undefined;
+	const shown = useMemo(() => {
+		const matched = searchSessions(scoped, query, daemonMatches);
+		// Without a filter, sessions running in an omp process here (hosted) lead; a filter keeps its relevance order.
+		return query.trim()
+			? matched
+			: [...matched.filter(s => s.access === "hosted"), ...matched.filter(s => s.access !== "hosted")];
+	}, [scoped, query, daemonMatches]);
+	const activeCounts = useMemo(
+		() =>
+			Object.fromEntries(
+				machines.map(m => [
+					m.id,
+					listedSessions(sessions[m.id] ?? NO_SESSIONS).filter(s => s.access === "hosted").length,
+				]),
+			),
+		[machines, sessions],
+	);
+	// Progressive rendering: reset the window when switching machine/project/filter, and always include the open row.
+	const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE);
+	useEffect(() => {
+		setVisibleLimit(INITIAL_VISIBLE);
+	}, [selection.machine, selection.project, query]);
+	const selectedIndex = machine && selected?.machine === machine.id ? shown.findIndex(s => s.id === selected.id) : -1;
+	const effectiveLimit = Math.max(visibleLimit, selectedIndex >= 0 ? selectedIndex + 20 : 0);
+	const visible = useMemo(() => shown.slice(0, effectiveLimit), [shown, effectiveLimit]);
+	const hiddenCount = shown.length - visible.length;
+	const onListScroll = useCallback(
+		(event: UIEvent<HTMLUListElement>): void => {
+			if (hiddenCount <= 0) return;
+			const el = event.currentTarget;
+			if (el.scrollHeight - el.scrollTop - el.clientHeight < MORE_TRIGGER_PX) {
+				setVisibleLimit(n => n + VISIBLE_STEP);
+			}
+		},
+		[hiddenCount],
+	);
+	// Stable within each minute so clicking/switching sessions does not bust `SessionRow`'s memo.
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 60_000);
+		return () => clearInterval(timer);
+	}, []);
 
-	const close = async (machineId: string, id: string): Promise<void> => {
-		const key = `${machineId}:${id}`;
-		setConfirming(null);
-		setClosing(ids => new Set(ids).add(key));
-		const ack = await client.request(machineId, { t: "session.close", sessionId: id });
-		setClosing(ids => {
-			const next = new Set(ids);
-			next.delete(key);
-			return next;
-		});
-		if (!ack.ok) setNotice({ text: ack.error });
-		// Only the session still open is left; one picked while this closed stays.
-		else if (current.current?.machine === machineId && current.current.id === id) onSelect(null);
-	};
+	const close = useCallback(
+		async (machineId: string, id: string): Promise<void> => {
+			const key = `${machineId}:${id}`;
+			setConfirming(null);
+			setClosing(ids => new Set(ids).add(key));
+			const ack = await client.request(machineId, { t: "session.close", sessionId: id });
+			setClosing(ids => {
+				const next = new Set(ids);
+				next.delete(key);
+				return next;
+			});
+			if (!ack.ok) setNotice({ text: ack.error });
+			// Only the session still open is left; one picked while this closed stays.
+			else if (current.current?.machine === machineId && current.current.id === id) onSelect(null);
+		},
+		[client, onSelect],
+	);
 
-	const rename = async (e: FormEvent, machineId: string): Promise<void> => {
-		e.preventDefault();
-		if (!renaming || !renaming.draft.trim()) return;
-		setNotice(null);
-		const ack = await client.request(machineId, {
-			t: "session.rename",
-			sessionId: renaming.id,
-			title: renaming.draft.trim(),
-		});
-		if (!ack.ok) setNotice({ text: ack.error });
-		else setRenaming(null);
-	};
+	const renamingRef = useRef(renaming);
+	renamingRef.current = renaming;
+	const rename = useCallback(
+		async (e: FormEvent, machineId: string): Promise<void> => {
+			e.preventDefault();
+			const draft = renamingRef.current;
+			if (!draft || !draft.draft.trim()) return;
+			setNotice(null);
+			const ack = await client.request(machineId, {
+				t: "session.rename",
+				sessionId: draft.id,
+				title: draft.draft.trim(),
+			});
+			if (!ack.ok) setNotice({ text: ack.error });
+			else setRenaming(null);
+		},
+		[client],
+	);
+	const toggleRename = useCallback(
+		(id: string, title: string): void => setRenaming(cur => (cur?.id === id ? null : { id, draft: title })),
+		[],
+	);
+	const updateRenameDraft = useCallback((id: string, draft: string): void => setRenaming({ id, draft }), []);
+	const cancelRename = useCallback((): void => setRenaming(null), []);
+	const askClose = useCallback((key: string): void => setConfirming(key), []);
+	const cancelClose = useCallback((): void => setConfirming(null), []);
+	const handleClose = useCallback(
+		(machineId: string, id: string): void => {
+			void close(machineId, id);
+		},
+		[close],
+	);
+	const handleSubmitRename = useCallback(
+		(e: FormEvent, machineId: string): void => {
+			void rename(e, machineId);
+		},
+		[rename],
+	);
 
 	return (
 		<aside className="side">
@@ -223,12 +466,7 @@ export function SessionList({
 				machines={machines}
 				selection={selection}
 				sessions={known}
-				activeCounts={Object.fromEntries(
-					machines.map(m => [
-						m.id,
-						listedSessions(sessions[m.id] ?? NO_SESSIONS).filter(s => s.access === "hosted").length,
-					]),
-				)}
+				activeCounts={activeCounts}
 				onSelection={onSelection}
 			/>
 			{machine && offline && (
@@ -292,7 +530,7 @@ export function SessionList({
 					History search failed: {daemonSearch.error}. Matching session names and folders only.
 				</div>
 			)}
-			<ul className="side-list">
+			<ul className="side-list" onScroll={onListScroll}>
 				{machine && starting !== null && (
 					<li className="side-item side-item--starting" aria-busy="true" data-testid="session-starting">
 						<span className="side-pick">
@@ -304,136 +542,43 @@ export function SessionList({
 					</li>
 				)}
 				{machine &&
-					shown.map(s => (
-						<li
-							key={s.id}
-							className={`side-item${selected?.machine === machine.id && s.id === selected.id ? " side-item--on" : ""}${s.id === (selected?.id ?? lastOpened) ? " side-item--recent" : ""}${offline ? (s.replica ? " side-item--cached side-item--replica" : " side-item--cached") : ""}`}
-							data-session={s.id}
-							data-machine={machine.id}
-							data-replica={offline ? s.replica?.state : undefined}
+					visible.map(s => {
+						const rowKey = `${machine.id}:${s.id}`;
+						return (
+							<SessionRow
+								key={s.id}
+								session={s}
+								machine={machine}
+								offline={offline}
+								isSelected={selected?.machine === machine.id && s.id === selected.id}
+								isRecent={s.id === (selected?.id ?? lastOpened)}
+								isClosing={closing.has(rowKey)}
+								isConfirming={confirming === rowKey}
+								renamingDraft={renaming?.id === s.id ? renaming.draft : null}
+								now={now}
+								onSelect={onSelect}
+								onOpenHandoff={onOpenHandoff}
+								onToggleRename={toggleRename}
+								onRenameDraft={updateRenameDraft}
+								onCancelRename={cancelRename}
+								onSubmitRename={handleSubmitRename}
+								onAskClose={askClose}
+								onCancelClose={cancelClose}
+								onClose={handleClose}
+							/>
+						);
+					})}
+				{machine && hiddenCount > 0 && (
+					<li className="side-more">
+						<button
+							type="button"
+							className="side-more-btn"
+							onClick={() => setVisibleLimit(n => n + VISIBLE_STEP)}
 						>
-							{renaming?.id === s.id ? (
-								<form className="side-rename" onSubmit={e => void rename(e, machine.id)}>
-									<input
-										autoFocus
-										onFocus={e => e.currentTarget.select()}
-										value={renaming.draft}
-										onChange={e => setRenaming({ id: s.id, draft: e.target.value })}
-										onKeyDown={e => e.key === "Escape" && setRenaming(null)}
-										onBlur={() => setRenaming(null)}
-										name="title"
-									/>
-								</form>
-							) : confirming === `${machine.id}:${s.id}` ? (
-								<span
-									className="env-confirm side-confirm"
-									role="group"
-									aria-label={`Confirm closing ${sessionLabel(s)}`}
-								>
-									<span className="env-confirm-label">Close {sessionLabel(s)}?</span>
-									<button
-										type="button"
-										className="btn btn--small btn--danger env-confirm-yes"
-										disabled={offline}
-										onClick={() => void close(machine.id, s.id)}
-									>
-										Close
-									</button>
-									<button
-										type="button"
-										className="btn btn--small btn--ghost env-confirm-no"
-										onClick={() => setConfirming(null)}
-									>
-										Cancel
-									</button>
-								</span>
-							) : (
-								<button
-									type="button"
-									className="side-pick"
-									onClick={() => onSelect({ machine: machine.id, id: s.id })}
-									title={displayPath(s.cwd, machine)}
-								>
-									<span
-										className={`dot dot--${s.attention ?? s.phase}`}
-										aria-label={DOT_LABEL[s.attention ?? s.phase]}
-										title={DOT_LABEL[s.attention ?? s.phase]}
-									/>
-									<span className="side-name">
-										{s.access === "held" && <Lock size={12} aria-label="open in another omp process" />}{" "}
-										{sessionLabel(s)}
-										{offline && s.replica && (
-											<span
-												className="side-replica"
-												title={`Copy held by the gateway, as of ${formatAbsolute(s.replica.asOf)}${s.replica.state === "partial" ? " (incomplete: newer data was not copied)" : ""}. Opens read-only.`}
-											>
-												copy
-											</span>
-										)}
-									</span>
-									{s.unread && <span className="side-unread" role="img" aria-label="unread" />}
-									<SessionSub session={s} machine={machine} now={now} />
-									<span
-										className={`side-backend side-backend--${s.backend === "antigravity" ? "agy" : "omp"}`}
-										title={s.backend === "antigravity" ? "Antigravity ACP session" : "omp session"}
-									>
-										{s.backend === "antigravity" ? "agy" : "omp"}
-									</span>
-									{s.hops && s.hops.length > 0 && (
-										<>
-											<span className="side-env" data-testid="side-env">
-												{environmentLabel(s, machine)}
-											</span>
-											<HopHistory hops={s.hops} now={now} limit={2} />
-										</>
-									)}
-								</button>
-							)}
-							{s.handoff?.role === "source" && (
-								<button
-									type="button"
-									className="side-switching"
-									data-testid="session-switching"
-									title="An environment switch is in progress: show it"
-									onClick={() => onOpenHandoff(s.handoff!.id)}
-								>
-									switching…
-								</button>
-							)}
-							{closing.has(`${machine.id}:${s.id}`) && (
-								<span className="side-pending" role="status" data-testid="session-closing">
-									closing…
-								</span>
-							)}
-							{confirming !== `${machine.id}:${s.id}` && (
-								<span className="side-actions icon-row">
-									<IconButton
-										icon={Pencil}
-										label="Rename"
-										className="side-x side-rename-btn"
-										disabled={offline}
-										// Keep focus until click so blur cannot cancel and then reopen the editor.
-										onMouseDown={e => e.preventDefault()}
-										onClick={() =>
-											setRenaming(current =>
-												current?.id === s.id ? null : { id: s.id, draft: s.title ?? "" },
-											)
-										}
-									/>
-									{s.access === "hosted" && !closing.has(`${machine.id}:${s.id}`) && (
-										<IconButton
-											icon={X}
-											label="Close session"
-											danger
-											className="side-x"
-											disabled={offline}
-											onClick={() => setConfirming(`${machine.id}:${s.id}`)}
-										/>
-									)}
-								</span>
-							)}
-						</li>
-					))}
+							Show more ({hiddenCount} remaining)
+						</button>
+					</li>
+				)}
 				{shown.length === 0 && starting === null && (
 					<li className="side-none">{scoped.length === 0 ? "No sessions" : "No match"}</li>
 				)}

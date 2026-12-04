@@ -323,7 +323,7 @@ describe("gateway relay of controls and large sessions", () => {
 		);
 		const big = await Harness.start({
 			repo,
-			frameBytes: 100_000,
+			frameBytes: 40_000,
 			createSource: async () => new FakeSource(history as never, "big-1"),
 		});
 		try {
@@ -333,7 +333,7 @@ describe("gateway relay of controls and large sessions", () => {
 			await c.until(() => c.snapshots === 1);
 			const raw = c.rawFrames.filter(f => f.includes('"snapshot.'));
 			expect(raw.length).toBeGreaterThan(4);
-			expect(Math.max(...raw.map(f => f.length))).toBeLessThan(100_000 + 20_500 + 400);
+			expect(Math.max(...raw.map(f => f.length))).toBeLessThan(40_000 + 20_500 + 400);
 			expect(c.omitted).toBeGreaterThan(0);
 			expect(c.omitted + c.view.entries.length).toBe(60);
 

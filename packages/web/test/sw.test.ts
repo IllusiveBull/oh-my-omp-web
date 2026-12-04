@@ -220,4 +220,71 @@ describe("service worker", () => {
 			target.caches = original.caches;
 		}
 	});
+
+	test("a navigation to / evicts the cached shell on 401 so an expired session lands on login", async () => {
+		const target = globalThis as Record<string, unknown>;
+		const original = { fetch: target.fetch, caches: target.caches };
+		const stored = new Map<string, Response>([["/", new Response("<html>cached</html>", { status: 200 })]]);
+		target.fetch = async () => new Response("<html>login</html>", { status: 401 });
+		target.caches = {
+			match: async (key: string) => stored.get(key)?.clone(),
+			open: async () => ({
+				put: async (key: string, res: Response) => void stored.set(key, res),
+				delete: async (key: string) => stored.delete(key),
+			}),
+		};
+		try {
+			let answer: Promise<Response> | undefined;
+			const waits: Promise<unknown>[] = [];
+			handlers.get("fetch")!({
+				request: { method: "GET", url: "https://gw.example/", mode: "navigate", headers: new Headers() },
+				respondWith: (res: Promise<Response>) => (answer = res),
+				waitUntil: (p: Promise<unknown>) => waits.push(p),
+			});
+			const res = await answer!;
+			expect(res.status).toBe(401);
+			expect(await res.text()).toBe("<html>login</html>");
+			await Promise.all(waits);
+			await Bun.sleep(10);
+			expect(stored.has("/")).toBe(false);
+		} finally {
+			target.fetch = original.fetch;
+			target.caches = original.caches;
+		}
+	});
+
+	test("a stalled navigation falls back to the cached shell instead of hanging indefinitely", async () => {
+		const target = globalThis as Record<string, unknown>;
+		const original = { fetch: target.fetch, caches: target.caches };
+		const stored = new Map<string, Response>([["/", new Response("<html>cached</html>", { status: 200 })]]);
+		let resolveNet!: (res: Response) => void;
+		target.fetch = () => new Promise<Response>(r => (resolveNet = r));
+		target.caches = {
+			match: async (key: string) => stored.get(key)?.clone(),
+			open: async () => ({
+				put: async (key: string, res: Response) => void stored.set(key, res),
+				delete: async (key: string) => stored.delete(key),
+			}),
+		};
+		try {
+			let answer: Promise<Response> | undefined;
+			const waits: Promise<unknown>[] = [];
+			handlers.get("fetch")!({
+				request: { method: "GET", url: "https://gw.example/", mode: "navigate", headers: new Headers() },
+				respondWith: (res: Promise<Response>) => (answer = res),
+				waitUntil: (p: Promise<unknown>) => waits.push(p),
+			});
+			const res = await answer!;
+			expect(res.status).toBe(200);
+			expect(await res.text()).toBe("<html>cached</html>");
+			// Late network response still refreshes the cache in the background.
+			resolveNet(new Response("<html>fresh</html>", { status: 200 }));
+			await Promise.all(waits);
+			await Bun.sleep(10);
+			expect(await stored.get("/")?.text()).toBe("<html>fresh</html>");
+		} finally {
+			target.fetch = original.fetch;
+			target.caches = original.caches;
+		}
+	});
 });

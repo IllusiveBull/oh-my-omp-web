@@ -32,18 +32,24 @@ export interface SessionHandle {
 }
 
 /** About how much of a transcript's tail (serialized) a snapshot carries; the rest is read with `session.history`. */
-export const SNAPSHOT_TAIL_BYTES = 512 * 1024;
+export const SNAPSHOT_TAIL_BYTES = 128 * 1024;
 /** About how much one `session.history` page carries. */
-export const HISTORY_PAGE_BYTES = 1024 * 1024;
+export const HISTORY_PAGE_BYTES = 256 * 1024;
 
 /**
- * Where a page of `entries` ending before index `end` starts: entries are taken newest first until about `maxBytes`
- * (at least one), then the start moves back past tool results, so a page never separates a tool call from its results.
+ * Where a page of `entries` ending before index `end` starts: entries are taken newest first without crossing
+ * `maxBytes` (always at least one), then the start moves back past tool results, so a page never separates a tool call
+ * from its results.
  */
 export function pageStart(entries: readonly SessionEntry[], end: number, maxBytes: number): number {
 	let start = end;
 	let bytes = 0;
-	while (start > 0 && (start === end || bytes < maxBytes)) bytes += JSON.stringify(entries[--start]).length;
+	while (start > 0) {
+		const size = JSON.stringify(entries[start - 1]).length;
+		if (start < end && bytes + size > maxBytes) break;
+		bytes += size;
+		start--;
+	}
 	while (start > 0) {
 		const entry = entries[start]!;
 		if (entry.type !== "message" || entry.message.role !== "toolResult") break;

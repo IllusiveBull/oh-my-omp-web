@@ -3,6 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SequencedEvent } from "@omp-web/protocol";
+import { SNAPSHOT_TAIL_BYTES } from "../src/session-channel";
 import type { Conversation } from "../src/session-index";
 import { StoredSession } from "../src/stored-session";
 import { assistant, user, writeSessionFile } from "./session-files";
@@ -161,7 +162,8 @@ describe("stored session transcript", () => {
 		let omitted = result.snapshot.omitted ?? 0;
 		let held = result.snapshot.entries.map(entry => entry.id);
 		expect(omitted).toBeGreaterThan(0);
-		expect(JSON.stringify(result.snapshot.entries).length).toBeLessThan(1024 * 1024);
+		// Strictly bounded by SNAPSHOT_TAIL_BYTES (plus at most the tool call that owns any trailing toolResult).
+		expect(JSON.stringify(result.snapshot.entries).length).toBeLessThan(SNAPSHOT_TAIL_BYTES + 64 * 1024);
 		expect(omitted + held.length).toBe(ids.length);
 		expect(isResult(held[0])).toBe(false);
 
