@@ -6,9 +6,26 @@ type Theme = "system" | "light" | "dark";
 const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
 const LABEL: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
 
+const THEME_COLOR: Record<Exclude<Theme, "system">, string> = {
+	light: "#f0f2f5",
+	dark: "#0d1014",
+};
+
+function syncThemeColor(theme: Theme): void {
+	for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+		if (theme === "system") {
+			if (meta.media.includes("light")) meta.content = THEME_COLOR.light;
+			else if (meta.media.includes("dark")) meta.content = THEME_COLOR.dark;
+		} else {
+			meta.content = THEME_COLOR[theme];
+		}
+	}
+}
+
 function applyTheme(theme: Theme): void {
 	if (theme === "system") document.documentElement.removeAttribute("data-theme");
 	else document.documentElement.dataset.theme = theme;
+	syncThemeColor(theme);
 }
 
 /** Restore before React renders; no attribute lets the CSS follow the system live. */

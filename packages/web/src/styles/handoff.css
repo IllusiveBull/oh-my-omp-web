@@ -16,9 +16,9 @@
 	gap: 8px;
 	margin-top: 6px;
 	padding: 6px 10px;
-	border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+	border: 1px solid color-mix(in oklch, var(--warn) 35%, transparent);
 	border-radius: var(--radius);
-	background: color-mix(in srgb, var(--warn) 12%, transparent);
+	background: color-mix(in oklch, var(--warn) 12%, transparent);
 	color: var(--fg);
 	font-family: var(--font-ui);
 	font-size: var(--fs-sm);
@@ -166,7 +166,7 @@
 	margin: 0;
 	padding: 10px 12px 10px 28px;
 	color: var(--err-text);
-	background: color-mix(in srgb, var(--err) 12%, transparent);
+	background: color-mix(in oklch, var(--err) 12%, transparent);
 	border: 1px solid var(--err);
 	border-radius: var(--radius);
 	overflow-wrap: anywhere;
@@ -256,22 +256,22 @@
 }
 .handoff-phase--ok {
 	border-color: var(--ok);
-	background: color-mix(in srgb, var(--ok) 12%, transparent);
+	background: color-mix(in oklch, var(--ok) 12%, transparent);
 }
 .handoff-phase--warn {
 	border-color: var(--warn);
-	background: color-mix(in srgb, var(--warn) 12%, transparent);
+	background: color-mix(in oklch, var(--warn) 12%, transparent);
 }
 .handoff-phase--bad {
 	border-color: var(--err);
-	background: color-mix(in srgb, var(--err) 12%, transparent);
+	background: color-mix(in oklch, var(--err) 12%, transparent);
 }
 .handoff-leftovers,
 .handoff-warning {
 	padding: 10px 12px;
 	border: 1px solid var(--warn);
 	border-radius: var(--radius);
-	background: color-mix(in srgb, var(--warn) 12%, transparent);
+	background: color-mix(in oklch, var(--warn) 12%, transparent);
 	overflow-wrap: anywhere;
 }
 .handoff-steps {
@@ -382,16 +382,16 @@
 	border-radius: var(--radius);
 }
 .handoff-forecast--hit {
-	border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-	background: color-mix(in srgb, var(--ok) 7%, var(--bg-raised));
+	border-color: color-mix(in oklch, var(--ok) 45%, transparent);
+	background: color-mix(in oklch, var(--ok) 7%, var(--bg-raised));
 }
 .handoff-forecast--partial {
-	border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-	background: color-mix(in srgb, var(--warn) 7%, var(--bg-raised));
+	border-color: color-mix(in oklch, var(--warn) 45%, transparent);
+	background: color-mix(in oklch, var(--warn) 7%, var(--bg-raised));
 }
 .handoff-forecast--miss {
-	border-color: color-mix(in srgb, var(--err) 45%, transparent);
-	background: color-mix(in srgb, var(--err) 7%, var(--bg-raised));
+	border-color: color-mix(in oklch, var(--err) 45%, transparent);
+	background: color-mix(in oklch, var(--err) 7%, var(--bg-raised));
 }
 .handoff-forecast-word {
 	display: flex;
@@ -488,10 +488,10 @@
 	overflow-wrap: anywhere;
 }
 .handoff-chip--bad {
-	background: color-mix(in srgb, var(--err) 14%, transparent);
+	background: color-mix(in oklch, var(--err) 14%, transparent);
 }
 .handoff-chip--warn {
-	background: color-mix(in srgb, var(--warn) 14%, transparent);
+	background: color-mix(in oklch, var(--warn) 14%, transparent);
 }
 
 /* The list entry: its environment, its hops, the "switching…" badge */

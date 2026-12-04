@@ -53,5 +53,6 @@
 	--fs-lg: 16px;
 	--fs-xl: 18px;
 	--shadow-card: 0 1px 3px oklch(0.12 0.02 260 / 0.06);
+	--shadow-float: 0 2px 8px light-dark(oklch(0.20 0.02 260 / 0.14), oklch(0.05 0.01 260 / 0.36));
 	--shadow-overlay: 0 20px 60px -20px light-dark(oklch(0.30 0.02 260 / 0.25), oklch(0.10 0.02 260 / 0.8));
 }
