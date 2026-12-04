@@ -104,7 +104,7 @@ export function SessionHeader({
 		<header className="session-head">
 			<div className="session-headline">
 				<IconButton icon={ChevronLeft} label="Sessions" className="session-back" onClick={onShowList} />
-				<div className="session-title">{sessionLabel(info, status?.sessionName)}</div>
+				<h1 className="session-title">{sessionLabel(info, status?.sessionName)}</h1>
 				{view.title && <div className="session-ext-title">{stripAnsi(view.title)}</div>}
 				<div className="session-tools">{toolbar}</div>
 			</div>

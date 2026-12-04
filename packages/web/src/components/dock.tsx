@@ -1,5 +1,5 @@
 import { FileDiff, Folder, List, type LucideIcon, MessageCircleQuestionMark, SquareTerminal, X } from "lucide-react";
-import { type PointerEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from "react";
 import type { ChangeStats } from "../lib/files";
 import type { DockTab } from "../lib/route";
 import { changeSummary, DiffLines } from "./files/diff-stat";
@@ -110,6 +110,15 @@ function storedWidth(): number {
 
 /** The widest the dock may be: the sidebar and a usable main view stay beside it (keep in step with shell.css). */
 const maxWidth = (): number => Math.max(MIN_WIDTH, window.innerWidth - SIDEBAR_WIDTH - MAIN_MIN_WIDTH);
+const clampWidth = (w: number): number => Math.min(maxWidth(), Math.max(MIN_WIDTH, w));
+
+function saveWidth(w: number): void {
+	try {
+		localStorage.setItem(WIDTH_KEY, String(w));
+	} catch {
+		// storage disabled: the width lasts for this page only
+	}
+}
 
 interface DockProps {
 	tab: DockTab;
@@ -133,32 +142,45 @@ export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 		handle.setPointerCapture(e.pointerId);
 		let next = width;
 		const move = (ev: globalThis.PointerEvent): void => {
-			next = Math.min(maxWidth(), Math.max(MIN_WIDTH, window.innerWidth - ev.clientX));
+			next = clampWidth(window.innerWidth - ev.clientX);
 			setWidth(next);
 		};
 		const end = (): void => {
 			handle.removeEventListener("pointermove", move);
 			handle.removeEventListener("pointerup", end);
 			handle.removeEventListener("pointercancel", end);
-			try {
-				localStorage.setItem(WIDTH_KEY, String(next));
-			} catch {
-				// storage disabled: the width lasts for this page only
-			}
+			saveWidth(next);
 		};
 		handle.addEventListener("pointermove", move);
 		handle.addEventListener("pointerup", end);
 		handle.addEventListener("pointercancel", end);
 	};
 
+	const onResizeKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+		if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+		e.preventDefault();
+		const step = e.shiftKey ? 48 : 16;
+		const delta = e.key === "ArrowLeft" ? step : -step;
+		const next = clampWidth(Math.min(width, maxWidth()) + delta);
+		setWidth(next);
+		saveWidth(next);
+	};
+
+	const clampedWidth = Math.min(width, maxWidth());
+
 	return (
-		<aside className="dock" data-tab={tab} aria-label={label} style={{ width: Math.min(width, maxWidth()) }}>
+		<aside className="dock" data-tab={tab} aria-label={label} style={{ width: clampedWidth }}>
 			<div
 				className="dock-resize"
 				role="separator"
 				aria-orientation="vertical"
 				aria-label="Resize the panel"
+				tabIndex={0}
+				aria-valuemin={MIN_WIDTH}
+				aria-valuemax={maxWidth()}
+				aria-valuenow={clampedWidth}
 				onPointerDown={startResize}
+				onKeyDown={onResizeKeyDown}
 			/>
 			<header className="dock-head">
 				<span className="dock-title">{label}</span>

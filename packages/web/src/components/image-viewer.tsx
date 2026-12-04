@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useModalFocus } from "../lib/use-modal-focus";
 import { IconButton } from "./ui/icon-button";
 
 /** Tool-result thumbnails (collab-web `ResultImages`) and images attached to messages (`MsgContent`). */
@@ -38,7 +39,6 @@ async function openInTab(src: string): Promise<void> {
 export function ImageViewer(): ReactNode {
 	const [gallery, setGallery] = useState<Gallery | null>(null);
 	const [actual, setActual] = useState(false);
-	const returnFocus = useRef<HTMLElement | null>(null);
 	const dialog = useRef<HTMLDivElement>(null);
 	const touchX = useRef<number | null>(null);
 
@@ -49,7 +49,6 @@ export function ImageViewer(): ReactNode {
 			if (!next) return;
 			e.preventDefault();
 			e.stopPropagation();
-			returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 			setActual(false);
 			setGallery(next);
 		};
@@ -59,7 +58,6 @@ export function ImageViewer(): ReactNode {
 
 	const close = useCallback((): void => {
 		setGallery(null);
-		returnFocus.current?.focus({ preventScroll: true });
 	}, []);
 	const step = useCallback((by: number): void => {
 		setActual(false);
@@ -67,13 +65,13 @@ export function ImageViewer(): ReactNode {
 	}, []);
 
 	const open = gallery !== null;
+	useModalFocus(dialog, { open, onEscape: close, capture: true });
 	useEffect(() => {
 		if (!open) return;
 		dialog.current?.querySelector<HTMLButtonElement>(".imgv-close")?.focus({ preventScroll: true });
-		// Capture on window: Escape here must not also close a drawer or panel underneath.
+		// Capture on window: arrow keys must not reach views underneath.
 		const onKey = (e: KeyboardEvent): void => {
-			if (e.key === "Escape") close();
-			else if (e.key === "ArrowLeft") step(-1);
+			if (e.key === "ArrowLeft") step(-1);
 			else if (e.key === "ArrowRight") step(1);
 			else return;
 			e.preventDefault();
@@ -81,7 +79,7 @@ export function ImageViewer(): ReactNode {
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [open, close, step]);
+	}, [open, step]);
 
 	if (!gallery) return null;
 	const src = gallery.srcs[gallery.index]!;
@@ -93,6 +91,7 @@ export function ImageViewer(): ReactNode {
 			role="dialog"
 			aria-modal="true"
 			aria-label="Image viewer"
+			tabIndex={-1}
 			onClick={e => e.target === e.currentTarget && close()}
 		>
 			<div className="imgv-bar">

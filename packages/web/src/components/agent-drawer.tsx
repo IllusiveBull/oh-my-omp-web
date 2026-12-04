@@ -15,6 +15,7 @@ import { AgentTranscriptPoller, NO_TRANSCRIPT, type TranscriptState } from "../l
 import { presentEntries } from "../lib/custom-messages";
 import { agentRunMs } from "../lib/subagents";
 import { formatElapsed } from "../lib/time";
+import { useModalFocus } from "../lib/use-modal-focus";
 import { useNow } from "../lib/use-now";
 import type { DaemonClient } from "../store/daemon-client";
 import { useTranscriptTail } from "./transcript-follow";
@@ -44,18 +45,13 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	const running = useRef(false);
 	running.current = agent.status === "running";
 	const body = useRef<HTMLDivElement>(null);
+	const drawer = useRef<HTMLElement>(null);
 	const shownEntries = useMemo(() => presentEntries(state.entries), [state.entries]);
 	useTranscriptTimes(body, shownEntries);
 	useTranscriptTail(body);
 	const now = useNow(agent.status === "running");
 
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent): void => {
-			if (e.key === "Escape") onClose();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose]);
+	useModalFocus(drawer, { onEscape: onClose });
 
 	useEffect(() => {
 		setState(NO_TRANSCRIPT);
@@ -127,8 +123,8 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 
 	return (
 		<>
-			<div className="ag-drawer-backdrop" onClick={onClose} />
-			<aside className="ag-drawer" role="dialog" aria-label={agent.displayName}>
+			<div className="ag-drawer-backdrop" aria-hidden="true" onClick={onClose} />
+			<aside ref={drawer} className="ag-drawer" role="dialog" aria-modal="true" aria-label={agent.displayName} tabIndex={-1}>
 				<header className="ag-drawer-head">
 					<div className="ag-drawer-title">
 						<span className="ag-drawer-name">{agent.displayName}</span>

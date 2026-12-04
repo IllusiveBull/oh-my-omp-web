@@ -117,7 +117,7 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 	return (
 		<div className="accounts" data-view="accounts">
 			<div className="accounts-head">
-				<h2>Accounts &amp; login</h2>
+				<h1>Accounts &amp; login</h1>
 				{!disabled && (
 					<button
 						type="button"

@@ -1,7 +1,8 @@
 import type { ModelOption, ModelRolesWire, SessionOptions } from "@omp-web/protocol";
 import { X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModelSearch, modelRef } from "../lib/model-search";
+import { useModalFocus } from "../lib/use-modal-focus";
 import { cacheModelRoles, getCachedModelRoles, invalidateCachedModelRoles } from "../lib/use-model-roles";
 import { ompText, thinkingToken } from "./status-line";
 import type { DaemonClient } from "../store/daemon-client";
@@ -66,6 +67,14 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [warning, setWarning] = useState<string | null>(null);
+	const dialog = useRef<HTMLDivElement>(null);
+
+	useModalFocus(dialog, {
+		onEscape: () => {
+			if (editing !== null) setEditing(null);
+			else onClose();
+		},
+	});
 
 	const loadRoles = useCallback(async (): Promise<void> => {
 		const ack = await client.request(machine, { t: "session.roles", sessionId });
@@ -83,16 +92,6 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 			else setError(ack.error);
 		});
 	}, [client, machine, sessionId, loadRoles]);
-
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent): void => {
-			if (e.key !== "Escape") return;
-			if (editing !== null) setEditing(null);
-			else onClose();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [editing, onClose]);
 
 	/** Opens the editor on the role's current model and thinking, so the thinking alone can be changed. */
 	const edit = (role: string, selector: string | undefined): void => {
@@ -150,7 +149,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 
 	return (
 		<div className="handoff-overlay" data-testid="model-hub">
-			<div className="handoff-sheet model-hub" role="dialog" aria-modal="true" aria-label="Model roles">
+			<div ref={dialog} className="handoff-sheet model-hub" role="dialog" aria-modal="true" aria-label="Model roles" tabIndex={-1}>
 				<div className="handoff-head">
 					<h2>Model roles · all sessions</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />

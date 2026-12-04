@@ -1,16 +1,13 @@
 import { defaultCapabilities, type GitStatus, type SessionBackend, type SessionStatus } from "@omp-web/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccountsPanel } from "./components/accounts-panel";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Banners } from "./components/banners";
 import { Dock, DockToolbar } from "./components/dock";
-import { FilesView } from "./components/files/files-view";
-import { SwitchEnvironment, type SwitchTarget } from "./components/handoff/switch-environment";
+import type { SwitchTarget } from "./components/handoff/switch-environment";
 import { useHandoffNavigation } from "./components/handoff/use-handoff-navigation";
 import { ImageViewer } from "./components/image-viewer";
 import { SessionList } from "./components/session-list";
 import { SessionView } from "./components/session-view";
 import { TerminalNav } from "./components/terminal/terminal-nav";
-import { TerminalView } from "./components/terminal/terminal-view";
 import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
@@ -46,6 +43,15 @@ import type { AgentCounts } from "./lib/subagents";
 import { useWorktreeStatus } from "./lib/use-worktree-status";
 import type { DaemonClient } from "./store/daemon-client";
 import { terminalsOf } from "./store/terminal-client";
+
+const AccountsPanel = lazy(() => import("./components/accounts-panel").then(m => ({ default: m.AccountsPanel })));
+const FilesView = lazy(() => import("./components/files/files-view").then(m => ({ default: m.FilesView })));
+const SwitchEnvironment = lazy(() =>
+	import("./components/handoff/switch-environment").then(m => ({ default: m.SwitchEnvironment })),
+);
+const TerminalView = lazy(() =>
+	import("./components/terminal/terminal-view").then(m => ({ default: m.TerminalView })),
+);
 
 /**
  * Shows `next`. `replace` rewrites the current history entry (switching a tab inside a view) instead of adding one;
@@ -365,7 +371,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				onOpenHandoff={openHandoff}
 				backend={backend}
 			/>
-			<div className="app-main">
+			<main className="app-main">
 				<Banners phase={daemon.phase} machine={machine} />
 				{selected ? (
 					<SessionView
@@ -416,32 +422,36 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					<>
 						<header className="app-bar">{toolbar()}</header>
 						{route.main?.kind === "accounts" ? (
-							<AccountsPanel
-								client={client}
-								auth={daemon.auth}
-								machines={daemon.machines}
-								onClose={toggleAccounts}
-							/>
+							<Suspense fallback={null}>
+								<AccountsPanel
+									client={client}
+									auth={daemon.auth}
+									machines={daemon.machines}
+									onClose={toggleAccounts}
+								/>
+							</Suspense>
 						) : (
 							<div className="app-empty">Create or pick a session from the list.</div>
 						)}
 					</>
 				)}
-			</div>
+			</main>
 			{dock && (
 				<Dock tab={dock.tab} onClose={() => showDock(null)}>
-					{dockBody()}
+					<Suspense fallback={null}>{dockBody()}</Suspense>
 				</Dock>
 			)}
 			{dialog && (
-				<SwitchEnvironment
-					client={client}
-					machines={daemon.machines}
-					handoffs={daemon.handoffs}
-					target={dialog}
-					onClose={closeDialog}
-					confirmedHere={confirmedHere.current}
-				/>
+				<Suspense fallback={null}>
+					<SwitchEnvironment
+						client={client}
+						machines={daemon.machines}
+						handoffs={daemon.handoffs}
+						target={dialog}
+						onClose={closeDialog}
+						confirmedHere={confirmedHere.current}
+					/>
+				</Suspense>
 			)}
 			<ImageViewer />
 		</div>
