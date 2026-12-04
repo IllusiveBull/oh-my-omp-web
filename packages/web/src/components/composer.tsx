@@ -18,6 +18,7 @@ import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -435,12 +436,18 @@ export function Composer({
 	};
 
 	const pastedLines = pendingPaste?.split("\n").length ?? 0;
+	const slashMenuId = useId();
 
 	return (
 		<div className="composer">
-			{error && <div className="form-error">{error}</div>}
+			{error && (
+				<div className="form-error" role="alert">
+					{error}
+				</div>
+			)}
 			{menuOpen && (
 				<ul
+					id={slashMenuId}
 					className="slash-menu"
 					role="listbox"
 					aria-label={menu.stage === "command" ? "Slash commands" : "Arguments"}
@@ -450,6 +457,7 @@ export function Composer({
 					{matches.map((item, i) => (
 						<li
 							key={item.key}
+							id={`${slashMenuId}-${i}`}
 							role="option"
 							aria-selected={i === active}
 							className={`slash-item${i === active ? " slash-item--on" : ""}`}
@@ -544,6 +552,7 @@ export function Composer({
 									onChange={e => setSkillFilter(e.target.value)}
 									placeholder={`Filter ${skills.length} skills`}
 									name="skill-filter"
+									aria-label="Filter skills"
 									autoFocus
 								/>
 								<div className="chip-list" role="listbox" aria-label="Skills">
@@ -657,6 +666,18 @@ export function Composer({
 					rows={1}
 					disabled={disabled}
 					name="message"
+					role="combobox"
+					aria-autocomplete="list"
+					aria-expanded={menuOpen}
+					aria-controls={menuOpen ? slashMenuId : undefined}
+					aria-activedescendant={menuOpen && matches[active] ? `${slashMenuId}-${active}` : undefined}
+					aria-label={
+						working
+							? effectiveMode === "steer"
+								? "Steer the running turn"
+								: "Queue a message for after the turn"
+							: `Message ${agentLabel}`
+					}
 				/>
 				<div className="composer-actions">
 					<div className="send-split">

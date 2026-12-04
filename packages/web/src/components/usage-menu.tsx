@@ -301,6 +301,7 @@ export function UsageMenu({ client, auth, machines, provider, pin, onSeeAll }: P
 			title={summary ? `Usage: ${summary}` : "Usage limits"}
 			ariaLabel={summary ? `Usage limits: ${summary}` : "Usage limits"}
 			buttonClass="usage-pill"
+			haspopup="dialog"
 			onOpen={() => store.ensure(auth, machines, OPEN_MAX_AGE_MS)}
 		>
 			{close => (

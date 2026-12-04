@@ -1,5 +1,6 @@
 import type { LoginFlowWire } from "@omp-web/protocol";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { useModalFocus } from "../../hooks/use-modal-focus";
 import { flowStatusLabel } from "../../lib/accounts";
 import { parseHttpUrl } from "../../lib/attention";
 import { CommandLine, CopyButton } from "./copy-button";
@@ -27,17 +28,7 @@ export function LoginFlowCard({ flow, onInput, onCancel, onDismiss, onOpenTermin
 	const [error, setError] = useState<string | null>(null);
 	const panel = useRef<HTMLElement>(null);
 	const titleId = useId();
-	useEffect(() => {
-		const previous = document.activeElement;
-		const node = panel.current;
-		node?.focus();
-		return () => {
-			// Give focus back only if it was still in this dialog (now removed): a terminal opened from here keeps it.
-			const active = document.activeElement;
-			if (active && active !== document.body && !node?.contains(active)) return;
-			if (previous?.isConnected && "focus" in previous) (previous as HTMLElement).focus();
-		};
-	}, []);
+	const onModalKeyDown = useModalFocus(panel);
 	/** The sign-in has ended and the user moves to the terminal: close this dialog so it does not cover it. */
 	const openTerminal =
 		onOpenTerminal &&
@@ -75,23 +66,7 @@ export function LoginFlowCard({ flow, onInput, onCancel, onDismiss, onOpenTermin
 				aria-modal="true"
 				aria-labelledby={titleId}
 				tabIndex={-1}
-				onKeyDown={e => {
-					if (e.key !== "Tab") return;
-					const controls = Array.from(
-						e.currentTarget.querySelectorAll<HTMLElement>(
-							'a[href], button:not(:disabled), input:not(:disabled), [tabindex="0"]',
-						),
-					);
-					const first = controls[0];
-					const last = controls.at(-1);
-					if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
-						e.preventDefault();
-						last?.focus();
-					} else if (!e.shiftKey && document.activeElement === last) {
-						e.preventDefault();
-						first?.focus();
-					}
-				}}
+				onKeyDown={onModalKeyDown}
 			>
 				<h3 id={titleId}>
 					Sign in to {flow.providerName}{" "}

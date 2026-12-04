@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, X, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useModalFocus } from "../hooks/use-modal-focus";
 import { IconButton } from "./ui/icon-button";
 
 /** Tool-result thumbnails (collab-web `ResultImages`) and images attached to messages (`MsgContent`). */
@@ -38,9 +39,10 @@ async function openInTab(src: string): Promise<void> {
 export function ImageViewer(): ReactNode {
 	const [gallery, setGallery] = useState<Gallery | null>(null);
 	const [actual, setActual] = useState(false);
-	const returnFocus = useRef<HTMLElement | null>(null);
 	const dialog = useRef<HTMLDivElement>(null);
 	const touchX = useRef<number | null>(null);
+	const open = gallery !== null;
+	const onModalKeyDown = useModalFocus(dialog, { open, initialFocus: ".imgv-close" });
 
 	useEffect(() => {
 		const onClick = (e: MouseEvent): void => {
@@ -49,7 +51,6 @@ export function ImageViewer(): ReactNode {
 			if (!next) return;
 			e.preventDefault();
 			e.stopPropagation();
-			returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 			setActual(false);
 			setGallery(next);
 		};
@@ -59,17 +60,14 @@ export function ImageViewer(): ReactNode {
 
 	const close = useCallback((): void => {
 		setGallery(null);
-		returnFocus.current?.focus({ preventScroll: true });
 	}, []);
 	const step = useCallback((by: number): void => {
 		setActual(false);
 		setGallery(g => (g && g.srcs.length > 1 ? { ...g, index: (g.index + by + g.srcs.length) % g.srcs.length } : g));
 	}, []);
 
-	const open = gallery !== null;
 	useEffect(() => {
 		if (!open) return;
-		dialog.current?.querySelector<HTMLButtonElement>(".imgv-close")?.focus({ preventScroll: true });
 		// Capture on window: Escape here must not also close a drawer or panel underneath.
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key === "Escape") close();
@@ -93,10 +91,18 @@ export function ImageViewer(): ReactNode {
 			role="dialog"
 			aria-modal="true"
 			aria-label="Image viewer"
+			tabIndex={-1}
+			onKeyDown={onModalKeyDown}
 			onClick={e => e.target === e.currentTarget && close()}
 		>
 			<div className="imgv-bar">
 				<span className="imgv-count">{many ? `${gallery.index + 1} / ${gallery.srcs.length}` : ""}</span>
+				<IconButton
+					icon={actual ? ZoomOut : ZoomIn}
+					label={actual ? "Fit to screen" : "Actual size"}
+					aria-pressed={actual}
+					onClick={() => setActual(a => !a)}
+				/>
 				<IconButton icon={ExternalLink} label="Open in new tab" onClick={() => void openInTab(src)} />
 				<IconButton icon={X} label="Close" className="imgv-close" onClick={close} />
 			</div>

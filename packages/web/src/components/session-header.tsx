@@ -104,7 +104,7 @@ export function SessionHeader({
 		<header className="session-head">
 			<div className="session-headline">
 				<IconButton icon={ChevronLeft} label="Sessions" className="session-back" onClick={onShowList} />
-				<div className="session-title">{sessionLabel(info, status?.sessionName)}</div>
+				<h1 className="session-title">{sessionLabel(info, status?.sessionName)}</h1>
 				{view.title && <div className="session-ext-title">{stripAnsi(view.title)}</div>}
 				<div className="session-tools">{toolbar}</div>
 			</div>
@@ -119,6 +119,7 @@ export function SessionHeader({
 						<ChipMenu
 							label={`session: ${status.model}`}
 							title="Change this session's model (not saved to settings)"
+							haspopup="listbox"
 							onOpen={loadOptions}
 						>
 							{close => (
@@ -132,6 +133,7 @@ export function SessionHeader({
 											onChange={e => setFilter(e.target.value)}
 											placeholder={`Filter ${options.models.length} models`}
 											name="model-filter"
+											aria-label="Filter models"
 											autoFocus
 										/>
 									)}
@@ -178,7 +180,12 @@ export function SessionHeader({
 					(readOnly ? (
 						<span className="chip">think: {status.thinkingLevel}</span>
 					) : (
-						<ChipMenu label={`think: ${status.thinkingLevel}`} title="Change thinking level" onOpen={loadOptions}>
+						<ChipMenu
+							label={`think: ${status.thinkingLevel}`}
+							title="Change thinking level"
+							haspopup="listbox"
+							onOpen={loadOptions}
+						>
 							{close => (
 								<div className="chip-list" role="listbox" aria-label="Thinking levels">
 									{optionsError && <div className="form-error">{optionsError}</div>}

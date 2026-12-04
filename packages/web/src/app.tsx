@@ -365,7 +365,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				onOpenHandoff={openHandoff}
 				backend={backend}
 			/>
-			<div className="app-main">
+			<main className="app-main">
 				<Banners phase={daemon.phase} machine={machine} />
 				{selected ? (
 					<SessionView
@@ -427,7 +427,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						)}
 					</>
 				)}
-			</div>
+			</main>
 			{dock && (
 				<Dock tab={dock.tab} onClose={() => showDock(null)}>
 					{dockBody()}

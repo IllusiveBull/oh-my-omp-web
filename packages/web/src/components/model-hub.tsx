@@ -1,6 +1,7 @@
 import type { ModelOption, ModelRolesWire, SessionOptions } from "@omp-web/protocol";
 import { X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useModalFocus } from "../hooks/use-modal-focus";
 import { ModelSearch, modelRef } from "../lib/model-search";
 import { cacheModelRoles, getCachedModelRoles, invalidateCachedModelRoles } from "../lib/use-model-roles";
 import { ompText, thinkingToken } from "./status-line";
@@ -66,6 +67,8 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [warning, setWarning] = useState<string | null>(null);
+	const sheet = useRef<HTMLDivElement>(null);
+	const onModalKeyDown = useModalFocus(sheet);
 
 	const loadRoles = useCallback(async (): Promise<void> => {
 		const ack = await client.request(machine, { t: "session.roles", sessionId });
@@ -150,7 +153,15 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 
 	return (
 		<div className="handoff-overlay" data-testid="model-hub">
-			<div className="handoff-sheet model-hub" role="dialog" aria-modal="true" aria-label="Model roles">
+			<div
+				ref={sheet}
+				className="handoff-sheet model-hub"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Model roles"
+				tabIndex={-1}
+				onKeyDown={onModalKeyDown}
+			>
 				<div className="handoff-head">
 					<h2>Model roles · all sessions</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />
@@ -212,6 +223,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 											value={filter}
 											onChange={e => setFilter(e.target.value)}
 											placeholder={models ? `Filter ${models.length} models` : "Loading models…"}
+											aria-label={`Filter models for ${role.name}`}
 											autoFocus
 										/>
 										<div className="chip-list model-role-models" role="listbox" aria-label="Models">

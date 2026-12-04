@@ -132,6 +132,7 @@ function TextRequest({
 					value={text}
 					onChange={e => setText(e.target.value)}
 					name="editor"
+					aria-label={request.title}
 				/>
 			) : (
 				<input
@@ -141,6 +142,7 @@ function TextRequest({
 					placeholder={request.placeholder}
 					onChange={e => setText(e.target.value)}
 					name="input"
+					aria-label={request.title}
 				/>
 			)}
 			<div className="uireq-options">
@@ -200,6 +202,7 @@ function AskRequest({
 						value={get(q.id).custom}
 						onChange={e => setAnswers({ ...answers, [q.id]: { ...get(q.id), custom: e.target.value } })}
 						name={`${q.id}-other`}
+						aria-label={`Other answer for ${q.header ? `${q.header}: ${q.question}` : q.question}`}
 					/>
 				</fieldset>
 			))}

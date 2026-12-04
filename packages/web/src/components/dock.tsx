@@ -1,5 +1,5 @@
 import { FileDiff, Folder, List, type LucideIcon, MessageCircleQuestionMark, SquareTerminal, X } from "lucide-react";
-import { type PointerEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from "react";
 import type { ChangeStats } from "../lib/files";
 import type { DockTab } from "../lib/route";
 import { changeSummary, DiffLines } from "./files/diff-stat";
@@ -126,12 +126,36 @@ export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 	const label = ITEMS.find(i => i.tab === tab)!.label;
 	const [width, setWidth] = useState(storedWidth);
 
+	const max = maxWidth();
+	const clampedWidth = Math.min(width, max);
+
+	const saveWidth = (next: number): void => {
+		try {
+			localStorage.setItem(WIDTH_KEY, String(next));
+		} catch {
+			// storage disabled: the width lasts for this page only
+		}
+	};
+
+	const onResizeKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+		const step = e.shiftKey ? 48 : 16;
+		let next: number | null = null;
+		if (e.key === "ArrowLeft") next = Math.min(max, clampedWidth + step);
+		else if (e.key === "ArrowRight") next = Math.max(MIN_WIDTH, clampedWidth - step);
+		else if (e.key === "Home") next = max;
+		else if (e.key === "End") next = MIN_WIDTH;
+		if (next === null) return;
+		e.preventDefault();
+		setWidth(next);
+		saveWidth(next);
+	};
+
 	const startResize = (e: PointerEvent<HTMLDivElement>): void => {
 		if (e.button !== 0) return;
 		e.preventDefault();
 		const handle = e.currentTarget;
 		handle.setPointerCapture(e.pointerId);
-		let next = width;
+		let next = clampedWidth;
 		const move = (ev: globalThis.PointerEvent): void => {
 			next = Math.min(maxWidth(), Math.max(MIN_WIDTH, window.innerWidth - ev.clientX));
 			setWidth(next);
@@ -140,11 +164,7 @@ export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 			handle.removeEventListener("pointermove", move);
 			handle.removeEventListener("pointerup", end);
 			handle.removeEventListener("pointercancel", end);
-			try {
-				localStorage.setItem(WIDTH_KEY, String(next));
-			} catch {
-				// storage disabled: the width lasts for this page only
-			}
+			saveWidth(next);
 		};
 		handle.addEventListener("pointermove", move);
 		handle.addEventListener("pointerup", end);
@@ -152,13 +172,18 @@ export function Dock({ tab, onClose, children }: DockProps): ReactNode {
 	};
 
 	return (
-		<aside className="dock" data-tab={tab} aria-label={label} style={{ width: Math.min(width, maxWidth()) }}>
+		<aside className="dock" data-tab={tab} aria-label={label} style={{ width: clampedWidth }}>
 			<div
 				className="dock-resize"
 				role="separator"
+				tabIndex={0}
 				aria-orientation="vertical"
 				aria-label="Resize the panel"
+				aria-valuemin={MIN_WIDTH}
+				aria-valuemax={max}
+				aria-valuenow={clampedWidth}
 				onPointerDown={startResize}
+				onKeyDown={onResizeKey}
 			/>
 			<header className="dock-head">
 				<span className="dock-title">{label}</span>

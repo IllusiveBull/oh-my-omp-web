@@ -121,6 +121,7 @@ export function RoleMenu({
 			}
 			title="Switch model role"
 			placement="up"
+			haspopup="listbox"
 		>
 			{close => (
 				<div className="chip-list" role="listbox" aria-label="Model roles">
@@ -402,7 +403,7 @@ export function StatusLine({
 		color: ompText(CONTEXT_TOKEN[status.contextUsage?.level ?? "normal"] ?? "statusLineContext"),
 	};
 	return (
-		<div className="status-line" aria-label="Status">
+		<footer className="status-line" aria-label="Status">
 			{status.goal && <GoalSegment goal={status.goal} onGoal={onGoal} />}
 			{status.loop && <LoopSegment loop={status.loop} now={now} onLoopOff={onLoopOff} />}
 			{activeMs >= 1000 && (
@@ -484,6 +485,6 @@ export function StatusLine({
 					</span>
 				</span>
 			)}
-		</div>
+		</footer>
 	);
 }

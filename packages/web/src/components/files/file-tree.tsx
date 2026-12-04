@@ -166,10 +166,7 @@ function Node({
 	return (
 		<li
 			className={classes.filter(Boolean).join(" ")}
-			role="treeitem"
-			aria-expanded={isDir ? expanded : undefined}
-			aria-level={depth + 1}
-			aria-selected={selected === path}
+			role="none"
 			data-path={path}
 			data-kind={entry.kind}
 			data-ignored={ignored ? "true" : "false"}
@@ -180,6 +177,10 @@ function Node({
 		>
 			<button
 				type="button"
+				role="treeitem"
+				aria-expanded={isDir ? expanded : undefined}
+				aria-level={depth + 1}
+				aria-selected={selected === path}
 				className="files-node-main"
 				style={{ paddingLeft: indent(depth) }}
 				tabIndex={tabbable === path ? 0 : -1}
