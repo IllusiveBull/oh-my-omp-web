@@ -481,7 +481,9 @@ describe("SessionView of a fresh session moving to another project or worktree",
 		expect(chip.textContent).toBe("switching to solo…");
 		expect(chip.hasAttribute("disabled")).toBe(true);
 		expect(chip.getAttribute("aria-busy")).toBe("true");
-		expect(view.query(".status-line .chip--button[title='Worktree and branch']")?.hasAttribute("disabled")).toBe(true);
+		expect(view.query(".status-line .chip--button[title='Worktree and branch']")?.hasAttribute("disabled")).toBe(
+			true,
+		);
 		release();
 		await view.until(() => moved.length > 0);
 		expect(client.requests[0]).toEqual({ t: "session.create", cwd: "/p/solo", model: "anthropic/claude-sonnet-4-5" });
@@ -630,7 +632,8 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 	class RolesSwitchClient extends DaemonClient {
 		override request(_machine: string, request: ClientRequest): Promise<Ack> {
 			if (request.t === "session.roles") {
-				if (request.sessionId === "a") return Promise.resolve({ t: "ack", reqId: "", ok: true, data: initialRoles });
+				if (request.sessionId === "a")
+					return Promise.resolve({ t: "ack", reqId: "", ok: true, data: initialRoles });
 				if (request.sessionId === "b") return holdB.promise;
 			}
 			return Promise.resolve({ t: "ack", reqId: "", ok: false, error: "not in this test" });
@@ -700,8 +703,85 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 	// When the background refresh finishes, the updated role list is applied.
 	holdB.resolve({ t: "ack", reqId: "", ok: true, data: updatedRoles });
 	await view.click(".status-line .chip--button[title='Switch model role']");
-	await view.until(() =>
-		view.queryAll(".status-role").some(el => el.textContent?.includes("a/other")),
-	);
+	await view.until(() => view.queryAll(".status-role").some(el => el.textContent?.includes("a/other")));
 	await view.unmount();
+});
+
+describe("SessionView when a session is unavailable (lost)", () => {
+	test("shows a Retry button on an online session, disables it while retrying, and recovers when subscribed", async () => {
+		const retried: [string, string][] = [];
+		class RetryClient extends DaemonClient {
+			override retry(machine: string, id: string): void {
+				retried.push([machine, id]);
+				this.store(machine, id).setRetrying(true);
+			}
+		}
+		const client = new RetryClient("ws://x/ws");
+		const store = client.store("m1", "a");
+		store.markLost("request timed out");
+		const view = await dom.mount(
+			<SessionView
+				client={client}
+				machine="m1"
+				machineInfo={machineSummary({ id: "m1", online: true })}
+				sessionId="a"
+				info={gatewaySession({ id: "a", access: "hosted" })}
+				onOpen={() => {}}
+				onShowList={() => {}}
+				dockSlot={null}
+				toolbar={() => null}
+				machineSessions={[]}
+				relocationTarget={null}
+				onRelocate={() => {}}
+				handoffs={[]}
+				onSwitch={() => {}}
+				onOpenHandoff={() => {}}
+				onNewSession={async () => null}
+				onShowDock={() => {}}
+			/>,
+		);
+
+		const banner = view.query(".banner--err");
+		expect(banner?.textContent).toContain("Session unavailable: request timed out");
+		const retryBtn = banner?.querySelector("button");
+		expect(retryBtn?.textContent).toBe("Retry");
+		expect(retryBtn?.hasAttribute("disabled")).toBe(false);
+		expect(view.query(".tr-empty")).toBeNull(); // do not claim "no activity yet" while unavailable
+		expect(view.query(".composer textarea")?.hasAttribute("disabled")).toBe(true);
+
+		await view.click(".banner--err button");
+		expect(retried).toEqual([["m1", "a"]]);
+		expect(view.query(".banner--err button")?.textContent).toBe("Retrying…");
+		expect(view.query(".banner--err button")?.hasAttribute("disabled")).toBe(true);
+
+		await view.act(() => {
+			store.applySnapshot(1, "e", emptySnapshot({ entries: [userEntry("e1", "back online")] }));
+		});
+		expect(view.query(".banner--err")).toBeNull();
+		expect(view.query(".composer textarea")?.hasAttribute("disabled")).toBe(false);
+		await view.unmount();
+	});
+
+	test("offers Retry for an offline machine only when the gateway holds a copy", async () => {
+		const copy: ReplicaInfo = { state: "complete", asOf: Date.now() - 60_000, syncedAt: Date.now() - 10_000 };
+		const withCopy = await open({
+			machine: machineSummary({ id: "m1", online: false }),
+			info: gatewaySession({ id: "a", replica: copy }),
+		});
+		await withCopy.view.act(() => {
+			withCopy.client.store("m1", "a").markLost("request timed out");
+		});
+		expect(withCopy.view.query(".banner--err button")?.textContent).toBe("Retry");
+		await withCopy.view.unmount();
+
+		const withoutCopy = await open({
+			machine: machineSummary({ id: "m1", online: false }),
+			info: gatewaySession({ id: "a" }),
+		});
+		await withoutCopy.view.act(() => {
+			withoutCopy.client.store("m1", "a").markLost("request timed out");
+		});
+		expect(withoutCopy.view.query(".banner--err button")).toBeNull();
+		await withoutCopy.view.unmount();
+	});
 });

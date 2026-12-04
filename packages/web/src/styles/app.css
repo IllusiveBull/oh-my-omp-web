@@ -328,6 +328,20 @@ textarea:focus {
 	max-height: 10em;
 	overflow: auto;
 }
+.banner--action {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+.banner-text {
+	flex: 1 1 160px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.banner--action .btn {
+	flex: none;
+}
 
 .takeover {
 	display: flex;

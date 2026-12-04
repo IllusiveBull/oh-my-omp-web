@@ -142,8 +142,19 @@ export function SessionView({
 		client.open(machine, sessionId);
 		return () => client.release(machine, sessionId);
 	}, [client, machine, sessionId]);
-	const { view, draft, attachments, loading, lost, attention, replica, omitted, loadingEarlier, earlierError } =
-		useSyncExternalStore(store.subscribe, store.getSnapshot);
+	const {
+		view,
+		draft,
+		attachments,
+		loading,
+		lost,
+		retrying,
+		attention,
+		replica,
+		omitted,
+		loadingEarlier,
+		earlierError,
+	} = useSyncExternalStore(store.subscribe, store.getSnapshot);
 	const status = view.status;
 	const promptHistory = useMemo(
 		() =>
@@ -163,6 +174,7 @@ export function SessionView({
 	);
 	const request = view.uiRequests[0];
 	const offline = machineInfo?.online === false;
+	const canRetry = machineInfo !== undefined && (!offline || info?.replica !== undefined);
 	// Served from the gateway's copy: the machine is offline, so it is read-only and nothing is sent to it.
 	const fromReplica = offline && replica !== null;
 	// Nothing of the session is loaded, the list says there is a copy, and it has not arrived yet.
@@ -513,7 +525,21 @@ export function SessionView({
 						: "Showing the last transcript received; it updates when the machine reconnects."}
 				</div>
 			)}
-			{lost && <div className="banner banner--err">Session unavailable: {lost}</div>}
+			{lost && (
+				<div className="banner banner--err banner--action" role="alert">
+					<span className="banner-text">Session unavailable: {lost}</span>
+					{canRetry && (
+						<button
+							type="button"
+							className="btn btn--small"
+							disabled={retrying}
+							onClick={() => client.retry(machine, sessionId)}
+						>
+							{retrying ? "Retrying…" : "Retry"}
+						</button>
+					)}
+				</div>
+			)}
 			{info?.access === "held" && (
 				<div className="banner banner--warn" role="status">
 					Open in another omp process (for example the terminal UI), so omp-web shows it read-only. The transcript
@@ -565,7 +591,7 @@ export function SessionView({
 									streamDone={view.streamDone}
 									activeTools={view.activeTools}
 									working={view.working}
-									phase={loading ? "connecting" : "live"}
+									phase={loading || lost !== null ? "connecting" : "live"}
 								/>
 								{tail.unread && (
 									<IconButton
