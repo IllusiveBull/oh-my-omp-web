@@ -12,6 +12,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { AgentTranscriptPoller, NO_TRANSCRIPT, type TranscriptState } from "../lib/agent-transcript-poller";
+import { backgroundCalls } from "../lib/background-calls";
 import { presentEntries } from "../lib/custom-messages";
 import { agentRunMs } from "../lib/subagents";
 import { formatElapsed } from "../lib/time";
@@ -44,7 +45,11 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	const running = useRef(false);
 	running.current = agent.status === "running";
 	const body = useRef<HTMLDivElement>(null);
-	const shownEntries = useMemo(() => presentEntries(state.entries), [state.entries]);
+	const background = useMemo(
+		() => backgroundCalls(state.entries, EMPTY_TOOLS, agent.status === "running"),
+		[state.entries, agent.status],
+	);
+	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
 	useTranscriptTimes(body, shownEntries);
 	useTranscriptTail(body);
 	const now = useNow(agent.status === "running");
@@ -164,7 +169,7 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 								entries={shownEntries}
 								stream={null}
 								streamDone={false}
-								activeTools={EMPTY_TOOLS}
+								activeTools={background.activeTools}
 								working={agent.status === "running" && state.error === null}
 							/>
 						</>
