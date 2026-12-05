@@ -685,6 +685,8 @@ export interface ActiveToolWire {
 	args: unknown;
 	intent?: string;
 	partialResult?: unknown;
+	/** Created by progress that arrived after the call returned (a background job's frames), not by its start. */
+	detached?: boolean;
 	startedAt: number;
 }
 

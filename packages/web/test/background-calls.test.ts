@@ -79,16 +79,21 @@ describe("backgroundCalls", () => {
 		expect(out.activeTools.size).toBe(0);
 	});
 
-	test("the final progress frame settles the call before any delivery", () => {
+	test("the final progress frame settles the call and retires the card its progress brought back", () => {
 		const last: ActiveTool = {
 			toolCallId: "c1",
 			toolName: "bash",
 			args: {},
 			partialResult: { content: [], details: { async: { state: "cancelled", jobId: "bg_1" } } },
+			detached: true,
 			startedAt: 1,
 		};
-		const out = backgroundCalls([started("c1", "bg_1")], new Map([["c1", last]]), true);
+		const tools = new Map([["c1", last]]);
+		const out = backgroundCalls([started("c1", "bg_1")], tools, true);
 		expect(asyncState(out.entries[0])).toBe("cancelled");
+		expect(out.activeTools.size).toBe(0);
+		// The call's row not loaded (a long transcript's tail): no running card left at the bottom either.
+		expect(backgroundCalls([], tools, true).activeTools.size).toBe(0);
 	});
 
 	test("a job poll that saw the job end settles the call", () => {

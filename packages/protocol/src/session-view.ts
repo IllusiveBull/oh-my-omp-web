@@ -188,6 +188,7 @@ function applyAgentEvent(view: SessionView, event: AgentEvent, now: number): Ses
 						args: event.args,
 						partialResult: event.partialResult,
 						startedAt: now,
+						detached: true,
 					};
 			return { ...view, activeTools: new Map(view.activeTools).set(event.toolCallId, tool) };
 		}
