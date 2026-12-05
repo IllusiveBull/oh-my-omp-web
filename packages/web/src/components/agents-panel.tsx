@@ -2,7 +2,7 @@ import "@oh-my-pi/collab-web/src/components/agents/agents.css";
 import { fmtCost, fmtTokens, relTime } from "@oh-my-pi/collab-web/src/lib/format";
 import type { SubagentWire } from "@omp-web/protocol";
 import { memo, type ReactNode, useMemo } from "react";
-import { agentRunMs, orderAgents } from "../lib/subagents";
+import { agentMetrics, agentRunMs, orderAgents } from "../lib/subagents";
 import { formatElapsed } from "../lib/time";
 import { useNow } from "../lib/use-now";
 
@@ -37,7 +37,7 @@ export const AgentsPanel = memo(function AgentsPanel(props: {
 			</div>
 			{ordered.map(wire => {
 				const { agent } = wire;
-				const p = wire.progress?.progress;
+				const m = agentMetrics(wire);
 				const selected = selectedId === agent.id;
 				return (
 					<button
@@ -54,8 +54,15 @@ export const AgentsPanel = memo(function AgentsPanel(props: {
 						<span className="ag-row-activity">{activityLine(wire)}</span>
 						<span className="ag-row-meta">
 							<span title="Time this sub-agent has run">{formatElapsed(agentRunMs(wire, now))}</span>
-							{p && <span>{fmtTokens(p.tokens)} tok</span>}
-							{p && <span>{fmtCost(p.cost)}</span>}
+							{m?.model && (
+								<span className="ag-row-meta-model" title={m.model}>
+									{m.model.slice(m.model.indexOf("/") + 1)}
+								</span>
+							)}
+							{m && <span title="Model requests">{m.requests} req</span>}
+							{m && <span title="Tool calls">{m.tools} tools</span>}
+							{m && <span>{fmtTokens(m.tokens)} tok</span>}
+							{m && <span>{fmtCost(m.cost)}</span>}
 							<span className="ag-row-meta-when">{relTime(agent.lastActivity)}</span>
 						</span>
 					</button>

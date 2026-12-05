@@ -2,6 +2,7 @@ import type { Dirent, Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import type { SubagentMetricsWire } from "@omp-web/protocol";
 
 /** Spend summed over a session file, split the way omp's status line shows it. */
 export interface Spend {
@@ -65,6 +66,7 @@ export interface TranscriptAgent {
 	 * followed: the run was stopped, by a kill or the process ending. Only meaningful for an agent omp no longer runs.
 	 */
 	aborted: boolean;
+	metrics: SubagentMetricsWire;
 }
 
 interface Transcript {
@@ -78,6 +80,8 @@ interface Transcript {
 	/** The latest entry's time. */
 	lastAt?: number;
 	aborted: boolean;
+	/** Model requests, tool calls, tokens and the last model, counted as omp's Agent Hub reads a transcript. */
+	usage: Omit<SubagentMetricsWire, "cost">;
 }
 
 const NEWLINE = 0x0a;
@@ -148,6 +152,11 @@ export class SubagentTree {
 						startedAt: transcript.startedAt,
 						lastActivity: transcript.lastAt ?? transcript.startedAt,
 						aborted: transcript.aborted,
+						// Its own model calls: its `task` results' spend is its children's, counted in their rows.
+						metrics: {
+							...transcript.usage,
+							cost: Math.max(0, transcript.spend.cost - transcript.spend.taskCost),
+						},
 					});
 				}
 			}
@@ -168,8 +177,15 @@ export class SubagentTree {
 		if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached;
 		const grown = cached !== undefined && info.size >= cached.offset;
 		const next: Transcript = grown
-			? { ...cached, spend: { ...cached.spend } }
-			: { size: 0, mtimeMs: 0, offset: 0, spend: emptySpend(), aborted: false };
+			? { ...cached, spend: { ...cached.spend }, usage: { ...cached.usage } }
+			: {
+					size: 0,
+					mtimeMs: 0,
+					offset: 0,
+					spend: emptySpend(),
+					aborted: false,
+					usage: { requests: 0, tools: 0, tokens: 0 },
+				};
 		const bytes = await Bun.file(file).slice(next.offset, info.size).bytes();
 		const end = bytes.lastIndexOf(NEWLINE) + 1;
 		const entries: FileEntry[] = [];
@@ -187,10 +203,15 @@ export class SubagentTree {
 			if (entry.type === "session") next.startedAt ??= time;
 			if (time !== undefined) next.lastAt = time;
 			if (entry.type === "message" && entry.message.role === "assistant") {
-				const { stopReason, content } = entry.message;
+				const { stopReason, content, usage, provider, model } = entry.message;
 				next.aborted =
 					stopReason === "aborted" ||
 					(stopReason === "toolUse" && !content.some(part => part.type === "toolCall" && part.name === "yield"));
+				// omp's Agent Hub fallback (`readSessionMetrics`): cache reads re-count the context on every turn.
+				next.usage.requests++;
+				next.usage.tools += content.filter(part => part.type === "toolCall").length;
+				next.usage.tokens += (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheWrite ?? 0);
+				if (model) next.usage.model = provider ? `${provider}/${model}` : model;
 			}
 		}
 		next.size = info.size;
