@@ -8,9 +8,11 @@
  * and later reports the end: an `async-result` delivery, or a `job` poll that read it.
  *
  * Here, before the transcript sees them: a started call whose job is known to have ended gets that state on its result
- * (badge; `failed` tints it as an error). One whose job may still run (`live`: the session works or has background work
- * pending) loses its result and counts as an active tool, so its card spins and shows the progress omp sends after the
- * call returned. Otherwise the result stays as recorded: a job that never reported its end cannot be running anymore.
+ * (badge; `failed` tints it as an error), and the card its progress brought back (`detached`) goes away: the transcript
+ * would draw it as running, at the bottom when the call's own row is not loaded. One whose job may still run (`live`:
+ * the session works or has background work pending) loses its result and counts as an active tool, so its card spins
+ * and shows the progress omp sends after the call returned. Otherwise the result stays as recorded: a job that never
+ * reported its end cannot be running anymore.
  */
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
@@ -33,7 +35,7 @@ export function backgroundCalls(
 ): BackgroundView {
 	const ended = endedJobs(entries, activeTools);
 	let out: SessionEntry[] | null = null;
-	let tools: Map<string, ActiveTool> | null = null;
+	let tools = withoutEndedJobs(activeTools, ended);
 	for (let i = 0; i < entries.length; i++) {
 		const entry = entries[i]!;
 		const result = startedJob(entry);
@@ -44,7 +46,7 @@ export function backgroundCalls(
 			else if (live) {
 				shown = null;
 				const id = result.message.toolCallId;
-				if (!activeTools.has(id)) {
+				if (!(tools ?? activeTools).has(id)) {
 					tools ??= new Map(activeTools);
 					// `args` undefined: the card keeps the call's own arguments.
 					tools.set(id, {
@@ -63,6 +65,20 @@ export function backgroundCalls(
 		if (shown !== null) out.push(shown);
 	}
 	return { entries: out ?? entries, activeTools: tools ?? activeTools };
+}
+
+/** Drops the cards that a job's progress brought back after its call returned once the job ended; null when none. */
+function withoutEndedJobs(
+	activeTools: ReadonlyMap<string, ActiveTool>,
+	ended: ReadonlyMap<string, string>,
+): Map<string, ActiveTool> | null {
+	let tools: Map<string, ActiveTool> | null = null;
+	for (const tool of activeTools.values()) {
+		if (tool.detached !== true || !isRecord(tool.partialResult)) continue;
+		const job = asyncOf(tool.partialResult.details);
+		if (job && ended.has(job.jobId)) (tools ??= new Map(activeTools)).delete(tool.toolCallId);
+	}
+	return tools;
 }
 
 interface StartedJob {

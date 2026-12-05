@@ -90,6 +90,15 @@ describe("session view reducer", () => {
 		).toBe(0);
 	});
 
+	test("frames after a call returned (its background job's progress) bring back a detached card", () => {
+		const v = fold([
+			agent({ type: "tool_execution_start", toolCallId: "t", toolName: "bash", args: {} }),
+			agent({ type: "tool_execution_end", toolCallId: "t", toolName: "bash", result: {} }),
+			agent({ type: "tool_execution_update", toolCallId: "t", toolName: "bash", args: {}, partialResult: "out" }),
+		]);
+		expect(v.activeTools.get("t")).toMatchObject({ partialResult: "out", detached: true });
+	});
+
 	test("ui requests: duplicates ignored, ui_end removes only its own, close clears them", () => {
 		const req = { id: "u", method: "confirm", title: "t", message: "m" } as const;
 		const v = fold([
