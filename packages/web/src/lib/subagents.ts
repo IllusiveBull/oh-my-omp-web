@@ -1,4 +1,4 @@
-import type { SubagentWire } from "@omp-web/protocol";
+import type { SubagentMetricsWire, SubagentWire } from "@omp-web/protocol";
 
 /**
  * The Agents list order: running sub-agents first, each group in spawn order. Progress frames move nothing (upstream's
@@ -37,4 +37,14 @@ export function countRunningAgents(subagents: ReadonlyMap<string, SubagentWire>)
 export function agentRunMs({ agent, progress }: SubagentWire, now: number): number {
 	if (agent.status === "running") return Math.max(0, now - agent.createdAt);
 	return progress?.progress.durationMs || Math.max(0, agent.lastActivity - agent.createdAt);
+}
+
+/**
+ * The row's totals, as omp's Agent Hub picks them: live progress while omp reports it, else the transcript on disk.
+ * Undefined when neither is known.
+ */
+export function agentMetrics({ progress, metrics }: SubagentWire): SubagentMetricsWire | undefined {
+	const p = progress?.progress;
+	if (!p) return metrics;
+	return { requests: p.requests, tools: p.toolCount, tokens: p.tokens, cost: p.cost, model: p.resolvedModel };
 }

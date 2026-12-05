@@ -107,6 +107,7 @@ export class SubagentTracker {
 	 */
 	replace(snapshots: readonly RpcSubagentSnapshot[], onDisk: readonly TranscriptAgent[], now: number): SubagentWire[] {
 		this.#agents = new Map();
+		const disk = new Map(onDisk.map(agent => [agent.id, agent]));
 		for (const snapshot of snapshots) {
 			const progress: SubagentProgressPayload | undefined = snapshot.progress && {
 				index: snapshot.index,
@@ -117,6 +118,7 @@ export class SubagentTracker {
 				progress: snapshot.progress,
 				sessionFile: snapshot.sessionFile,
 			};
+			const metrics = disk.get(snapshot.id)?.metrics;
 			this.#agents.set(snapshot.id, {
 				agent: {
 					id: snapshot.id,
@@ -128,9 +130,10 @@ export class SubagentTracker {
 					lastActivity: snapshot.lastUpdate || now,
 				},
 				progress,
+				...(metrics ? { metrics } : {}),
 			});
 		}
-		for (const { id, startedAt, lastActivity, aborted } of onDisk) {
+		for (const { id, startedAt, lastActivity, aborted, metrics } of onDisk) {
 			if (this.#agents.has(id)) continue;
 			this.#agents.set(id, {
 				agent: {
@@ -142,6 +145,7 @@ export class SubagentTracker {
 					createdAt: startedAt,
 					lastActivity,
 				},
+				metrics,
 			});
 		}
 		return this.all;

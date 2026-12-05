@@ -303,6 +303,17 @@ textarea:focus-visible {
 	}
 }
 
+/* The Agent Hub's totals outgrow a narrow dock: wrap them rather than clip. */
+.ag-row-meta {
+	flex-wrap: wrap;
+	row-gap: 2px;
+}
+.ag-row-meta-model {
+	overflow: hidden;
+	max-width: 18ch;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 /* The sub-agent drawer's "load earlier" pill sits above its transcript, which takes the rest of the body. */
 .ag-drawer-body > .tr-root {
 	flex: 1;

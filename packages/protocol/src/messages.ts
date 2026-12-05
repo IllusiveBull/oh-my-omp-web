@@ -363,13 +363,30 @@ export interface ModelRolesWire {
 }
 
 /**
+ * A sub-agent's totals as its transcript on disk records them (omp's Agent Hub reads them the same way when no live
+ * progress is left): what the Agents list shows for an agent omp no longer reports on.
+ */
+export interface SubagentMetricsWire {
+	/** Model requests (assistant messages). */
+	requests: number;
+	tools: number;
+	/** Input + output + cache-write tokens (cache reads left out, as omp's `tokens`). */
+	tokens: number;
+	/** Its own model calls' spend, its sub-agents' not included. */
+	cost: number;
+	/** `provider/id` of its last model call. */
+	model?: string;
+}
+
+/**
  * One sub-agent as the Agents list shows it: upstream's collab-web `AgentSnapshot` plus the latest progress /
- * lifecycle payloads.
+ * lifecycle payloads, and its transcript's totals when it has one on disk.
  */
 export interface SubagentWire {
 	agent: AgentSnapshot;
 	progress?: SubagentProgressPayload;
 	lifecycle?: SubagentLifecyclePayload;
+	metrics?: SubagentMetricsWire;
 }
 
 /** One question and its answer in a `/btw` side-question topic (omp's `BtwHistoryTurn`; images are not carried). */

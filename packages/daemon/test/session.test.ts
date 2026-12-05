@@ -985,7 +985,10 @@ describe("HostedSession sub-agent panel", () => {
 			timestamp: at,
 			message: {
 				role: "assistant",
+				provider: "anthropic",
+				model: "claude-x",
 				stopReason,
+				usage: { input: 10, output: 5, cacheRead: 100, cacheWrite: 2, cost: { total: 0.01 } },
 				content: tools.map((name, i) => ({ type: "toolCall", id: `c${i}`, name, arguments: {} })),
 			},
 		});
@@ -1029,6 +1032,14 @@ describe("HostedSession sub-agent panel", () => {
 				Date.parse("2026-11-01T10:01:00.000Z"),
 				Date.parse("2026-11-01T10:02:00.000Z"),
 			]);
+			// an idle row still has omp's Agent Hub totals, read from its transcript (cache reads left out)
+			expect(result.snapshot.subagents.find(a => a.agent.id === "Killed")!.metrics).toEqual({
+				requests: 1,
+				tools: 1,
+				tokens: 17,
+				cost: 0.01,
+				model: "anthropic/claude-x",
+			});
 			// its transcript is read from the file the scan found
 			const transcript = await session.agentTranscript("Killed");
 			expect(transcript.entries.length).toBeGreaterThan(0);
