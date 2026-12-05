@@ -48,6 +48,22 @@ describe("EventLog", () => {
 		expect(log.since(0)!.filter(e => e.ev.k === "agent" && e.ev.event.type === "message_update")).toHaveLength(1);
 	});
 
+	test("keeps only the latest tool_execution_update of each running tool call; its end drops it", () => {
+		const tool = (type: string, id: string, n = 0): SessionEvent => ({
+			k: "agent",
+			event: { type, toolCallId: id, toolName: "bash", args: {}, partialResult: "x".repeat(n) } as never,
+		});
+		const log = new EventLog({ maxEvents: 100, maxBytes: 1e6 });
+		for (let i = 1; i <= 20; i++) {
+			log.append(tool("tool_execution_update", "a", i), 5);
+			log.append(tool("tool_execution_update", "b", i), 5);
+		}
+		const kinds = () => log.since(0)!.map(e => JSON.stringify(e.ev).match(/"type":"(\w+)","toolCallId":"(\w)"/)!.slice(1).join(":"));
+		expect(kinds()).toEqual(["tool_execution_update:a", "tool_execution_update:b"]);
+		log.append(tool("tool_execution_end", "a"), 5);
+		expect(kinds()).toEqual(["tool_execution_update:b", "tool_execution_end:a"]);
+	});
+
 	test("a client whose lastSeq was a superseded update still replays everything newer", () => {
 		const log = new EventLog({ maxEvents: 100, maxBytes: 1e6 });
 		const first = log.append(update(1), 5).seq;

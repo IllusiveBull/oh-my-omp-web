@@ -19,6 +19,8 @@ import type { TerminalSocket } from "./terminal-service";
  */
 class LinkClientSocket implements OutboxSocket, TerminalSocket {
 	paused = false;
+	/** The gateway reports the browser's socket as past the stream mark: superseding frames stay queued. */
+	held = false;
 
 	constructor(
 		private readonly cid: string,
@@ -42,11 +44,15 @@ class LinkClientSocket implements OutboxSocket, TerminalSocket {
 		return this.paused;
 	}
 
-	/** While the gateway reports the browser's socket as backed up, look full so the Outbox queues instead of writing. */
+	/**
+	 * While the gateway reports the browser's socket as backed up, look full so the Outbox queues instead of writing; while
+	 * it only holds streams, look past the stream mark so streaming snapshots stay queued and replaceable.
+	 */
 	getBufferedAmount(): number {
 		const link = this.link.bufferedAmount();
-		if (link > this.limits.highWater) this.onCongested();
-		return this.paused ? Math.max(link, this.limits.highWater + 1) : link;
+		if (link > this.limits.streamHighWater) this.onCongested();
+		if (this.paused) return Math.max(link, this.limits.highWater + 1);
+		return this.held ? Math.max(link, this.limits.streamHighWater + 1) : link;
 	}
 
 	close(_code: number | undefined, reason: string | undefined): void {
@@ -129,6 +135,12 @@ export class EnvEndpoint {
 				break;
 			case "resume":
 				this.#setPaused(msg.cid, false);
+				break;
+			case "hold":
+				this.#setHeld(msg.cid, true);
+				break;
+			case "release":
+				this.#setHeld(msg.cid, false);
 				break;
 			case "replica.want":
 				void this.#uploader.want(msg.id, msg.have);
@@ -226,6 +238,13 @@ export class EnvEndpoint {
 		if (!paused) entry.client.pump();
 	}
 
+	#setHeld(cid: string, held: boolean): void {
+		const entry = this.#clients.get(cid);
+		if (!entry) return;
+		entry.socket.held = held;
+		if (!held) entry.client.pump();
+	}
+
 	/** The link is gone. */
 	dispose(): void {
 		this.#uploader.close();
@@ -236,14 +255,15 @@ export class EnvEndpoint {
 	}
 
 	/**
-	 * A client's Outbox queued frames because the link's own buffer was full. A WebSocket client has no drain event and the
-	 * gateway's pause/resume only covers a backed-up *browser*, so without this nothing would ever pump those queues once
-	 * the link drained: every reply behind the congestion (a file page, an ack) would wait for an unrelated `resume`.
+	 * A client's Outbox queued frames because the link's own buffer was past the stream mark. A WebSocket client has no
+	 * drain event and the gateway's pause/resume and hold/release only cover a backed-up *browser*, so without this nothing
+	 * would ever pump those queues once the link drained: every reply behind the congestion (a file page, an ack) would
+	 * wait for an unrelated `resume`.
 	 */
 	#watchCongestion(): void {
 		if (this.#congestion !== null) return;
 		this.#congestion = setInterval(() => {
-			if (this.link.bufferedAmount() > this.#limits.highWater) return;
+			if (this.link.bufferedAmount() > this.#limits.streamHighWater) return;
 			clearInterval(this.#congestion ?? undefined);
 			this.#congestion = null;
 			for (const { client, socket } of this.#clients.values()) if (!socket.paused) client.pump();

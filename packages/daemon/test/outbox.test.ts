@@ -23,7 +23,7 @@ class StuckSocket implements OutboxSocket {
 	}
 }
 
-const limits: OutboxLimits = { highWater: 1000, queueCap: 5000, hardLimit: 20_000 };
+const limits: OutboxLimits = { highWater: 1000, streamHighWater: 300, queueCap: 5000, hardLimit: 20_000 };
 const frame = (tag: string, size = 100) => `${tag}:${"x".repeat(size - tag.length - 1)}`;
 const tags = (socket: StuckSocket) => socket.sent.map(f => f.split(":")[0]);
 
@@ -72,6 +72,16 @@ describe("client outbox under backpressure", () => {
 		expect(updates).toEqual(["ulast"]);
 		// order is preserved for everything else: the tool event precedes the final update
 		expect(tags(socket).indexOf("tool")).toBeLessThan(tags(socket).indexOf("ulast"));
+	});
+
+	test("a streaming snapshot is not handed to a socket past the stream mark: it stays replaceable, and order holds", () => {
+		const { socket, outbox, drain } = harness();
+		for (let i = 0; i < 5; i++) outbox.event("s", frame(`e${i}`)); // 500 bytes: below highWater, past streamHighWater
+		for (let i = 0; i < 20; i++) outbox.coalesced("stream:s", frame(`u${i}`), "s");
+		outbox.event("s", frame("end"));
+		expect(tags(socket)).toEqual(["e0", "e1", "e2", "e3", "e4"]);
+		drain();
+		expect(tags(socket).slice(5)).toEqual(["u19", "end"]);
 	});
 
 	test("a deferred frame is built only when written, from the newest state, and may turn out to be nothing", () => {
