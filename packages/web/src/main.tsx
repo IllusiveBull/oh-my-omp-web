@@ -3,6 +3,7 @@ import { App } from "./app";
 import { initializeTheme } from "./components/theme-toggle";
 import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";
+import { followBackToLeft } from "./lib/phone-back";
 import { followVisualViewport } from "./lib/visual-viewport";
 import { DaemonClient } from "./store/daemon-client";
 import "@oh-my-pi/collab-web/src/styles/tokens.css";
@@ -19,6 +20,7 @@ import "./styles/terminal.css";
 
 initializeTheme();
 followVisualViewport();
+followBackToLeft();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
