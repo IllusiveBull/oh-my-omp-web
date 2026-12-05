@@ -16,7 +16,7 @@ import {
 	X,
 	Zap,
 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { displayPath } from "../lib/environment";
 import { ChipMenu } from "./chip-menu";
 import { useNow } from "../lib/use-now";
@@ -343,6 +343,72 @@ function LoopSegment({
 	);
 }
 
+/** What the time segment shows: the session's time worked, or the last run alone (the one going, if any). */
+type TimeMode = "total" | "last";
+const TIME_MODE_KEY = "omp-web.status-time";
+const TIME_MODES: { mode: TimeMode; label: string; title: string }[] = [
+	{ mode: "total", label: "Total", title: "Time the agent has worked in this session" },
+	{ mode: "last", label: "Last run", title: "How long the last interaction took (the current one while it runs)" },
+];
+
+function loadTimeMode(): TimeMode {
+	try {
+		return localStorage.getItem(TIME_MODE_KEY) === "last" ? "last" : "total";
+	} catch {
+		return "total";
+	}
+}
+
+/** The time segment, with a menu that opens upward to pick total time worked or the last run. */
+function TimeSegment({ totalMs, lastMs }: { totalMs: number; lastMs: number | undefined }): ReactNode {
+	const [mode, setMode] = useState<TimeMode>(loadTimeMode);
+	const shown = TIME_MODES.find(m => m.mode === mode)!;
+	const ms = mode === "last" ? (lastMs ?? 0) : totalMs;
+	return (
+		<ChipMenu
+			label={
+				<span className="status-label">
+					<Timer aria-hidden="true" />
+					<span className="status-text">{formatElapsed(ms)}</span>
+					<ChevronUp aria-hidden="true" />
+				</span>
+			}
+			title={shown.title}
+			buttonClass="chip chip--button status-time"
+			placement="up"
+			haspopup="listbox"
+		>
+			{close => (
+				<div className="chip-list" role="listbox" aria-label="Time shown">
+					{TIME_MODES.map(m => (
+						<button
+							key={m.mode}
+							type="button"
+							role="option"
+							aria-selected={m.mode === mode}
+							className="chip-option status-time-option"
+							title={m.title}
+							onClick={() => {
+								close();
+								setMode(m.mode);
+								try {
+									if (m.mode === "total") localStorage.removeItem(TIME_MODE_KEY);
+									else localStorage.setItem(TIME_MODE_KEY, m.mode);
+								} catch {
+									// Keep the choice for this page when storage is unavailable.
+								}
+							}}
+						>
+							{m.label}
+							<span className="faint"> {formatElapsed(m.mode === "last" ? (lastMs ?? 0) : totalMs)}</span>
+						</button>
+					))}
+				</div>
+			)}
+		</ChipMenu>
+	);
+}
+
 /**
  * omp's status line under the composer — model and thinking level, directory, git, context use, time worked, spend —
  * and the cycle roles (`smol` / `default` / `slow`) in a menu, which the terminal UI steps through with ctrl+p.
@@ -360,8 +426,9 @@ export function StatusLine({
 	onLoopOff,
 }: Props): ReactNode {
 	const now = useNow(status.activeSince !== undefined || status.loop?.limit?.kind === "duration");
-	const activeMs =
-		(status.activeMs ?? 0) + (status.activeSince !== undefined ? Math.max(0, now - status.activeSince) : 0);
+	const runMs = status.activeSince !== undefined ? Math.max(0, now - status.activeSince) : undefined;
+	const activeMs = (status.activeMs ?? 0) + (runMs ?? 0);
+	const lastMs = runMs ?? status.lastRunMs;
 	const git = status.git;
 	const billing = billingSummary(status);
 	const current = roles ? activeRole(roles, status.model, status.thinkingLevel, thinkingLevels) : undefined;
@@ -406,12 +473,7 @@ export function StatusLine({
 		<footer className="status-line" aria-label="Status">
 			{status.goal && <GoalSegment goal={status.goal} onGoal={onGoal} />}
 			{status.loop && <LoopSegment loop={status.loop} now={now} onLoopOff={onLoopOff} />}
-			{activeMs >= 1000 && (
-				<span className="status-seg status-time" title="Time the agent has worked in this session">
-					<Timer aria-hidden="true" />
-					<span className="status-text">{formatElapsed(activeMs)}</span>
-				</span>
-			)}
+			{activeMs >= 1000 && <TimeSegment totalMs={activeMs} lastMs={lastMs} />}
 			{roles && onUseRole && <RoleMenu roles={roles} current={current} onUseRole={onUseRole} />}
 			{onOpenModels ? (
 				<button
