@@ -212,6 +212,8 @@ export class BrowserConn {
 	/** request id -> machine id, for requests forwarded and not answered yet. */
 	readonly #pending = new Map<string, string>();
 	#paused = false;
+	/** The daemon-side clients keep streaming snapshots queued (the socket is past the stream mark). */
+	#held = false;
 	#closed = false;
 	#viewing: { machine: string; sessionId: string; visible: boolean } | null = null;
 	/** Sessions this connection reads from the gateway's replica (their machine is offline), by outbox label. */
@@ -266,12 +268,17 @@ export class BrowserConn {
 		});
 	}
 
-	/** The socket can take more: flush what the gateway queued and let paused daemons write again. */
+	/** The socket can take more: flush what the gateway queued and let paused (held) daemons write (stream) again. */
 	drain(): void {
 		this.#outbox.pump();
-		if (this.#paused && this.socket.getBufferedAmount() <= this.limits.highWater) {
+		const buffered = this.socket.getBufferedAmount();
+		if (this.#paused && buffered <= this.limits.highWater) {
 			this.#paused = false;
 			for (const { cid, peer } of this.#cids.values()) peer.link.send(JSON.stringify({ t: "resume", cid }));
+		}
+		if (this.#held && buffered <= this.limits.streamHighWater) {
+			this.#held = false;
+			for (const { cid, peer } of this.#cids.values()) peer.link.send(JSON.stringify({ t: "release", cid }));
 		}
 	}
 
@@ -288,9 +295,16 @@ export class BrowserConn {
 		const buffered = this.socket.getBufferedAmount();
 		if (buffered > this.limits.hardLimit) {
 			this.kick("client is not reading");
-		} else if (buffered > this.limits.highWater && !this.#paused) {
+			return;
+		}
+		if (buffered > this.limits.highWater && !this.#paused) {
 			this.#paused = true;
 			for (const { cid, peer } of this.#cids.values()) peer.link.send(JSON.stringify({ t: "pause", cid }));
+		}
+		// Streaming snapshots relayed past this mark would reach the browser one stale copy after another.
+		if (buffered > this.limits.streamHighWater && !this.#held) {
+			this.#held = true;
+			for (const { cid, peer } of this.#cids.values()) peer.link.send(JSON.stringify({ t: "hold", cid }));
 		}
 	}
 
@@ -517,6 +531,7 @@ export class BrowserConn {
 			JSON.stringify({ t: "open", cid, ...(this.identity ? { who: `session:${this.identity.id}` } : {}) }),
 		);
 		if (this.#paused) peer.link.send(JSON.stringify({ t: "pause", cid }));
+		if (this.#held) peer.link.send(JSON.stringify({ t: "hold", cid }));
 		return cid;
 	}
 

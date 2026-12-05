@@ -53,6 +53,8 @@ describe("link control messages", () => {
 			{ t: "req", cid: "c", text: "{}" },
 			{ t: "pause", cid: "c" },
 			{ t: "resume", cid: "c" },
+			{ t: "hold", cid: "c" },
+			{ t: "release", cid: "c" },
 			{ t: "broker.config", config: { url: "http://127.0.0.1:8765", token: "t" } },
 			{ t: "broker.config", config: null },
 		];

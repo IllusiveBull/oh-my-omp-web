@@ -13,7 +13,7 @@ import { type HandoffOpError, type HandoffOpName, isHandoffOpName } from "./hand
 import type { AttentionEvent } from "./push";
 
 /** Bumped on any incompatible change to the link messages. */
-export const LINK_PROTOCOL_VERSION = 4;
+export const LINK_PROTOCOL_VERSION = 5;
 
 /** Raw bytes per `replica.data` chunk (before base64): the unit of the upload's flow control. */
 export const REPLICA_CHUNK_BYTES = 256 * 1024;
@@ -81,6 +81,12 @@ export type GatewayLinkMessage =
 	/** The browser's socket is backed up: queue (coalesce, eventually resync) instead of writing. */
 	| { t: "pause"; cid: string }
 	| { t: "resume"; cid: string }
+	/**
+	 * The browser's socket holds more than the stream mark: keep superseding frames (streaming snapshots) queued so newer
+	 * ones replace them; everything else is still written. `release` ends it.
+	 */
+	| { t: "hold"; cid: string }
+	| { t: "release"; cid: string }
 	/** Send the next chunk of this replicated file; `have` is what the gateway holds (null: nothing, start over). */
 	| { t: "replica.want"; id: string; have: ReplicaHave | null }
 	/**
@@ -206,6 +212,10 @@ export function parseGatewayLinkMessage(text: string): GatewayLinkMessage {
 			return { t: "pause", cid: str(raw, "cid") };
 		case "resume":
 			return { t: "resume", cid: str(raw, "cid") };
+		case "hold":
+			return { t: "hold", cid: str(raw, "cid") };
+		case "release":
+			return { t: "release", cid: str(raw, "cid") };
 		case "replica.want": {
 			const have = raw.have;
 			if (have !== null && (typeof have !== "object" || have === undefined)) {

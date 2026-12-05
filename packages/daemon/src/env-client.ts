@@ -18,13 +18,14 @@ import { FileError } from "./file-path";
 import type { HandoffPort } from "./handoff-service";
 import type { FileService } from "./file-service";
 import { SessionActionError, type SessionManager } from "./manager";
+import { streamKey } from "./event-log";
 import { DEFAULT_OUTBOX_LIMITS, Outbox, type OutboxLimits, type OutboxSocket } from "./outbox";
 import type { ProjectRegistry } from "./projects";
 import type { HostedSession } from "./session";
 import { TerminalError, type TerminalPort, type TerminalService, type TerminalSocket } from "./terminal-service";
 
 export interface EnvClientOptions {
-	/** Max delay between flushed `message_update` snapshots per client (ms). */
+	/** Max delay between flushed streaming snapshots (`message_update`, `tool_execution_update`) per client (ms). */
 	updateIntervalMs?: number;
 	/** Per-client backpressure limits, see `Outbox`. */
 	outbox?: OutboxLimits;
@@ -52,8 +53,8 @@ export interface ClientHost {
 
 interface Subscription {
 	unsubscribe: () => void;
-	/** Latest unsent streaming snapshot; only the newest matters. */
-	pendingUpdate: SequencedEvent | null;
+	/** Latest unsent snapshot of each streaming state (by `streamKey`); only the newest of each matters. */
+	pending: Map<string, SequencedEvent>;
 	timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -208,41 +209,37 @@ export class EnvClient {
 		this.#outbox.control(JSON.stringify(frame));
 	}
 
-	#flushUpdate(sessionId: string, sub: Subscription): void {
-		clearTimeout(sub.timer ?? undefined);
-		sub.timer = null;
-		const pending = sub.pendingUpdate;
-		sub.pendingUpdate = null;
-		// A streaming snapshot supersedes the previous one: a client that is falling behind only keeps the newest.
-		if (pending) {
-			const frame = eventFrames(sessionId, [pending], Number.MAX_SAFE_INTEGER)[0]!;
-			this.#outbox.coalesced(`stream:${sessionId}`, frame, sessionId);
+	#flushUpdates(sessionId: string, sub: Subscription): void {
+		// A streaming snapshot supersedes the previous one of its stream: a client that is falling behind only keeps the
+		// newest of each.
+		for (const [key, event] of this.#takePending(sub)) {
+			const frame = eventFrames(sessionId, [event], Number.MAX_SAFE_INTEGER)[0]!;
+			this.#outbox.coalesced(`stream:${sessionId}:${key}`, frame, sessionId);
 		}
 	}
 
-	/** Live delivery: immediate, except streaming snapshots, which collapse to one per interval. */
+	/** The unsent streaming snapshots in seq order (the client skips an event older than one it already applied). */
+	#takePending(sub: Subscription): [string, SequencedEvent][] {
+		const pending = [...sub.pending].sort((a, b) => a[1].seq - b[1].seq);
+		sub.pending.clear();
+		clearTimeout(sub.timer ?? undefined);
+		sub.timer = null;
+		return pending;
+	}
+
+	/** Live delivery: immediate, except streaming snapshots, which collapse to one per stream and interval. */
 	#deliver(sessionId: string, sub: Subscription, events: SequencedEvent[]): void {
 		const out: SequencedEvent[] = [];
 		for (const event of events) {
-			const isUpdate = event.ev.k === "agent" && event.ev.event.type === "message_update";
-			if (isUpdate) {
-				sub.pendingUpdate = event;
-				sub.timer ??= setTimeout(() => this.#flushUpdate(sessionId, sub), this.#updateIntervalMs);
+			const stream = streamKey(event.ev);
+			if (stream?.update) {
+				sub.pending.set(stream.key, event);
+				sub.timer ??= setTimeout(() => this.#flushUpdates(sessionId, sub), this.#updateIntervalMs);
 				continue;
 			}
-			const supersedesUpdate = event.ev.k === "agent" && event.ev.event.type === "message_end";
-			if (sub.pendingUpdate) {
-				if (supersedesUpdate) {
-					sub.pendingUpdate = null;
-					clearTimeout(sub.timer ?? undefined);
-					sub.timer = null;
-				} else {
-					out.push(sub.pendingUpdate);
-					sub.pendingUpdate = null;
-					clearTimeout(sub.timer ?? undefined);
-					sub.timer = null;
-				}
-			}
+			// The stream's end carries its final state: its unsent snapshot is obsolete. Every other one goes out first.
+			if (stream) sub.pending.delete(stream.key);
+			if (sub.pending.size > 0) for (const [, pending] of this.#takePending(sub)) out.push(pending);
 			out.push(event);
 		}
 		for (const frame of eventFrames(sessionId, out, this.#frameBytes)) this.#outbox.event(sessionId, frame);
@@ -288,7 +285,7 @@ export class EnvClient {
 	async #subscribeTo(sessionId: string, lastSeq: number, epoch: string | undefined): Promise<"snapshot" | "replay"> {
 		const session = await this.host.manager.view(sessionId);
 		this.#drop(sessionId);
-		const sub: Subscription = { unsubscribe: () => {}, pendingUpdate: null, timer: null };
+		const sub: Subscription = { unsubscribe: () => {}, pending: new Map(), timer: null };
 		const { result, unsubscribe } = session.subscribe(
 			events => this.#deliver(sessionId, sub, events),
 			lastSeq,

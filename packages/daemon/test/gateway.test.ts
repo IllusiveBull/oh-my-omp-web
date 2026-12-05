@@ -65,7 +65,7 @@ class FakeBrowser implements BrowserSocket {
 	}
 }
 
-const limits: OutboxLimits = { highWater: 1000, queueCap: 50_000, hardLimit: 20_000 };
+const limits: OutboxLimits = { highWater: 1000, streamHighWater: 500, queueCap: 50_000, hardLimit: 20_000 };
 const info = (id: string, modifiedAt = 1): SessionInfo => ({
 	id,
 	sessionId: id,
@@ -348,6 +348,24 @@ describe("backpressure", () => {
 		expect(socket.closed?.code).toBe(1013);
 	});
 
+	test("past the stream mark the daemon-side clients hold streaming snapshots; draining below it releases them", async () => {
+		const { link, peer } = register("m_b");
+		const { socket, conn } = browser();
+		await conn.receive(request("r1", "m_b"));
+		const cid = (link.control[0] as { cid: string }).cid;
+		const frame = clientFrame(cid, JSON.stringify({ t: "events", sessionId: "s", events: [] }));
+
+		socket.buffered = 700; // past streamHighWater, below highWater
+		peer.receive(frame);
+		peer.receive(frame);
+		expect(link.control.filter(m => m.t === "hold" || m.t === "pause")).toEqual([{ t: "hold", cid }]);
+		conn.drain(); // still past the mark
+		expect(link.control.some(m => m.t === "release")).toBe(false);
+		socket.buffered = 0;
+		conn.drain();
+		expect(link.control.filter(m => m.t === "release")).toEqual([{ t: "release", cid }]);
+	});
+
 	test("a daemon client opened while the browser is backed up starts paused", async () => {
 		const b = register("m_b");
 		const c = register("m_c");
@@ -359,7 +377,7 @@ describe("backpressure", () => {
 			clientFrame(cid, JSON.stringify({ t: "events", sessionId: "s", events: [] })),
 		);
 		await conn.receive(request("r2", "m_c"));
-		expect(c.link.control.map(m => m.t)).toEqual(["open", "pause", "req"]);
+		expect(c.link.control.map(m => m.t)).toEqual(["open", "pause", "hold", "req"]);
 	});
 });
 

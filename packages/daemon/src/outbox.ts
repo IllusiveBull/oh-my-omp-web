@@ -6,7 +6,10 @@
  *
  * 1. While the socket's own buffer is below `highWater`, frames are written straight away.
  * 2. Above it, frames queue here. Frames that a later frame supersedes (`coalesce`: streaming snapshots of one
- *    session, the session list) keep only the newest; this is what is dropped first.
+ *    session, the session list) keep only the newest; this is what is dropped first. Such a frame is only handed to
+ *    the socket once its buffer is below the much lower `streamHighWater`: once written it can no longer be replaced, so
+ *    on a slow network the client would otherwise receive (and render) every stale snapshot in turn while the frames
+ *    after them (`message_end`, `agent_end`, a request for input) wait behind them.
  * 3. Snapshots are queued as lazy frame iterators and serialized only when the socket can take them, so a large
  *    snapshot is neither one frame nor a pile of strings held for a client that is not reading.
  * 4. When the queued event frames exceed `queueCap`, they are discarded and the sessions they belonged to are marked
@@ -27,6 +30,8 @@ export interface OutboxSocket {
 export interface OutboxLimits {
 	/** Socket buffer size (bytes) above which frames queue here instead of being written. */
 	highWater: number;
+	/** Socket buffer size above which superseding frames (`coalesced`, `deferred`) stay queued, and so replaceable. */
+	streamHighWater: number;
 	/** Bytes of queued event frames after which the queue is dropped in favour of resync snapshots. */
 	queueCap: number;
 	/** Socket buffer size at which the client is closed. */
@@ -35,6 +40,7 @@ export interface OutboxLimits {
 
 export const DEFAULT_OUTBOX_LIMITS: OutboxLimits = {
 	highWater: 1024 * 1024,
+	streamHighWater: 64 * 1024,
 	queueCap: 8 * 1024 * 1024,
 	hardLimit: 32 * 1024 * 1024,
 };
@@ -103,7 +109,7 @@ export class Outbox {
 	 */
 	coalesced(key: string, frame: string, sessionId?: string): void {
 		if (this.#closed || (sessionId !== undefined && this.#stale.has(sessionId))) return;
-		if (this.#queue.length === 0 && this.#writable()) return this.#write(frame);
+		if (this.#queue.length === 0 && this.#writable(this.limits.streamHighWater)) return this.#write(frame);
 		this.#enqueueCoalesced(key, frame, frame.length, sessionId);
 	}
 
@@ -113,7 +119,7 @@ export class Outbox {
 	 */
 	deferred(key: string, build: () => string | null): void {
 		if (this.#closed) return;
-		if (this.#queue.length === 0 && this.#writable()) {
+		if (this.#queue.length === 0 && this.#writable(this.limits.streamHighWater)) {
 			const frame = build();
 			if (frame !== null) this.#write(frame);
 			return;
@@ -152,7 +158,10 @@ export class Outbox {
 		});
 	}
 
-	/** Writes queued frames while the socket can take them; call it from the websocket `drain` callback. */
+	/**
+	 * Writes queued frames while the socket can take them; call it from the websocket `drain` callback. A superseding frame
+	 * at the head waits for `streamHighWater` (and everything behind it with it: order is never changed).
+	 */
 	pump(): void {
 		while (!this.#closed && this.#queue.length > 0) {
 			if (!this.#writable()) return;
@@ -163,6 +172,7 @@ export class Outbox {
 				else this.#write(next.value);
 				continue;
 			}
+			if (item.kind === "coalesced" && !item.dead && !this.#writable(this.limits.streamHighWater)) return;
 			this.#queue.shift();
 			if (item.kind === "control") this.#controlBytes -= item.bytes;
 			else if (item.kind === "event") this.#queuedBytes -= item.bytes;
@@ -183,8 +193,8 @@ export class Outbox {
 		}
 	}
 
-	#writable(): boolean {
-		return this.socket.getBufferedAmount() <= this.limits.highWater;
+	#writable(mark = this.limits.highWater): boolean {
+		return this.socket.getBufferedAmount() <= mark;
 	}
 
 	#write(frame: string): void {
