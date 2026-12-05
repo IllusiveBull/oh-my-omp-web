@@ -1699,6 +1699,7 @@
 						"liveSteered": 0
 					},
 					"todos": [],
+					"lastRunMs": 0,
 					"cost": 0.0152149
 				}
 			}
@@ -1940,6 +1941,7 @@
 				"liveSteered": 0
 			},
 			"todos": [],
+			"lastRunMs": 0,
 			"cost": 0.0152149
 		},
 		"uiRequests": [],

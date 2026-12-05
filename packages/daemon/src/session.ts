@@ -185,6 +185,8 @@ export class HostedSession implements SessionHandle {
 	/** Status line `time_spent`: closed run windows, and the start of the open one. */
 	#activeMs = 0;
 	#activeSince: number | undefined;
+	/** Length of the last finished run window. */
+	#lastRunMs: number | undefined;
 	readonly #loop: LoopMode;
 	readonly #goalContinuesOverRpc: (() => Promise<boolean>) | undefined;
 	/** Shown when the current run ends (a notice emitted before it would be cleared by its start). */
@@ -767,6 +769,7 @@ export class HostedSession implements SessionHandle {
 			fastMode: state.fastModeActive,
 			activeMs: this.#activeMs > 0 ? this.#activeMs : undefined,
 			activeSince: this.#activeSince,
+			lastRunMs: this.#lastRunMs,
 			...this.#spendStatus(),
 			pricingPeriod: this.#pricingPeriod(state.model?.cost),
 			git: this.#git,
@@ -906,7 +909,10 @@ export class HostedSession implements SessionHandle {
 		}
 		// Context use, spend and the working tree change with a run.
 		if (raw.type === "agent_end") {
-			if (this.#activeSince !== undefined) this.#activeMs += Math.max(0, this.#now() - this.#activeSince);
+			if (this.#activeSince !== undefined) {
+				this.#lastRunMs = Math.max(0, this.#now() - this.#activeSince);
+				this.#activeMs += this.#lastRunMs;
+			}
 			this.#activeSince = undefined;
 			void this.#refreshFooter();
 			if (this.#noticeAfterRun !== undefined) {

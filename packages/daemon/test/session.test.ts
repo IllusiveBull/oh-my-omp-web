@@ -561,6 +561,7 @@ describe("HostedSession shared state (queue, todos, model, thinking, compaction,
 		for (let i = 0; i < 200 && (snapshotOf(session).status?.cost ?? 0) < 0.4; i++) await settle();
 		let status = snapshotOf(session).status!;
 		expect(status.activeMs).toBe(3_500);
+		expect(status.lastRunMs).toBe(3_500);
 		expect(status.activeSince).toBeUndefined();
 		expect(status.cost).toBeCloseTo(0.42);
 		expect(status.contextUsage).toEqual({ label: "2.9%/1M", level: "normal", percent: 2.9 });
@@ -573,6 +574,7 @@ describe("HostedSession shared state (queue, todos, model, thinking, compaction,
 		await settle();
 		status = snapshotOf(session).status!;
 		expect(status.activeMs).toBe(4_500);
+		expect(status.lastRunMs).toBe(1_000); // the last run alone
 	});
 
 	test("todos, model, thinking level and session name come from get_state when their signal event arrives", async () => {

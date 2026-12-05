@@ -106,6 +106,24 @@ describe("StatusLine", () => {
 		await view.unmount();
 	});
 
+	test("the time menu switches between total time worked and the last run", async () => {
+		const view = await dom.mount(
+			<StatusLine status={{ ...STATUS, lastRunMs: 42_000 }} roles={null} thinkingLevels={LEVELS} />,
+		);
+		const time = () => view.query("button.status-time")?.textContent;
+		expect(time()).toBe("2m5s");
+		await view.click("button[title='Time the agent has worked in this session']");
+		expect(view.queryAll(".status-time-option").map(b => b.textContent)).toEqual(["Total 2m5s", "Last run 42s"]);
+		await view.click(".status-time-option[aria-selected=false]");
+		expect(time()).toBe("42s");
+		expect(view.query(".status-time-option")).toBeNull(); // picking closes the menu
+		// back to the default, so the stored choice does not leak into other tests
+		await view.click("button.status-time");
+		await view.click(".status-time-option[aria-selected=false]");
+		expect(time()).toBe("2m5s");
+		await view.unmount();
+	});
+
 	test("spend reads like omp's: own spend, sub-agents' in parentheses, tariff period, premium requests starred", async () => {
 		const spendOf = async (spend: Partial<SessionStatus>) => {
 			const view = await dom.mount(

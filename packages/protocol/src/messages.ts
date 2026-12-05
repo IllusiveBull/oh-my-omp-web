@@ -482,6 +482,8 @@ export interface SessionStatus {
 	 */
 	activeMs?: number;
 	activeSince?: number;
+	/** How long the last finished run took (its `agent_start`→`agent_end` window), in ms; absent before one ends. */
+	lastRunMs?: number;
 	/** The session's own spend so far (sub-agents not included), in dollars; omp's status line `$…`. */
 	cost?: number;
 	/** Its sub-agents' spend (finished and, while some client watches them, running ones); omp's `(+…)`. */
