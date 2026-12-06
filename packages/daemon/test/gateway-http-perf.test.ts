@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
+import { brotliCompressSync } from "node:zlib";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { Harness, SELF, makeRepo } from "./gateway-harness";
@@ -55,6 +56,27 @@ describe("gateway HTTP asset compression and caching", () => {
 		});
 		expect(notModified.status).toBe(304);
 		expect(await notModified.text()).toBe("");
+	});
+
+	test("sends the web build's own compressed file when one sits next to the asset, unless it is older than the asset", async () => {
+		const cookie = await h.login();
+		const get = async (name: string): Promise<Response> =>
+			fetch(`${h.http}/${name}`, { headers: { cookie, "accept-encoding": "br" } });
+
+		const built = join(h.webDir, "chunk-built1234.js");
+		writeFileSync(built, LARGE_JS);
+		writeFileSync(`${built}.br`, brotliCompressSync("// compressed by the build\n"));
+		const res = await get("chunk-built1234.js");
+		expect(res.headers.get("content-encoding")).toBe("br");
+		expect(await res.text()).toBe("// compressed by the build\n");
+
+		const stale = join(h.webDir, "chunk-stale1234.js");
+		writeFileSync(`${stale}.br`, brotliCompressSync("// left over from another build\n"));
+		utimesSync(`${stale}.br`, new Date(1_000_000), new Date(1_000_000));
+		writeFileSync(stale, LARGE_JS);
+		const fresh = await get("chunk-stale1234.js");
+		expect(fresh.headers.get("content-encoding")).toBe("br");
+		expect(await fresh.text()).toBe(LARGE_JS);
 	});
 
 	test("marks HTML shells no-cache, login page no-store, and skips compression for tiny files and PNGs", async () => {

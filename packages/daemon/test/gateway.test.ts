@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
 	PING_FRAME,
 	PONG_FRAME,
+	applySessionsSync,
 	clientFrame,
+	digestSessionList,
 	type EnvLinkMessage,
 	type GatewayLinkMessage,
+	type GatewaySessionInfo,
 	type ServerMessage,
 	type SessionInfo,
 } from "@omp-web/protocol";
@@ -504,5 +507,52 @@ describe("presence and read notifications", () => {
 		await conn.receive(JSON.stringify({ t: "view", reqId: "v", m: "m_b", sessionId: 5, visible: true }));
 		expect(socket.frames.at(-1)).toMatchObject({ t: "ack", reqId: "v", ok: false });
 		g.close();
+	});
+});
+
+describe("session lists a browser kept", () => {
+	const report = (peer: EnvPeer, sessions: SessionInfo[]): void =>
+		peer.receive(JSON.stringify({ t: "sessions", sessions } satisfies EnvLinkMessage));
+	const listFrames = (socket: FakeBrowser): ServerMessage[] =>
+		socket.sent
+			.map(text => JSON.parse(text) as ServerMessage)
+			.filter(f => (f.t === "sessions" || f.t === "sessions.sync" || f.t === "sessions.patch") && f.m === "m_b");
+
+	test("are held back until the browser says what it has; it is then sent what it lacks, and patches after that", async () => {
+		const { peer } = register("m_b");
+		report(peer, [info("s1", 10), info("s2", 20), info("s3", 30)]);
+		const kept: GatewaySessionInfo[] = structuredClone(store.sessions("m_b"));
+		report(peer, [info("s4", 40), info("s1", 10), info("s2", 25)]); // while the browser was away
+
+		const socket = new FakeBrowser();
+		const conn = gateway.attachBrowser(socket, undefined, { resumesLists: true });
+		expect(socket.frames.map(f => f.t)).toContain("machines");
+		expect(listFrames(socket)).toEqual([]);
+		await conn.receive(JSON.stringify({ t: "sessions.have", reqId: "", lists: [digestSessionList("m_b", kept)] }));
+		const [sync, ...rest] = listFrames(socket);
+		expect(rest).toEqual([]);
+		if (sync?.t !== "sessions.sync") throw new Error(`expected sessions.sync, got ${sync?.t}`);
+		expect(applySessionsSync(kept, sync)).toEqual(store.sessions("m_b"));
+
+		report(peer, [info("s5", 50), info("s4", 40), info("s1", 10), info("s2", 25)]);
+		expect(listFrames(socket).at(-1)).toMatchObject({ t: "sessions.patch", upsert: [{ id: "s5" }], remove: [] });
+	});
+
+	test("a browser that kept the current list is sent none; one that kept nothing of a machine gets it whole", async () => {
+		const { peer } = register("m_b");
+		report(peer, [info("s1", 10), info("s2", 20)]);
+
+		const same = new FakeBrowser();
+		const lists = [digestSessionList("m_b", store.sessions("m_b"))];
+		await gateway
+			.attachBrowser(same, undefined, { resumesLists: true })
+			.receive(JSON.stringify({ t: "sessions.have", reqId: "", lists }));
+		expect(listFrames(same)).toEqual([]);
+
+		const empty = new FakeBrowser();
+		await gateway
+			.attachBrowser(empty, undefined, { resumesLists: true })
+			.receive(JSON.stringify({ t: "sessions.have", reqId: "", lists: [] }));
+		expect(listFrames(empty)).toMatchObject([{ t: "sessions", sessions: [{ id: "s1" }, { id: "s2" }] }]);
 	});
 });

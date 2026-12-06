@@ -26,7 +26,9 @@ import {
 	type HandoffLimits,
 	type HandoffWire,
 	type SessionFacts,
+	type SessionListDigest,
 	sessionListFrame,
+	sessionListSyncFrame,
 	snapshotFrames,
 } from "@omp-web/protocol";
 import { GatewayStore, UnknownSessionError, type ReadReport, type StoredMachine } from "./db";
@@ -220,6 +222,10 @@ export class BrowserConn {
 	readonly #replicaSubs = new Map<string, { machine: string; sessionId: string }>();
 	/** Per machine: the session list this browser holds once the written frames are applied, and the newest to send. */
 	readonly #sessionLists = new Map<string, { held: HeldSessionList | null; latest: GatewaySessionInfo[] }>();
+	/** The browser describes the lists it kept (`sessions.have`) before any is sent: until then they are held back. */
+	#awaitingHave = false;
+	/** Per machine, what the browser said it kept; used for the first list frame of that machine, then forgotten. */
+	readonly #have = new Map<string, SessionListDigest>();
 
 	constructor(
 		private readonly gateway: Gateway,
@@ -237,8 +243,12 @@ export class BrowserConn {
 		});
 	}
 
-	/** Sends the hello and the current state, and starts the heartbeat. */
-	start(frames: GatewayFrame[]): void {
+	/**
+	 * Sends the hello and the current state, and starts the heartbeat. `resumesLists`: the browser announced it will
+	 * say what it holds of the session lists, so those wait for it.
+	 */
+	start(frames: GatewayFrame[], resumesLists = false): void {
+		this.#awaitingHave = resumesLists;
 		for (const frame of frames) this.sendGateway(frame);
 		this.#heartbeat.start();
 	}
@@ -260,12 +270,29 @@ export class BrowserConn {
 		const list = this.#sessionLists.get(machine);
 		if (list) list.latest = sessions;
 		else this.#sessionLists.set(machine, { held: null, latest: sessions });
+		if (!this.#awaitingHave) this.#queueSessions(machine);
+	}
+
+	#queueSessions(machine: string): void {
 		this.#outbox.deferred(`sessions:${machine}`, () => {
 			const current = this.#sessionLists.get(machine)!;
-			const { frame, held } = sessionListFrame(machine, current.held, current.latest);
+			// A list the browser kept from an earlier connection gets only what it lacks; duplicate ids go whole.
+			const have = current.held === null ? this.#have.get(machine) : undefined;
+			this.#have.delete(machine);
+			const { frame, held } =
+				(have && sessionListSyncFrame(have, current.latest)) ??
+				sessionListFrame(machine, current.held, current.latest);
 			current.held = held;
 			return frame;
 		});
+	}
+
+	/** The browser said what it kept of each machine's list: the lists held back for it go out now. */
+	#haveSessionLists(lists: readonly SessionListDigest[]): void {
+		if (!this.#awaitingHave) return; // said once per connection, before the first list
+		this.#awaitingHave = false;
+		for (const digest of lists) this.#have.set(digest.m, digest);
+		for (const machine of this.#sessionLists.keys()) this.#queueSessions(machine);
 	}
 
 	/** The socket can take more: flush what the gateway queued and let paused (held) daemons write (stream) again. */
@@ -351,6 +378,10 @@ export class BrowserConn {
 					error: error instanceof Error ? error.message : String(error),
 				});
 			}
+			return;
+		}
+		if (parsed.kind === "lists") {
+			this.#haveSessionLists(parsed.message.lists);
 			return;
 		}
 		if (parsed.kind === "gateway") {
@@ -884,7 +915,11 @@ export class Gateway {
 
 	// -- browsers ------------------------------------------------------------
 
-	attachBrowser(socket: BrowserSocket, identity?: BrowserIdentity): BrowserConn {
+	attachBrowser(
+		socket: BrowserSocket,
+		identity?: BrowserIdentity,
+		options: { resumesLists?: boolean } = {},
+	): BrowserConn {
 		const conn = new BrowserConn(this, socket, this.#limits, this.#heartbeat, identity);
 		this.#browsers.add(conn);
 		const frames: GatewayFrame[] = [
@@ -899,7 +934,7 @@ export class Gateway {
 			{ t: "handoff.state", handoffs: this.#handoffs.list() },
 		];
 		for (const id of this.#machines.keys()) frames.push({ t: "sessions", m: id, sessions: this.#store.sessions(id) });
-		conn.start(frames);
+		conn.start(frames, options.resumesLists);
 		return conn;
 	}
 

@@ -13,6 +13,7 @@ import {
 	PUSH_KEY_API,
 	PUSH_SUBSCRIPTIONS_API,
 	SESSION_API,
+	SESSIONS_HAVE_PARAM,
 } from "@omp-web/protocol";
 import type { GatewayStore } from "./db";
 import { BrowserConn, type Gateway, type GatewayHeartbeat } from "./gateway";
@@ -48,7 +49,7 @@ export interface GatewayServerOptions {
 }
 
 export type GatewaySocketData =
-	| { kind: "browser"; conn: BrowserConn | null; cookie: string | undefined }
+	| { kind: "browser"; conn: BrowserConn | null; cookie: string | undefined; resumesLists: boolean }
 	| { kind: "env"; acceptor: EnvAcceptor | null };
 
 const MIME: Record<string, string> = {
@@ -130,6 +131,20 @@ function compressBytes(raw: Uint8Array<ArrayBuffer>, encoding: ContentEncoding):
 	return Bun.gzipSync(raw);
 }
 
+/**
+ * The file as the web build compressed it ahead of time (`<file>.br` / `<file>.gz`, at a level too slow to do here);
+ * null when there is none or it is older than the file.
+ */
+async function precompressed(
+	file: string,
+	encoding: ContentEncoding,
+	mtimeMs: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+	const sibling = Bun.file(`${file}.${encoding === "br" ? "br" : "gz"}`);
+	if (!(await sibling.exists()) || sibling.lastModified < Math.trunc(mtimeMs)) return null;
+	return sibling.bytes();
+}
+
 function readCookie(req: Request, name: string): string | undefined {
 	for (const part of (req.headers.get("cookie") ?? "").split(";")) {
 		const eq = part.indexOf("=");
@@ -192,8 +207,7 @@ async function serveFrom(
 	const cacheKey = `${file}\0${encoding}`;
 	let entry = opts.cache.get(cacheKey);
 	if (!entry || entry.mtimeMs !== info.mtimeMs || entry.size !== info.size) {
-		const raw = await handle.bytes();
-		const body = compressBytes(raw, encoding);
+		const body = (await precompressed(file, encoding, info.mtimeMs)) ?? compressBytes(await handle.bytes(), encoding);
 		entry = { mtimeMs: info.mtimeMs, size: info.size, body };
 		if (opts.cache.size >= ASSET_CACHE_MAX) opts.cache.clear();
 		opts.cache.set(cacheKey, entry);
@@ -257,7 +271,8 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 		const cacheKey = `${file}\0${encoding}`;
 		let entry = assetCache.get(cacheKey);
 		if (!entry || entry.mtimeMs !== info.mtimeMs || entry.size !== info.size) {
-			const body = compressBytes(await page.bytes(), encoding);
+			const body =
+				(await precompressed(file, encoding, info.mtimeMs)) ?? compressBytes(await page.bytes(), encoding);
 			entry = { mtimeMs: info.mtimeMs, size: info.size, body };
 			if (assetCache.size >= ASSET_CACHE_MAX) assetCache.clear();
 			assetCache.set(cacheKey, entry);
@@ -438,7 +453,12 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 			if (path === BROWSER_WS_PATH) {
 				if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
 				return srv.upgrade(req, {
-					data: { kind: "browser", conn: null, cookie: readCookie(req, AUTH_COOKIE) } satisfies GatewaySocketData,
+					data: {
+						kind: "browser",
+						conn: null,
+						cookie: readCookie(req, AUTH_COOKIE),
+						resumesLists: url.searchParams.has(SESSIONS_HAVE_PARAM),
+					} satisfies GatewaySocketData,
 				})
 					? undefined
 					: new Response("upgrade failed", { status: 400 });
@@ -461,6 +481,7 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 						cookie === undefined
 							? undefined
 							: { id: loginId(cookie), valid: () => store.authSessionValid(cookie) },
+						{ resumesLists: ws.data.resumesLists },
 					);
 					return;
 				}

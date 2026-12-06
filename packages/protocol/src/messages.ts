@@ -14,7 +14,7 @@ import type { AuthFrame, AuthMessage, EnvBrokerStatus, UsageReportWire } from ".
 import type { FilesClientMessage, FilesErrorCode } from "./files";
 import type { HandoffFrame, HandoffMessage, ThreadHop } from "./handoff";
 import type { TerminalClientMessage, TerminalEnvFrame } from "./terminal";
-import type { SessionsPatch } from "./session-list";
+import type { SessionsHaveMessage, SessionsPatch, SessionsSync } from "./session-list";
 import type {
 	AgentEvent,
 	AgentSnapshot,
@@ -941,7 +941,13 @@ export interface ViewMessage {
 	visible: boolean;
 }
 
-export type BrowserMessage = AddressedMessage | ReadMessage | ViewMessage | AuthMessage | HandoffMessage;
+export type BrowserMessage =
+	| AddressedMessage
+	| ReadMessage
+	| ViewMessage
+	| SessionsHaveMessage
+	| AuthMessage
+	| HandoffMessage;
 
 /** First frame the gateway sends a browser. `machine` is the id of the machine the gateway itself runs on. */
 export interface GatewayHello {
@@ -967,6 +973,8 @@ export type GatewayFrame =
 	| { t: "sessions"; m: string; sessions: GatewaySessionInfo[] }
 	/** What changed in a machine's session list since the last `sessions`/`sessions.patch` this connection got. */
 	| SessionsPatch
+	/** What a list this connection described in `sessions.have` lacks: sent instead of the first whole `sessions`. */
+	| SessionsSync
 	/** Answer to a request the gateway handled itself (`read`) or could not forward (machine offline). */
 	| { t: "ack"; reqId: string; ok: true; data?: unknown; m?: string }
 	| { t: "ack"; reqId: string; ok: false; error: string; code?: AckErrorCode; m?: string };
