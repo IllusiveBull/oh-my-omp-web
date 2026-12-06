@@ -2305,6 +2305,11 @@ export class AntigravityAcpSource implements RpcSource {
 		this.#stopping = true;
 		this.#followUpQueue = [];
 		clearTimeout(this.#wakeTimer);
+		const sessionCaps = this.#agentCapabilities.sessionCapabilities;
+		if (this.#sessionId && !this.#exited && isRecord(sessionCaps) && isRecord(sessionCaps.close)) {
+			// Stops this session's subagents and background tasks (dev servers, …), which a tree kill can miss.
+			await this.#request("session/close", { sessionId: this.#sessionId }, 1500).catch(() => {});
+		}
 		for (const pending of this.#pendingRpc.values()) {
 			if (pending.timer) clearTimeout(pending.timer);
 			pending.reject(new Error("antigravity acp stopped"));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -435,7 +435,11 @@ for await (const chunk of Bun.stdin.stream()) {
 					id: msg.id,
 					result: {
 						protocolVersion: 1,
-						agentCapabilities: { loadSession: true, promptCapabilities: { image: true } },
+						agentCapabilities: {
+							loadSession: true,
+							promptCapabilities: { image: true },
+							sessionCapabilities: { close: {} },
+						},
 						authMethods: [
 							{ id: "oauth-personal", name: "Google Account", description: "Sign in with Google" },
 							{ id: "gemini-api-key", name: "Gemini API Key", description: "Use GEMINI_API_KEY" },
@@ -489,6 +493,10 @@ for await (const chunk of Bun.stdin.stream()) {
 			case "session/cancel":
 				activeCancelled = true;
 				activePromptResolve?.();
+				break;
+			case "session/close":
+				require("node:fs").writeFileSync("session-closed.txt", msg.params.sessionId);
+				send({ jsonrpc: "2.0", id: msg.id, result: {} });
 				break;
 			default:
 				if (msg.id !== undefined) {
@@ -833,6 +841,20 @@ describe("Antigravity ACP RPC end-to-end", () => {
 		} finally {
 			await session.close();
 		}
+	});
+
+	test("closing a session sends session/close so agy stops its background tasks before the process goes", async () => {
+		const dir = tempDir("agy-close-");
+		writeFakeAgy(dir);
+		const source = new AntigravityAcpSource({
+			binaryPath: process.execPath,
+			args: [join(dir, "fake-agy.ts"), "acp"],
+			cwd: dir,
+		});
+		await source.start();
+		const session = await HostedSession.attach({ source, cwd: dir });
+		await session.close();
+		expect(readFileSync(join(dir, "session-closed.txt"), "utf8")).toBe("agy-sess-new");
 	});
 
 	test("a command left running past the reply keeps the session working until agy's own follow-up run ends", async () => {
