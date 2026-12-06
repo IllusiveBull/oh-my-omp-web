@@ -196,3 +196,35 @@ describe("SessionStore earlier entries", () => {
 		expect(h.store.getSnapshot()).toMatchObject({ omitted: 0, loadingEarlier: false });
 	});
 });
+
+describe("SessionStore across page loads", () => {
+	test("a restored store continues from the saved position: a replay applies only what came after", () => {
+		const before = harness();
+		expect(before.store.saved()).toBeNull(); // nothing to resume from yet
+		before.store.applySnapshot(5, "e", emptySnapshot({ entries: [userEntry("a", "a")], omitted: 3 }));
+		before.store.applyEvents([other(6, { k: "entries", entries: [userEntry("b", "b")] })]);
+		const saved = structuredClone(before.store.saved()!);
+
+		const after = harness();
+		after.store.restore(saved);
+		expect(after.store.getSnapshot()).toMatchObject({ loading: false, lastSeq: 6, epoch: "e", omitted: 3 });
+		after.store.applyEvents([
+			other(6, { k: "entries", entries: [userEntry("b", "b")] }),
+			other(7, { k: "entries", entries: [userEntry("c", "c")] }),
+		]);
+		expect(after.store.getSnapshot().view.entries.map(e => e.id)).toEqual(["a", "b", "c"]);
+		expect(after.store.lastSeq).toBe(7);
+	});
+
+	test("saved state never overrides what arrived first, and the gateway's copy is not saved", () => {
+		const h = harness();
+		h.store.applySnapshot(9, "live", emptySnapshot({ entries: [userEntry("new", "new")] }));
+		h.store.restore({ view: h.store.getSnapshot().view, lastSeq: 2, epoch: "old", omitted: 0 });
+		expect(h.store.getSnapshot()).toMatchObject({ lastSeq: 9, epoch: "live" });
+
+		const copy = harness();
+		copy.store.setReplica({ state: "complete", asOf: 1, syncedAt: 1 });
+		copy.store.applySnapshot(4, "copy", emptySnapshot());
+		expect(copy.store.saved()).toBeNull();
+	});
+});

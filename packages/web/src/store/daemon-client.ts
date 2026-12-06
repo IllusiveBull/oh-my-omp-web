@@ -1,5 +1,9 @@
 import {
 	applySessionsPatch,
+	applySessionsSync,
+	digestSessionList,
+	SESSIONS_HAVE_PARAM,
+	type SessionsHaveMessage,
 	type Ack,
 	type AuthAccountsWire,
 	type AuthMessage,
@@ -23,7 +27,8 @@ import {
 } from "@omp-web/protocol";
 import { ackedReplica } from "../lib/ack";
 import { probeSession, type SessionCheck } from "../lib/auth";
-import { SessionStore } from "./session-store";
+import type { LocalCache } from "../lib/local-cache";
+import { type SavedSession, SessionStore } from "./session-store";
 import { type NotificationSound, soundOfEvent } from "../lib/notification-sound";
 
 export type ConnectionPhase = "connecting" | "open" | "reconnecting";
@@ -88,6 +93,11 @@ export interface DaemonClientOptions {
 	reload?: () => void;
 	/** Fresh events of subscribed sessions only; snapshots and reconnect replay never notify. */
 	onSound?: (sound: NotificationSound) => void;
+	/**
+	 * Keeps the lists and the opened sessions' transcripts on the device: a page load then starts from them instead of
+	 * from nothing, and each session resubscribes from the position it was saved at.
+	 */
+	cache?: LocalCache;
 }
 
 /** What this client last told the gateway it is looking at (see `ViewMessage`). */
@@ -103,11 +113,22 @@ interface Replica {
 	machine: string;
 	id: string;
 	store: SessionStore;
+	/** The read of the session's saved state, until it settled: a subscribe waits for it to know its position. */
+	restoring: Promise<void> | null;
 }
 
 const DEFAULT_RECONNECT = { minMs: 500, maxMs: 5_000 };
 const REQUEST_TIMEOUT_MS = 90_000;
 const OFFLINE = "machine offline";
+const LISTS_KEY = "lists";
+/** Cache keys of sessions; the cache keeps only the most recently written of them (see `LocalCacheOptions.recent`). */
+export const SESSION_CACHE_PREFIX = "session:";
+
+/** The machine and session lists as the cache holds them. */
+interface SavedLists {
+	machines: DaemonState["machines"];
+	sessions: DaemonState["sessions"];
+}
 
 /** Sessions are only unique per machine, so everything is keyed by both. */
 const keyOf = (machine: string, sessionId: string): string => `${machine}/${sessionId}`;
@@ -168,6 +189,7 @@ export class DaemonClient {
 	readonly #authProbe: () => Promise<SessionCheck>;
 	readonly #reload: () => void;
 	readonly #onSound: DaemonClientOptions["onSound"];
+	readonly #cache: LocalCache | undefined;
 	#retry: ReturnType<typeof setTimeout> | null = null;
 	#closed = false;
 
@@ -182,6 +204,13 @@ export class DaemonClient {
 		this.#reload = options.reload ?? (() => location.reload());
 		this.#onSound = options.onSound;
 		this.#backoff = this.#reconnect.minMs;
+		this.#cache = options.cache;
+		void this.#cache?.load(LISTS_KEY).then(saved => {
+			// Only a starting point: whatever the gateway said meanwhile is newer.
+			const { machines, sessions } = this.#state;
+			if (saved === null || this.#machinesFresh || machines.length > 0 || Object.keys(sessions).length > 0) return;
+			this.#setState(saved as SavedLists);
+		});
 	}
 
 	subscribe = (listener: () => void): (() => void) => {
@@ -193,7 +222,7 @@ export class DaemonClient {
 
 	connect(): void {
 		this.#generation++;
-		const ws = this.#socketFactory(this.url);
+		const ws = this.#socketFactory(`${this.url}?${SESSIONS_HAVE_PARAM}=1`);
 		this.#ws = ws;
 		const heartbeat = new Heartbeat({
 			send: frame => ws.send(frame),
@@ -210,6 +239,10 @@ export class DaemonClient {
 			this.#backoff = this.#reconnect.minMs;
 			heartbeat.start();
 			this.#setState({ phase: "open" });
+			// The gateway holds the session lists back until it knows what this client kept of them (from its last socket,
+			// or from the cache): it then sends only what those lack.
+			const lists = Object.entries(this.#state.sessions).map(([m, list]) => digestSessionList(m, list));
+			ws.send(JSON.stringify({ t: "sessions.have", reqId: "", lists } satisfies SessionsHaveMessage));
 			if (this.#accountsOpen) void this.authRequest({ t: "auth.watch", open: true });
 			// Subscriptions follow the gateway's `machines` frame: only it says which machines are online and under which link.
 		};
@@ -405,7 +438,25 @@ export class DaemonClient {
 		const key = keyOf(machine, id);
 		let replica = this.#replicas.get(key);
 		if (!replica) {
-			replica = { key, machine, id, store: new SessionStore(id) };
+			const store = new SessionStore(id);
+			const created: Replica = { key, machine, id, store, restoring: null };
+			replica = created;
+			const cache = this.#cache;
+			if (cache) {
+				const cacheKey = SESSION_CACHE_PREFIX + key;
+				created.restoring = cache.load(cacheKey).then(saved => {
+					created.restoring = null;
+					if (saved !== null) store.restore(saved as SavedSession);
+				});
+				// Drafts and connection state publish too: only a changed view is worth writing.
+				let written = store.getSnapshot().view;
+				store.subscribe(() => {
+					const { view } = store.getSnapshot();
+					if (view === written) return;
+					written = view;
+					cache.touch(cacheKey, () => store.saved() ?? undefined);
+				});
+			}
 			this.#replicas.set(key, replica);
 		}
 		return replica;
@@ -541,6 +592,16 @@ export class DaemonClient {
 		const ws = this.#ws;
 		const link = this.#subscribedLink.get(machine);
 		const attempt = this.#nextSubAttempt(key);
+		// The socket, machine link, or a newer subscribe attempt superseded this one.
+		const superseded = (): boolean =>
+			!this.#wanted.has(key) ||
+			this.#ws !== ws ||
+			this.#subscribedLink.get(machine) !== link ||
+			this.#subAttempt.get(key) !== attempt;
+		if (replica.restoring) {
+			await replica.restoring; // the saved position decides what is asked for
+			if (superseded()) return;
+		}
 		if (store.getSnapshot().lost !== null) store.setRetrying(true);
 		const ack = await this.request(machine, {
 			t: "subscribe",
@@ -548,14 +609,7 @@ export class DaemonClient {
 			lastSeq: store.lastSeq,
 			epoch: store.epoch ?? undefined,
 		});
-		// The socket, machine link, or a newer subscribe attempt superseded this one.
-		if (
-			!this.#wanted.has(key) ||
-			this.#ws !== ws ||
-			this.#subscribedLink.get(machine) !== link ||
-			this.#subAttempt.get(key) !== attempt
-		)
-			return;
+		if (superseded()) return;
 		if (!ack.ok) {
 			store.markLost(ack.error);
 			return;
@@ -683,6 +737,10 @@ export class DaemonClient {
 				if (current) this.#setSessions(message.m, applySessionsPatch(current, message));
 				break;
 			}
+			case "sessions.sync":
+				// Computed against the list this client described when the socket opened.
+				this.#setSessions(message.m, applySessionsSync(this.#state.sessions[message.m] ?? [], message));
+				break;
 			case "ack": {
 				const pending = this.#pending.get(message.reqId);
 				if (!pending) break;
@@ -753,6 +811,19 @@ export class DaemonClient {
 
 	#setState(patch: Partial<DaemonState>): void {
 		this.#state = { ...this.#state, ...patch };
+		// Lists of this socket only: a copy that was itself read from the cache is not written back.
+		if (this.#machinesFresh && (patch.machines || patch.sessions)) this.#cache?.touch(LISTS_KEY, this.#lists);
 		for (const listener of this.#listeners) listener();
 	}
+
+	/** The lists to keep across page loads: the machines, and the session lists of those machines only. */
+	#lists = (): SavedLists => {
+		const { machines, sessions } = this.#state;
+		const kept: Record<string, readonly GatewaySessionInfo[]> = {};
+		for (const { id } of machines) {
+			const list = sessions[id];
+			if (list) kept[id] = list;
+		}
+		return { machines, sessions: kept };
+	};
 }

@@ -86,6 +86,17 @@ const rafScheduler: FrameScheduler = callback => {
 };
 
 /**
+ * What of a session survives a page load (see `LocalCache`): the folded view and the position in the daemon's log it
+ * was folded up to, so the next subscribe asks only for what came after.
+ */
+export interface SavedSession {
+	view: SessionView;
+	lastSeq: number;
+	epoch: string;
+	omitted: number;
+}
+
+/**
  * Client-side replica of one session, folded from the daemon's snapshot + sequenced events with the same reducer the
  * daemon uses. Exposes a `useSyncExternalStore`-compatible subscribe/getSnapshot pair; the snapshot object changes
  * identity per publish. Streaming updates are applied immediately but published at most once per frame.
@@ -137,6 +148,24 @@ export class SessionStore {
 
 	get epoch(): string | null {
 		return this.#state.epoch;
+	}
+
+	/** The state to keep across page loads; null while there is none worth resuming from. */
+	saved(): SavedSession | null {
+		const { view, lastSeq, epoch, omitted, replica } = this.#state;
+		// The gateway's copy has no position in the machine's log: the machine's own snapshot replaces it anyway.
+		return epoch === null || replica !== null ? null : { view, lastSeq, epoch, omitted };
+	}
+
+	/**
+	 * Starts from what an earlier page load kept. Only an untouched store takes it: anything received meanwhile is
+	 * newer. The daemon decides what follows the next subscribe: a replay from `lastSeq`, or a snapshot that replaces
+	 * all of this (another epoch, or the events since were evicted).
+	 */
+	restore(saved: SavedSession): void {
+		if (!this.#state.loading || this.#state.epoch !== null || this.#state.lastSeq !== 0) return;
+		this.#state = { ...this.#state, ...saved, loading: false };
+		this.#publish();
 	}
 
 	applySnapshot(seq: number, epoch: string, snapshot: SessionSnapshot): void {

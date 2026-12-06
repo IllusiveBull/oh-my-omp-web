@@ -194,97 +194,101 @@ describe("service worker", () => {
 		expect(opened).toEqual([]);
 	});
 
-	test("a navigation to / stores a copy of the shell taken before the page reads the response body", async () => {
+	/** A navigation to `/` through the worker, with `shell` cached (or nothing) and `network` as the gateway's answer. */
+	async function navigate<T>(
+		shell: string | null,
+		network: () => Promise<Response>,
+		check: (nav: {
+			answer: Promise<Response>;
+			settled: () => Promise<unknown>;
+			shell: () => Promise<string | null>;
+		}) => Promise<T>,
+	): Promise<T> {
 		const target = globalThis as Record<string, unknown>;
 		const original = { fetch: target.fetch, caches: target.caches };
-		const stored = new Map<string, Response>();
-		target.fetch = async () => new Response("<html>shell</html>", { status: 200 });
-		// opening the cache takes a moment, as it does in a browser: by then the page has read the body
+		const stored = new Map<string, Response>(shell === null ? [] : [["/", new Response(shell, { status: 200 })]]);
+		target.fetch = network;
 		target.caches = {
+			match: async (key: string) => stored.get(key)?.clone(),
+			// opening the cache takes a turn of the event loop, as it does in a browser: by then the page has read the body
 			open: async () => {
-				await Bun.sleep(5);
-				return { put: async (key: string, res: Response) => void stored.set(key, res) };
+				await new Promise<void>(resolve => setImmediate(resolve));
+				return {
+					put: async (key: string, res: Response) => void stored.set(key, res),
+					delete: async (key: string) => stored.delete(key),
+				};
 			},
 		};
 		try {
 			let answer: Promise<Response> | undefined;
-			handlers.get("fetch")!({
-				request: { method: "GET", url: "https://gw.example/", mode: "navigate", headers: new Headers() },
-				respondWith: (res: Promise<Response>) => (answer = res),
-			});
-			expect(await (await answer!).text()).toBe("<html>shell</html>"); // the page consumes the body first
-			await Bun.sleep(30);
-			expect(await stored.get("/")?.text()).toBe("<html>shell</html>");
-		} finally {
-			target.fetch = original.fetch;
-			target.caches = original.caches;
-		}
-	});
-
-	test("a navigation to / evicts the cached shell on 401 so an expired session lands on login", async () => {
-		const target = globalThis as Record<string, unknown>;
-		const original = { fetch: target.fetch, caches: target.caches };
-		const stored = new Map<string, Response>([["/", new Response("<html>cached</html>", { status: 200 })]]);
-		target.fetch = async () => new Response("<html>login</html>", { status: 401 });
-		target.caches = {
-			match: async (key: string) => stored.get(key)?.clone(),
-			open: async () => ({
-				put: async (key: string, res: Response) => void stored.set(key, res),
-				delete: async (key: string) => stored.delete(key),
-			}),
-		};
-		try {
-			let answer: Promise<Response> | undefined;
 			const waits: Promise<unknown>[] = [];
 			handlers.get("fetch")!({
 				request: { method: "GET", url: "https://gw.example/", mode: "navigate", headers: new Headers() },
 				respondWith: (res: Promise<Response>) => (answer = res),
 				waitUntil: (p: Promise<unknown>) => waits.push(p),
 			});
-			const res = await answer!;
-			expect(res.status).toBe(401);
-			expect(await res.text()).toBe("<html>login</html>");
-			await Promise.all(waits);
-			await Bun.sleep(10);
-			expect(stored.has("/")).toBe(false);
+			return await check({
+				answer: answer!,
+				settled: () => Promise.all(waits),
+				shell: async () => (await stored.get("/")?.clone().text()) ?? null,
+			});
 		} finally {
 			target.fetch = original.fetch;
 			target.caches = original.caches;
 		}
-	});
+	}
+	const never = (): Promise<Response> => new Promise<Response>(() => {});
 
-	test("a stalled navigation falls back to the cached shell instead of hanging indefinitely", async () => {
-		const target = globalThis as Record<string, unknown>;
-		const original = { fetch: target.fetch, caches: target.caches };
-		const stored = new Map<string, Response>([["/", new Response("<html>cached</html>", { status: 200 })]]);
-		let resolveNet!: (res: Response) => void;
-		target.fetch = () => new Promise<Response>(r => (resolveNet = r));
-		target.caches = {
-			match: async (key: string) => stored.get(key)?.clone(),
-			open: async () => ({
-				put: async (key: string, res: Response) => void stored.set(key, res),
-				delete: async (key: string) => stored.delete(key),
-			}),
-		};
-		try {
-			let answer: Promise<Response> | undefined;
-			const waits: Promise<unknown>[] = [];
-			handlers.get("fetch")!({
-				request: { method: "GET", url: "https://gw.example/", mode: "navigate", headers: new Headers() },
-				respondWith: (res: Promise<Response>) => (answer = res),
-				waitUntil: (p: Promise<unknown>) => waits.push(p),
-			});
-			const res = await answer!;
+	test("a navigation gets the cached shell without waiting for the network", async () => {
+		await navigate("<html>cached</html>", never, async nav => {
+			const res = await nav.answer;
 			expect(res.status).toBe(200);
 			expect(await res.text()).toBe("<html>cached</html>");
-			// Late network response still refreshes the cache in the background.
-			resolveNet(new Response("<html>fresh</html>", { status: 200 }));
-			await Promise.all(waits);
-			await Bun.sleep(10);
-			expect(await stored.get("/")?.text()).toBe("<html>fresh</html>");
-		} finally {
-			target.fetch = original.fetch;
-			target.caches = original.caches;
-		}
+		});
+	});
+
+	test("the cached shell stays the worker's own: the network's answer does not replace it", async () => {
+		const fresh = async (): Promise<Response> => new Response("<html>fresh</html>", { status: 200 });
+		await navigate("<html>cached</html>", fresh, async nav => {
+			expect(await (await nav.answer).text()).toBe("<html>cached</html>");
+			await nav.settled();
+			expect(await nav.shell()).toBe("<html>cached</html>");
+		});
+	});
+
+	test("a 401 behind the cached shell drops it, so the app's reload lands on the login page", async () => {
+		const login = async (): Promise<Response> => new Response("<html>login</html>", { status: 401 });
+		await navigate("<html>cached</html>", login, async nav => {
+			expect(await (await nav.answer).text()).toBe("<html>cached</html>");
+			await nav.settled();
+			expect(await nav.shell()).toBeNull();
+		});
+		// Nothing cached any more: the gateway's answer is the page.
+		await navigate(null, login, async nav => {
+			const res = await nav.answer;
+			expect(res.status).toBe(401);
+			expect(await res.text()).toBe("<html>login</html>");
+			await nav.settled();
+			expect(await nav.shell()).toBeNull();
+		});
+	});
+
+	test("without a cached shell the network answers, and a copy taken before the page reads the body is stored", async () => {
+		const shell = async (): Promise<Response> => new Response("<html>shell</html>", { status: 200 });
+		await navigate(null, shell, async nav => {
+			expect(await (await nav.answer).text()).toBe("<html>shell</html>"); // the page consumes the body first
+			await nav.settled();
+			expect(await nav.shell()).toBe("<html>shell</html>");
+		});
+	});
+
+	test("without a cached shell an unreachable gateway is a network error, not a hang", async () => {
+		const down = async (): Promise<Response> => {
+			throw new TypeError("failed to fetch");
+		};
+		await navigate(null, down, async nav => {
+			expect((await nav.answer).type).toBe("error");
+			await nav.settled();
+		});
 	});
 });

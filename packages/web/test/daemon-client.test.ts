@@ -1,21 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import {
+	digestSessionList,
 	type GatewaySessionInfo,
 	type MachineSummary,
 	PING_FRAME,
 	PONG_FRAME,
 	type ServerMessage,
+	sessionListSyncFrame,
 	snapshotFrames,
 } from "@omp-web/protocol";
 import type { SequencedEvent } from "@omp-web/protocol";
 import type { SessionCheck } from "../src/lib/auth";
-import { DaemonClient, type DaemonClientOptions } from "../src/store/daemon-client";
+import { LocalCache } from "../src/lib/local-cache";
+import { DaemonClient, type DaemonClientOptions, SESSION_CACHE_PREFIX } from "../src/store/daemon-client";
+import { memoryStore } from "./memory-store";
 import { brokerStatus, emptySnapshot, gatewaySession, loginFlow, machineSummary, userEntry } from "./fixtures";
 
 class FakeSocket {
 	static instances: FakeSocket[] = [];
 	readyState = 0;
 	sent: Record<string, unknown>[] = [];
+	/** What the client said it holds of the session lists when this socket opened (its first frame). */
+	have: Record<string, unknown>[] = [];
 	readonly #acked = new Set<string>();
 	onopen: (() => void) | null = null;
 	onmessage: ((e: { data: string }) => void) | null = null;
@@ -24,7 +30,8 @@ class FakeSocket {
 		FakeSocket.instances.push(this);
 	}
 	send(text: string): void {
-		this.sent.push(JSON.parse(text));
+		const message = JSON.parse(text) as Record<string, unknown>;
+		(message.t === "sessions.have" ? this.have : this.sent).push(message);
 	}
 	close(): void {
 		this.readyState = 3;
@@ -1161,6 +1168,92 @@ describe("DaemonClient credentials (auth.* frames)", () => {
 		const third = FakeSocket.instances[2]!;
 		third.open();
 		expect(third.requests("auth.watch")).toEqual([]); // closed pages are not re-announced
+		client.close();
+	});
+});
+
+describe("DaemonClient with a local cache", () => {
+	const SESSIONS = [gatewaySession({ id: "a", title: "kept" })];
+
+	/** A first page load that listed machine m1 and read session `a` up to seq 41, then went away. */
+	async function earlierLoad(): Promise<ReturnType<typeof memoryStore>> {
+		const kv = memoryStore();
+		const cache = new LocalCache(kv, "build", { recent: { prefix: SESSION_CACHE_PREFIX, max: 4 } });
+		const { client, socket } = connect(undefined, { cache });
+		socket.deliver({ t: "sessions", m: "m1", sessions: SESSIONS });
+		client.open("m1", "a");
+		await until(() => socket.requests("subscribe").length === 1);
+		socket.ackAll();
+		socket.deliverSnapshot("m1", "a", 41, 2);
+		await cache.flush();
+		client.close();
+		return kv;
+	}
+
+	test("a page load shows the kept lists and transcript before the socket opened, then resubscribes from the kept position", async () => {
+		const kv = await earlierLoad();
+		const client = newClient({ cache: new LocalCache(kv, "build") });
+		const store = client.open("m1", "a");
+		await until(() => !store.getSnapshot().loading);
+		expect(client.getSnapshot().machines.map(m => m.id)).toEqual(["m1"]);
+		expect(client.getSnapshot().sessions.m1).toEqual(SESSIONS);
+		expect(store.getSnapshot().view.entries.map(e => e.id)).toEqual(["a-0", "a-1"]);
+
+		client.connect();
+		const socket = FakeSocket.instances[0]!;
+		socket.open();
+		expect(socket.sent).toEqual([]); // the kept machine list is not this socket's: nothing is asked on its word
+		socket.deliverMachines(machineSummary({ id: "m1" }));
+		expect(socket.sent.map(m => [m.t, m.sessionId, m.lastSeq, m.epoch])).toEqual([["subscribe", "a", 41, "epoch-a"]]);
+		client.close();
+	});
+
+	test("a subscribe that starts while the kept transcript is still being read waits for its position", async () => {
+		const kv = await earlierLoad();
+		const { client, socket } = connect(undefined, { cache: new LocalCache(kv, "build") });
+		client.open("m1", "a");
+		expect(socket.requests("subscribe")).toEqual([]);
+		await until(() => socket.requests("subscribe").length === 1);
+		expect(socket.requests("subscribe")[0]).toMatchObject({ sessionId: "a", lastSeq: 41, epoch: "epoch-a" });
+		client.close();
+	});
+
+	test("kept lists never replace what the gateway already sent, and another build's are not read at all", async () => {
+		const kv = await earlierLoad();
+		const { client } = connect([machineSummary({ id: "m2" })], { cache: new LocalCache(kv, "build") });
+		await quiet();
+		expect(client.getSnapshot().machines.map(m => m.id)).toEqual(["m2"]);
+		expect(client.getSnapshot().sessions).toEqual({});
+		client.close();
+
+		const next = newClient({ cache: new LocalCache(kv, "another build") });
+		const store = next.open("m1", "a");
+		await quiet();
+		expect(next.getSnapshot().machines).toEqual([]);
+		expect(store.getSnapshot().loading).toBe(true);
+		next.close();
+	});
+
+	test("a socket opens by telling the gateway which lists are kept, and what the gateway sends for them is applied", async () => {
+		const kv = await earlierLoad();
+		const client = newClient({ cache: new LocalCache(kv, "build") });
+		await until(() => client.getSnapshot().machines.length === 1);
+		client.connect();
+		const socket = FakeSocket.instances[0]!;
+		socket.open();
+		const have = digestSessionList("m1", SESSIONS);
+		expect(socket.have).toEqual([{ t: "sessions.have", reqId: "", lists: [have] }]);
+
+		const latest = [gatewaySession({ id: "b" }), gatewaySession({ id: "a", title: "renamed" })];
+		socket.deliverRaw(sessionListSyncFrame(have, latest)!.frame!);
+		expect(client.getSnapshot().sessions.m1).toEqual(latest);
+
+		// The next socket describes what the client holds now, not what the cache held.
+		socket.close();
+		await until(() => FakeSocket.instances.length === 2);
+		const second = FakeSocket.instances[1]!;
+		second.open();
+		expect(second.have).toEqual([{ t: "sessions.have", reqId: "", lists: [digestSessionList("m1", latest)] }]);
 		client.close();
 	});
 });

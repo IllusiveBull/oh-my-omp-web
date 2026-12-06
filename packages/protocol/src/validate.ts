@@ -10,6 +10,7 @@ import {
 	type ViewMessage,
 } from "./messages";
 import { isFilesMessageType, parseFilesMessage } from "./files";
+import { MAX_SESSION_BUCKETS, type SessionListDigest, type SessionsHaveMessage } from "./session-list";
 import { HANDOFF_ID_PATTERN, type HandoffMessage, isHandoffType, type TargetChoice } from "./handoff";
 import { isTerminalType, parseTerminalMessage } from "./terminal";
 
@@ -327,9 +328,33 @@ const nonNegativeInt = (r: Rec, k: string): number => {
 	return v;
 };
 
+/** As many machines as a gateway plausibly serves; a digest is a few characters per bucket. */
+const MAX_HAVE_LISTS = 256;
+const MAX_DIGEST_CHARS = 64;
+
+function parseSessionsHave(raw: Rec): SessionsHaveMessage {
+	const { lists } = raw;
+	if (!Array.isArray(lists) || lists.length > MAX_HAVE_LISTS) throw new Error('sessions.have: invalid "lists"');
+	const digest = (v: unknown): v is string => typeof v === "string" && v.length <= MAX_DIGEST_CHARS;
+	return {
+		t: "sessions.have",
+		reqId: str(raw, "reqId"),
+		lists: lists.map((list: unknown): SessionListDigest => {
+			if (!isRec(list) || typeof list.m !== "string") throw new Error('sessions.have: a list needs "m"');
+			const { buckets, order } = list;
+			if (!Array.isArray(buckets) || buckets.length === 0 || buckets.length > MAX_SESSION_BUCKETS) {
+				throw new Error('sessions.have: invalid "buckets"');
+			}
+			if (!buckets.every(digest) || !digest(order)) throw new Error("sessions.have: invalid digest");
+			return { m: list.m, buckets, order };
+		}),
+	};
+}
+
 export type ParsedBrowserMessage =
 	| { kind: "env"; machine: string; message: ClientMessage }
 	| { kind: "gateway"; message: ReadMessage | ViewMessage }
+	| { kind: "lists"; message: SessionsHaveMessage }
 	| { kind: "auth"; message: AuthMessage }
 	| { kind: "handoff"; message: HandoffMessage };
 
@@ -430,6 +455,7 @@ export function parseBrowserMessage(text: string): ParsedBrowserMessage {
 	const auth = parseAuthMessage(raw);
 	if (auth !== null) return { kind: "auth", message: auth };
 	if (isHandoffType(String(raw.t))) return { kind: "handoff", message: parseHandoffMessage(raw) };
+	if (raw.t === "sessions.have") return { kind: "lists", message: parseSessionsHave(raw) };
 	if (raw.t === "view") {
 		const sessionId = raw.sessionId;
 		if (sessionId !== null && typeof sessionId !== "string") {
