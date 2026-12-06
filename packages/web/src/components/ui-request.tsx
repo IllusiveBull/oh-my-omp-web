@@ -31,7 +31,9 @@ export function UiRequestDialog({ request, onRespond }: Props): ReactNode {
 				<TextRequest request={request} onRespond={onRespond} />
 			)}
 			{request.method === "ask" && <AskRequest questions={request.questions} onRespond={onRespond} />}
-			{request.method === "form" && <FormRequest html={request.html} onRespond={onRespond} />}
+			{request.method === "form" && (
+				<FormRequest html={request.html} images={request.images} onRespond={onRespond} />
+			)}
 			<div className="uireq-foot">
 				<button type="button" className="btn btn--ghost" onClick={cancel}>
 					Cancel

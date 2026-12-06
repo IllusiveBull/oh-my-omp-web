@@ -3,20 +3,20 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useModalFocus } from "../hooks/use-modal-focus";
 import { IconButton } from "./ui/icon-button";
 
-/** Tool-result thumbnails (collab-web `ResultImages`) and images attached to messages (`MsgContent`). */
-const IMAGE_SELECTOR = ".tv-imgs img.tv-img, img.tr-msg-img";
-/** One transcript: the gallery the arrows step through. */
-const SCOPE_SELECTOR = ".session-transcript, .ag-drawer-body";
+/** Tool-result thumbnails (collab-web `ResultImages`), images attached to messages (`MsgContent`), and form figures. */
+const IMAGE_SELECTOR = ".tv-imgs img.tv-img, img.tr-msg-img, img.uireq-img";
+/** One transcript or form dialog: the gallery the arrows step through. */
+const SCOPE_SELECTOR = ".uireq, .session-transcript, .ag-drawer-body";
 
 interface Gallery {
 	srcs: string[];
 	index: number;
 }
 
-/** The images of the clicked one's transcript, or null when the click was not on a transcript image. */
+/** The images of the clicked one's transcript or form, or null when the click was not on a gallery image. */
 export function galleryFor(target: EventTarget | null): Gallery | null {
 	if (!(target instanceof Element)) return null;
-	const hit = target.closest(".tv-imgs > button, img.tr-msg-img");
+	const hit = target.closest(".tv-imgs > button, img.tr-msg-img, img.uireq-img");
 	const img = hit instanceof HTMLImageElement ? hit : hit?.querySelector("img.tv-img");
 	if (!(img instanceof HTMLImageElement)) return null;
 	const scope = img.closest(SCOPE_SELECTOR) ?? document;

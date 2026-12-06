@@ -70,7 +70,7 @@ export function extractReadLineRange(args: Record<string, unknown>): {
 
 export function resolveLocalPath(rawPath: string, cwd: string): string {
 	let target = rawPath.trim();
-	if (target.startsWith("file://")) {
+	if (/^file:/i.test(target)) {
 		try {
 			target = fileURLToPath(target);
 		} catch {
@@ -78,7 +78,7 @@ export function resolveLocalPath(rawPath: string, cwd: string): string {
 		}
 	}
 	if (target === "~") return homedir();
-	if (target.startsWith("~/")) return resolve(homedir(), target.slice(2));
+	if (target.startsWith("~/") || target.startsWith("~\\")) return resolve(homedir(), target.slice(2));
 	return isAbsolute(target) ? target : resolve(cwd, target);
 }
 

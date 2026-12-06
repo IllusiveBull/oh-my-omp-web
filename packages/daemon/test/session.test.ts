@@ -272,6 +272,32 @@ describe("HostedSession initial state and control", () => {
 		]);
 	});
 
+	test("form requests inline local images resolved from the session cwd", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omp-web-session-form-"));
+		try {
+			const png = Buffer.from(
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+				"base64",
+			);
+			writeFileSync(join(dir, "diagram.png"), png);
+			const source = new FakeSource();
+			const session = await HostedSession.attach({ source, cwd: dir, now: () => NOW });
+			const html = '<form><img src="diagram.png" alt="schematic"><input name="ok" value="yes"></form>';
+			source.emitUi({ type: "extension_ui_request", id: "f-img", method: "form", html });
+			const snap = session.subscribe(() => {}, 0, undefined).result;
+			expect(snap.kind === "snapshot" && snap.snapshot.uiRequests).toEqual([
+				{
+					id: "f-img",
+					method: "form",
+					html,
+					images: { "diagram.png": `data:image/png;base64,${png.toString("base64")}` },
+				},
+			]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test("a dialog method the daemon does not know is cancelled instead of left waiting", async () => {
 		const { source, session } = await hosted();
 		source.emitUi({ type: "extension_ui_request", id: "x1", method: "hologram", spec: {} } as never);

@@ -90,15 +90,31 @@ function fieldError(field: FormField, value: FormValue | undefined): string | un
 	return undefined;
 }
 
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+/** An inline svg as a standalone document: a namespace, and a size from its viewBox when it has none. */
+function standaloneSvg(markup: string): string {
+	const open = /<svg\b[^>]*>/i.exec(markup)?.[0];
+	if (!open) return markup;
+	const added: string[] = [];
+	if (!/\bxmlns\s*=/i.test(open)) added.push(`xmlns="${SVG_NAMESPACE}"`);
+	const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i.exec(open);
+	if (box && !/\swidth\s*=/i.test(open) && !/\sheight\s*=/i.test(open))
+		added.push(`width="${box[1]}"`, `height="${box[2]}"`);
+	return added.length > 0 ? markup.replace(/<svg\b/i, `<svg ${added.join(" ")}`) : markup;
+}
+
 /**
  * omp's `form` dialog (the `ask` tool): the HTML `<form>` parsed with omp's own parser, so the fields, "Other" answers
  * and constraints match what omp validates the reply against. Nothing of the model's markup reaches the DOM as HTML.
  */
 export function FormRequest({
 	html,
+	images,
 	onRespond,
 }: {
 	html: string;
+	images?: Readonly<Record<string, string>>;
 	onRespond(response: UiResponseBody): void;
 }): ReactNode {
 	const parsed = useMemo((): HtmlForm | Error => {
@@ -109,10 +125,18 @@ export function FormRequest({
 		}
 	}, [html]);
 	if (parsed instanceof Error) return <div className="uireq-body">This form could not be read: {parsed.message}</div>;
-	return <ParsedForm form={parsed} onRespond={onRespond} />;
+	return <ParsedForm form={parsed} images={images} onRespond={onRespond} />;
 }
 
-function ParsedForm({ form, onRespond }: { form: HtmlForm; onRespond(response: UiResponseBody): void }): ReactNode {
+function ParsedForm({
+	form,
+	images,
+	onRespond,
+}: {
+	form: HtmlForm;
+	images?: Readonly<Record<string, string>>;
+	onRespond(response: UiResponseBody): void;
+}): ReactNode {
 	const [states, setStates] = useState<FieldState[]>(() => form.fields.map(initialState));
 	const [tried, setTried] = useState(false);
 	const indexOf = useMemo(() => new Map(form.fields.map((field, index) => [field, index])), [form]);
@@ -137,7 +161,7 @@ function ParsedForm({ form, onRespond }: { form: HtmlForm; onRespond(response: U
 	};
 
 	const renderBlock = (block: FormBlock, key: number): ReactNode => {
-		if (block.kind !== "field") return <ContextBlock key={key} block={block} />;
+		if (block.kind !== "field") return <ContextBlock key={key} block={block} images={images} />;
 		const index = indexOf.get(block.field)!;
 		return (
 			<FieldView
@@ -188,7 +212,13 @@ function Spans({ spans }: { spans: readonly FormSpan[] }): ReactNode {
 	});
 }
 
-function ContextBlock({ block }: { block: Exclude<FormBlock, { kind: "field" }> }): ReactNode {
+function ContextBlock({
+	block,
+	images,
+}: {
+	block: Exclude<FormBlock, { kind: "field" }>;
+	images?: Readonly<Record<string, string>>;
+}): ReactNode {
 	switch (block.kind) {
 		case "text":
 			return (
@@ -228,19 +258,22 @@ function ContextBlock({ block }: { block: Exclude<FormBlock, { kind: "field" }> 
 					</tbody>
 				</table>
 			);
-		case "image":
-			// Only web and inline sources load in the browser; a local path of the agent's machine shows its alt text.
-			return /^(https?:|data:image\/)/i.test(block.src) ? (
-				<img className="uireq-img" src={block.src} alt={block.alt} />
+		case "image": {
+			// Web URLs, inline data URLs, and local paths resolved by the session's daemon into `images` load as <img>;
+			// anything unresolved falls back to its alt text.
+			const src = images && Object.hasOwn(images, block.src) ? images[block.src]! : block.src;
+			return /^(https?:|data:image\/)/i.test(src) ? (
+				<img className="uireq-img" src={src} alt={block.alt} />
 			) : (
 				<div className="faint">[image{block.alt ? `: ${block.alt}` : ""}]</div>
 			);
+		}
 		case "svg":
-			// As an <img>, the markup cannot run scripts or reach the page.
+			// As an <img>, the markup cannot run scripts or reach the page; standaloneSvg adds xmlns when omitted.
 			return (
 				<img
 					className="uireq-img"
-					src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(block.markup)}`}
+					src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(standaloneSvg(block.markup))}`}
 					alt={block.alt}
 				/>
 			);

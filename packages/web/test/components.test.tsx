@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AttentionBar } from "../src/components/attention-bar";
 import { Banners } from "../src/components/banners";
 import { ExtensionWidgets } from "../src/components/extension-widgets";
+import { ImageViewer } from "../src/components/image-viewer";
 import { QueueList } from "../src/components/queue-list";
 import { ReplicaBanner } from "../src/components/replica-banner";
 import { SessionList } from "../src/components/session-list";
@@ -808,5 +809,67 @@ describe("UiRequestDialog: ask tool selects", () => {
 		await view.click(".uireq-options .btn--primary");
 		expect(answers).toEqual([{ data: { v: "1", db: "mysql", port: 8080 } }]);
 		await view.unmount();
+	});
+
+	test("an HTML form renders resolved local images, inline SVGs with xmlns, and opens them in ImageViewer", async () => {
+		const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+		const html = `<form>
+			<img src="/tmp/current.png" alt="current">
+			<img src="/tmp/missing.png" alt="missing">
+			<img src="toString" alt="proto">
+			<svg viewBox="0 0 24 12" aria-label="diagram"><rect width="24" height="12"/></svg>
+			<label><input type="radio" name="pick" value="a" checked> A</label>
+		</form>`;
+		const view = await dom.mount(
+			<>
+				<UiRequestDialog
+					request={{ id: "f-img", method: "form", html, images: { "/tmp/current.png": dataUrl } }}
+					onRespond={noop}
+				/>
+				<ImageViewer />
+			</>,
+		);
+
+		const imgs = view.queryAll("img.uireq-img");
+		expect(imgs).toHaveLength(2);
+		expect(imgs[0]?.getAttribute("src")).toBe(dataUrl);
+		expect(imgs[0]?.getAttribute("alt")).toBe("current");
+		const svgSrc = imgs[1]?.getAttribute("src") ?? "";
+		expect(svgSrc.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+		const decodedSvg = decodeURIComponent(svgSrc.slice("data:image/svg+xml;charset=utf-8,".length));
+		expect(decodedSvg).toContain('xmlns="http://www.w3.org/2000/svg"');
+		expect(decodedSvg).toContain('width="24" height="12"');
+
+		const fallbacks = view.queryAll(".faint").map(el => el.textContent);
+		expect(fallbacks).toEqual(["[image: missing]", "[image: proto]"]);
+
+		// Clicking a form image opens the ImageViewer lightbox scoped to the form's figures.
+		const prevElement = globalThis.Element;
+		const prevImg = globalThis.HTMLImageElement;
+		const scope = {
+			querySelectorAll: (sel: string) => (sel.includes("img.uireq-img") ? imgs : []),
+		};
+		for (const img of imgs) {
+			Object.defineProperty(img, "src", { value: img.getAttribute("src") ?? "", configurable: true });
+			Object.assign(img, {
+				closest: (sel: string) => (sel.includes("img.uireq-img") ? img : sel.includes(".uireq") ? scope : null),
+			});
+		}
+		const firstImg = imgs[0]!;
+		const ElCtor = firstImg.constructor as typeof Element;
+		globalThis.Element = ElCtor;
+		globalThis.HTMLImageElement = ElCtor as unknown as typeof HTMLImageElement;
+		try {
+			await view.act(() => {
+				firstImg.dispatchEvent(Object.assign(makeEvent("click"), { button: 0 }));
+			});
+			expect(view.query(".imgv")).not.toBeNull();
+			expect(view.query(".imgv-count")?.textContent).toBe("1 / 2");
+			expect(view.query(".imgv-img")?.getAttribute("src")).toBe(dataUrl);
+		} finally {
+			globalThis.Element = prevElement;
+			globalThis.HTMLImageElement = prevImg;
+			await view.unmount();
+		}
 	});
 });
