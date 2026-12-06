@@ -79,6 +79,7 @@ textarea:focus-visible {
 	background: none;
 	color: inherit;
 	font-family: inherit;
+	line-height: inherit;
 	cursor: pointer;
 	transition: background-color 120ms;
 }
@@ -915,10 +916,6 @@ ol.uireq-text {
 	.btn--small {
 		min-height: 40px;
 	}
-	.chip--button,
-	.status-line .chip--button {
-		min-height: 36px;
-	}
 	.chip-pop {
 		left: calc(12px + env(safe-area-inset-left));
 		right: calc(12px + env(safe-area-inset-right));
@@ -1556,9 +1553,5 @@ button.tr-think-head {
 	.composer-actions .send-mode {
 		min-width: 40px;
 		min-height: 40px;
-	}
-	.chip--button,
-	.status-line .chip--button {
-		min-height: 36px;
 	}
 }
