@@ -77,7 +77,7 @@ export function AccountList({
 											</span>
 											{confirming === keyOf(account) ? (
 												<span className="env-confirm">
-													<span className="env-confirm-label">Log out {labelOf(account)}?</span>
+													<span className="env-confirm-label" title={labelOf(account)}>Log out {labelOf(account)}?</span>
 													<button
 														type="button"
 														className="btn btn--small btn--danger env-confirm-yes"

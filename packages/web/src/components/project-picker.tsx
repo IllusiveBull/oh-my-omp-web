@@ -155,7 +155,7 @@ export function ProjectPanel({
 			</form>
 			{project && armed === project.root ? (
 				<span className="env-confirm" role="group" aria-label={`Confirm removing ${project.name}`}>
-					<span className="env-confirm-label">Remove {project.name}?</span>
+					<span className="env-confirm-label" title={project.name}>Remove {project.name}?</span>
 					<button
 						type="button"
 						className="btn btn--small btn--danger env-confirm-yes"

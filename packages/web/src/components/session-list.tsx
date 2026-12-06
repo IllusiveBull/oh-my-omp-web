@@ -173,7 +173,7 @@ const SessionRow = memo(function SessionRow({
 				</form>
 			) : isConfirming ? (
 				<span className="env-confirm side-confirm" role="group" aria-label={`Confirm closing ${sessionLabel(s)}`}>
-					<span className="env-confirm-label">Close {sessionLabel(s)}?</span>
+					<span className="env-confirm-label" title={sessionLabel(s)}>Close {sessionLabel(s)}?</span>
 					<button
 						type="button"
 						className="btn btn--small btn--danger env-confirm-yes"
