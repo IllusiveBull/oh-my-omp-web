@@ -287,6 +287,37 @@ async function handlePrompt(id: number, params: any) {
 		return;
 	}
 
+	if (text.includes("ASK_QUESTION")) {
+		// Real agy 1.5.x ask_question schema: choice properties qN, each with a free-form qN_other sibling.
+		const askId = ++nextReqId;
+		const reply = await new Promise<any>(resolve => {
+			pendingClientReplies.set(askId, resolve);
+			send({
+				jsonrpc: "2.0",
+				id: askId,
+				method: "elicitation/create",
+				params: {
+					sessionId,
+					toolCallId: "tc-ask",
+					mode: "form",
+					message: "The agent has 2 questions.",
+					requestedSchema: {
+						type: "object",
+						properties: {
+							q1: { type: "string", title: "Favorite color?", oneOf: [{ const: "1", title: "(Recommended) Green" }, { const: "2", title: "Red" }] },
+							q1_other: { type: "string", title: "Other", description: "Optional free-form answer to: Favorite color?" },
+							q2: { type: "array", title: "Which pets?", items: { anyOf: [{ const: "1", title: "Cat" }, { const: "2", title: "Dog" }] } },
+							q2_other: { type: "string", title: "Other", description: "Optional free-form answer to: Which pets?" },
+						},
+					},
+				},
+			});
+		});
+		sendUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: \`Answers: \${JSON.stringify(reply)}\` } });
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+		return;
+	}
+
 	if (text.includes("ASK_PERM")) {
 		sendUpdate({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Need permission." } });
 		sendUpdate({
@@ -719,6 +750,85 @@ describe("Antigravity ACP RPC end-to-end", () => {
 				expect(text?.type === "text" ? text.text : "").toContain("Done: tests passed.");
 			}
 
+			sub.unsubscribe();
+		} finally {
+			await session.close();
+		}
+	});
+
+	test("agy ask_question elicitations become ask dialogs and answers map back to schema values", async () => {
+		const dir = tempDir("agy-ask-");
+		writeFakeAgy(dir);
+		const source = new AntigravityAcpSource({
+			binaryPath: process.execPath,
+			args: [join(dir, "fake-agy.ts"), "acp"],
+			cwd: dir,
+		});
+		await source.start();
+		const session = await HostedSession.attach({ source, cwd: dir });
+
+		try {
+			const events: SessionEvent[] = [];
+			let view = emptySessionView;
+			const sub = session.subscribe(
+				batch => {
+					for (const item of batch) {
+						events.push(item.ev);
+						view = applySessionEvent(view, item.ev, Date.now());
+					}
+				},
+				0,
+				undefined,
+			);
+			if (sub.result.kind === "snapshot") view = fromSnapshot(sub.result.snapshot);
+
+			// Default permissionMode `auto` must not answer questions on the user's behalf.
+			await session.prompt("ASK_QUESTION");
+			await new Promise<void>(resolve => {
+				const check = setInterval(() => {
+					if (view.uiRequests.length > 0) {
+						clearInterval(check);
+						resolve();
+					}
+				}, 10);
+			});
+			const request = view.uiRequests[0];
+			expect(request?.method).toBe("ask");
+			if (request?.method !== "ask") throw new Error("expected an ask dialog");
+			expect(request.questions).toEqual([
+				{
+					id: "q1",
+					question: "Favorite color?",
+					options: [{ label: "Green" }, { label: "Red" }],
+					recommended: 0,
+				},
+				{ id: "q2", question: "Which pets?", options: [{ label: "Cat" }, { label: "Dog" }], multi: true },
+			]);
+
+			session.respondUi(request.id, {
+				answers: [
+					{ id: "q1", selectedOptions: ["Red"] },
+					{ id: "q2", selectedOptions: ["Cat", "Dog"], customInput: "a parrot" },
+				],
+			});
+			await new Promise<void>(resolve => {
+				const check = setInterval(() => {
+					if (events.some(e => e.k === "prompt_result")) {
+						clearInterval(check);
+						resolve();
+					}
+				}, 10);
+			});
+			await session.whenSynced();
+			expect(view.uiRequests).toHaveLength(0);
+			const reply = view.entries.findLast(e => e.type === "message" && e.message.role === "assistant");
+			const text =
+				reply?.type === "message" && reply.message.role === "assistant"
+					? reply.message.content.find(c => c.type === "text")
+					: undefined;
+			expect(text?.type === "text" ? text.text : "").toContain(
+				`Answers: ${JSON.stringify({ action: "accept", content: { q1: "2", q2: ["1", "2"], q2_other: "a parrot" } })}`,
+			);
 			sub.unsubscribe();
 		} finally {
 			await session.close();
