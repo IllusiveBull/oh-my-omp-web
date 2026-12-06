@@ -1550,8 +1550,11 @@ button.tr-think-head {
 		width: 44px;
 		height: 44px;
 	}
+	/* Send, its Steer/Queue switch and Stop: one 40px row, like every other touch control. */
+	.composer-actions .btn {
+		min-height: 40px;
+	}
 	.composer-actions .send-mode {
 		min-width: 40px;
-		min-height: 40px;
 	}
 }

@@ -713,6 +713,13 @@
 		width: 40px;
 		height: 40px;
 	}
+	/* The framed dock toolbar stays 40px tall overall, level with the usage pill and the composer buttons. */
+	.dock-toolbar .icon-btn {
+		height: 34px;
+	}
+	.dock-toolbar .icon-btn:not(.dock-tab--diff) {
+		width: 34px;
+	}
 	.btn {
 		min-height: 40px;
 	}

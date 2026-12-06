@@ -488,7 +488,7 @@
 	max-width: 60vw;
 	overflow: hidden;
 	padding: 0 14px 0 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--border-strong);
 	border-radius: 999px;
 	background: var(--bg-inset);
 	color: var(--fg);
@@ -680,7 +680,7 @@
 
 @media (pointer: coarse) {
 	.usage-pill {
-		min-height: 46px;
+		min-height: 40px;
 	}
 }
 /* Phones share the header row with the title and the dock toolbar: rings only; names and numbers are in the menu. */
