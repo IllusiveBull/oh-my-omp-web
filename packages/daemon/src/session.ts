@@ -720,16 +720,25 @@ export class HostedSession implements SessionHandle {
 		return blockers;
 	}
 
-	async close(): Promise<void> {
+	/**
+	 * Stops the process. `reason` tells the viewers the session ended; `null` leaves that to the caller (see
+	 * {@link ended}): the manager hands them over to the stored version instead of showing them an error first.
+	 */
+	async close(reason: string | null = "closed by user"): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
-		if (this.#subagentTimer) clearTimeout(this.#subagentTimer);
+		clearTimeout(this.#subagentTimer ?? undefined);
 		this.#subagentTimer = null;
 		clearTimeout(this.#pricingTimer);
 		clearTimeout(this.#backgroundTimer);
 		this.#loop.close();
 		await this.#source.stop();
-		this.#emit({ k: "closed", reason: "closed by user" });
+		if (reason !== null) this.ended(reason);
+	}
+
+	/** Tells the viewers of a closed session that it ended (once). */
+	ended(reason: string): void {
+		if (this.#channel.view.closed === null) this.#emit({ k: "closed", reason });
 	}
 
 	/** Resolves when the in-flight entry sync (if any) has finished; for tests and orderly shutdown. */

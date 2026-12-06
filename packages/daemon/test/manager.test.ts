@@ -324,7 +324,7 @@ describe("what a client can look at", () => {
 		await expect(manager.view("nope")).rejects.toThrow(/unknown session/);
 	});
 
-	test("closing a hosted session hands its viewers over to the stored version", async () => {
+	test("closing a hosted session hands its viewers over to the stored version, never showing it closed", async () => {
 		const session = await manager.create(project);
 		writeSessionFile(sessionDir, {
 			id: session.id,
@@ -334,10 +334,27 @@ describe("what a client can look at", () => {
 		});
 		const replaced: string[][] = [];
 		manager.onReplaced(ids => replaced.push(ids));
+		const listed: string[] = [];
+		manager.onChange(() => listed.push(manager.list().find(i => i.id === session.id)?.phase ?? "missing"));
+		const seen: string[] = [];
+		session.subscribe(events => seen.push(...events.map(e => e.ev.k)), 0, undefined);
 		await manager.close(session.id);
 		expect(replaced.flat()).toContain(session.id);
+		expect(seen).not.toContain("closed");
+		expect(listed).not.toContain("closed");
+		expect(listed).not.toContain("missing");
+		expect(listed.at(-1)).toBe("stored");
 		const view = await manager.view(session.id);
 		expect(view.info).toMatchObject({ phase: "stored", access: "free" });
+	});
+
+	test("closing a session that never wrote its file tells its viewers it ended", async () => {
+		const session = await manager.create(project);
+		const seen: string[] = [];
+		session.subscribe(events => seen.push(...events.map(e => e.ev.k)), 0, undefined);
+		await manager.close(session.id);
+		expect(seen).toContain("closed");
+		expect(manager.list().some(i => i.id === session.id)).toBe(false);
 	});
 });
 

@@ -49,6 +49,11 @@ export interface ClientHost {
 	projectsRefreshed(projects: ProjectInfo[]): void;
 	/** The gateway handed over (or withdrew) the credential broker this machine's omp processes should use. */
 	brokerConfig(config: BrokerLinkConfig | null): void;
+	/**
+	 * Resolves once the session list changes made so far went out: a request that changed the list is acked after it, so
+	 * the browser never sees the ack (the row's pending mark gone) with the old list.
+	 */
+	sessionsSent(): Promise<void>;
 }
 
 interface Subscription {
@@ -317,21 +322,30 @@ export class EnvClient {
 				return { matches: await manager.searchSessions(msg.query) } satisfies SessionSearchAck;
 			case "session.create": {
 				const session = await manager.create(msg.cwd, msg.model, msg.backend, msg.permissionMode);
+				await this.host.sessionsSent();
 				return { sessionId: session.id };
 			}
-			case "session.resume":
+			case "session.resume": {
 				this.#assertNotSwitching(msg.sessionId);
-				return { sessionId: (await manager.resume(msg.sessionId, msg.confirm === true)).id };
-			case "session.fork":
+				const session = await manager.resume(msg.sessionId, msg.confirm === true);
+				await this.host.sessionsSent();
+				return { sessionId: session.id };
+			}
+			case "session.fork": {
 				this.#assertNotSwitching(msg.sessionId);
-				return { sessionId: (await manager.fork(msg.sessionId)).id };
+				const session = await manager.fork(msg.sessionId);
+				await this.host.sessionsSent();
+				return { sessionId: session.id };
+			}
 			case "session.rename":
 				this.#assertNotSwitching(msg.sessionId);
 				await manager.rename(msg.sessionId, msg.title);
+				await this.host.sessionsSent();
 				return undefined;
 			case "session.close":
 				this.#assertNotSwitching(msg.sessionId);
 				await manager.close(msg.sessionId);
+				await this.host.sessionsSent();
 				return undefined;
 			case "subscribe":
 				return { mode: await this.#subscribeTo(msg.sessionId, msg.lastSeq, msg.epoch) };
