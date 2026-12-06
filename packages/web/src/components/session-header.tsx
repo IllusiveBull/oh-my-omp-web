@@ -300,7 +300,7 @@ export const SessionHeader = memo(function SessionHeader({
 				))}
 				<button
 					type="button"
-					className={`btn btn--small btn--ghost handoff-switch${switchAction.ok ? "" : " handoff-switch--disabled"}`}
+					className={`chip chip--button handoff-switch${switchAction.ok ? "" : " handoff-switch--disabled"}`}
 					data-testid="switch-environment"
 					data-reason={switchAction.reason}
 					aria-disabled={!switchAction.ok || undefined}
@@ -318,7 +318,7 @@ export const SessionHeader = memo(function SessionHeader({
 						}
 					}}
 				>
-					<ArrowRightLeft size={14} aria-hidden="true" /> Switch environment
+					<ArrowRightLeft size={12} aria-hidden="true" /> Switch environment
 				</button>
 			</div>
 			{switchAlert && !switchAction.ok && (

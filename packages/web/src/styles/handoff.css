@@ -5,6 +5,9 @@
 /* The switch action in the session header and the on-demand alert when it cannot switch */
 .handoff-switch {
 	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 }
 .handoff-switch--disabled {
 	opacity: 0.55;
@@ -568,8 +571,7 @@
 		padding: 4px 12px 16px;
 	}
 	.handoff-sheet .btn,
-	.handoff-chip .btn,
-	.handoff-switch {
+	.handoff-chip .btn {
 		min-height: 44px;
 	}
 	.handoff-actions .btn {
@@ -589,9 +591,5 @@
 	}
 	.handoff-switch-alert {
 		font-size: var(--fs-sm);
-	}
-	/* Its 44px tap target reaches into the row gaps instead of spacing the header's chip rows apart. */
-	.session-meta .handoff-switch {
-		margin-block: -6px;
 	}
 }
