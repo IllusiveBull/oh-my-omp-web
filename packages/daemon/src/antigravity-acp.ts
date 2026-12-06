@@ -4,6 +4,7 @@ import type {
 	RpcAvailableSlashCommand,
 	RpcBtwDeltaFrame,
 	RpcBtwHistoryRecord,
+	RpcAskDialogQuestion,
 	RpcExtensionUIRequest,
 	RpcExtensionUIResponse,
 	RpcPromptResultFrame,
@@ -173,6 +174,22 @@ interface PendingPermission {
 	options: { label: string; optionId: string; kind?: string }[];
 }
 
+/** One `requestedSchema` property of an ACP form elicitation, asked as one `ask` dialog question. */
+interface ElicitationField {
+	key: string;
+	type: unknown;
+	multi: boolean;
+	/** Dialog option labels and the schema values they submit. */
+	choices: { label: string; value: unknown }[];
+	/** Sibling string property that takes this question's free-form answer (agy's `q1_other` for `q1`). */
+	otherKey?: string;
+}
+
+interface PendingElicitation {
+	rpcId: number | string;
+	fields: ElicitationField[];
+}
+
 interface TrackedToolCall {
 	toolCallId: string;
 	toolName: string;
@@ -292,6 +309,103 @@ function pickAllowOptionId(options: readonly { optionId: string; kind?: string }
 	);
 	if (allowAlways) return allowAlways.optionId;
 	return options.find(o => !o.kind?.startsWith("reject") && !/reject|deny|cancel/i.test(o.optionId))?.optionId;
+}
+
+const RECOMMENDED_PREFIX = /^\(recommended\)\s*/i;
+
+/**
+ * Turns an ACP form elicitation's flat `requestedSchema` into `ask` dialog questions, one per property. agy's
+ * `ask_question` pairs each choice property `qN` with a free-form string `qN_other`; that one becomes the question's
+ * "Other…" text instead of a question of its own.
+ */
+function elicitationDialog(
+	message: string,
+	schema: unknown,
+): { questions: RpcAskDialogQuestion[]; fields: ElicitationField[] } {
+	const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
+	const questions: RpcAskDialogQuestion[] = [];
+	const fields: ElicitationField[] = [];
+	for (const [key, prop] of Object.entries(props)) {
+		if (!isRecord(prop)) continue;
+		if (key.endsWith("_other") && prop.type === "string" && isRecord(props[key.slice(0, -"_other".length)])) continue;
+		const items = isRecord(prop.items) ? prop.items : undefined;
+		const titled = prop.oneOf ?? items?.anyOf;
+		const plain = prop.enum ?? items?.enum;
+		const raw: { title: string; value: unknown; description?: string }[] = Array.isArray(titled)
+			? titled.filter(isRecord).map(o => ({
+					title: typeof o.title === "string" && o.title ? o.title : String(o.const),
+					value: o.const,
+					...(typeof o.description === "string" && o.description ? { description: o.description } : {}),
+				}))
+			: Array.isArray(plain)
+				? plain.map(v => ({ title: String(v), value: v }))
+				: prop.type === "boolean"
+					? [
+							{ title: "Yes", value: true },
+							{ title: "No", value: false },
+						]
+					: [];
+		const choices: ElicitationField["choices"] = [];
+		const options: RpcAskDialogQuestion["options"] = [];
+		let recommended: number | undefined;
+		for (const [i, choice] of raw.entries()) {
+			let label = choice.title.replace(RECOMMENDED_PREFIX, "");
+			if (label !== choice.title || (prop.default !== undefined && prop.default === choice.value)) recommended ??= i;
+			if (choices.some(c => c.label === label)) label = `${label} (${String(choice.value)})`;
+			choices.push({ label, value: choice.value });
+			options.push({ label, ...(choice.description ? { description: choice.description } : {}) });
+		}
+		const otherKey = `${key}_other`;
+		const other = props[otherKey];
+		fields.push({
+			key,
+			type: prop.type,
+			multi: prop.type === "array",
+			choices,
+			...(isRecord(other) && other.type === "string" ? { otherKey } : {}),
+		});
+		questions.push({
+			id: key,
+			question:
+				(typeof prop.title === "string" && prop.title) ||
+				(typeof prop.description === "string" && prop.description) ||
+				message ||
+				key,
+			options,
+			...(prop.type === "array" ? { multi: true } : {}),
+			...(recommended !== undefined ? { recommended } : {}),
+		});
+	}
+	return { questions, fields };
+}
+
+/** Builds an accepted elicitation's `content` from `ask` dialog answers: chosen labels map back to schema values. */
+function elicitationContent(
+	fields: readonly ElicitationField[],
+	answers: readonly { id: string; selectedOptions: string[]; customInput?: string }[],
+): Record<string, unknown> {
+	const content: Record<string, unknown> = {};
+	for (const field of fields) {
+		const answer = answers.find(a => a.id === field.key);
+		if (!answer) continue;
+		const picked: unknown[] = [];
+		for (const label of answer.selectedOptions) {
+			const choice = field.choices.find(c => c.label === label);
+			if (choice) picked.push(choice.value);
+		}
+		if (picked.length > 0) content[field.key] = field.multi ? picked : picked[0];
+		const custom = answer.customInput?.trim();
+		if (!custom) continue;
+		if (field.otherKey) {
+			content[field.otherKey] = custom;
+		} else if (field.multi) {
+			content[field.key] = [...picked, custom];
+		} else if (picked.length === 0) {
+			const n = Number(custom);
+			content[field.key] = (field.type === "number" || field.type === "integer") && Number.isFinite(n) ? n : custom;
+		}
+	}
+	return content;
 }
 
 function parseLegacyModels(raw: unknown): { currentModelId?: string; options: AcpOptionItem[] } | null {
@@ -484,6 +598,8 @@ export class AntigravityAcpSource implements RpcSource {
 	#nextRpcId = 0;
 	#pendingRpc = new Map<number, PendingRpcRequest>();
 	#pendingPermissions = new Map<string, PendingPermission>();
+	/** Open `elicitation/create` forms (agy's `ask_question`), keyed by their `ask` dialog id. */
+	#pendingElicitations = new Map<string, PendingElicitation>();
 	#permSeq = 0;
 
 	#sessionListeners = new Set<(event: AgentSessionEvent) => void>();
@@ -579,7 +695,8 @@ export class AntigravityAcpSource implements RpcSource {
 		try {
 			const initResult = await this.#request("initialize", {
 				protocolVersion: ACP_PROTOCOL_VERSION,
-				clientCapabilities: {},
+				// Without `elicitation.form`, agy's `ask_question` falls back to asking in plain chat text.
+				clientCapabilities: { elicitation: { form: {} } },
 				clientInfo: { name: "omp-web", version: pkg.version },
 			});
 			const authMethods = isRecord(initResult) ? parseAuthMethods(initResult.authMethods) : [];
@@ -898,6 +1015,10 @@ export class AntigravityAcpSource implements RpcSource {
 			this.#handlePermissionRequest(rpcId, params);
 			return;
 		}
+		if (method === "elicitation/create") {
+			this.#handleElicitation(rpcId, params);
+			return;
+		}
 		// Unknown or unsupported client callback (e.g., fs/* or terminal/* when clientCapabilities is empty).
 		this.#writeJson({
 			jsonrpc: "2.0",
@@ -977,6 +1098,30 @@ export class AntigravityAcpSource implements RpcSource {
 		for (const listener of this.#uiListeners) listener(request);
 	}
 
+	#handleElicitation(rpcId: number | string, params: unknown): void {
+		const rec = isRecord(params) ? params : {};
+		if (rec.mode !== "form") {
+			this.#writeJson({
+				jsonrpc: "2.0",
+				id: rpcId,
+				error: { code: -32602, message: `omp-web supports form elicitation only, got mode ${String(rec.mode)}` },
+			});
+			return;
+		}
+		const { questions, fields } = elicitationDialog(
+			typeof rec.message === "string" ? rec.message : "",
+			rec.requestedSchema,
+		);
+		if (questions.length === 0) {
+			this.#writeJson({ jsonrpc: "2.0", id: rpcId, result: { action: "accept", content: {} } });
+			return;
+		}
+		const uiId = `acp_elicit_${++this.#permSeq}`;
+		this.#pendingElicitations.set(uiId, { rpcId, fields });
+		const request: RpcExtensionUIRequest = { type: "extension_ui_request", id: uiId, method: "ask", questions };
+		for (const listener of this.#uiListeners) listener(request);
+	}
+
 	#handleNotification(method: string, params: unknown): void {
 		if (method !== "session/update" || !isRecord(params)) return;
 		const update = isRecord(params.update) ? params.update : null;
@@ -1041,8 +1186,8 @@ export class AntigravityAcpSource implements RpcSource {
 		clearTimeout(this.#wakeTimer);
 		this.#wakeTimer = setTimeout(
 			() => {
-				// A permission dialog waits on the user, not on agy.
-				if (this.#pendingPermissions.size > 0) this.#scheduleWakeEnd(false);
+				// A permission dialog or question form waits on the user, not on agy.
+				if (this.#pendingPermissions.size > 0 || this.#pendingElicitations.size > 0) this.#scheduleWakeEnd(false);
 				else this.#finishWakeRun("stop");
 			},
 			afterModelCall ? WAKE_SETTLE_MS : WAKE_IDLE_MS,
@@ -1548,6 +1693,7 @@ export class AntigravityAcpSource implements RpcSource {
 		}
 		this.#pendingRpc.clear();
 		this.#pendingPermissions.clear();
+		this.#pendingElicitations.clear();
 		if (this.#wakeRun) this.#finishWakeRun("aborted");
 		this.#backgroundTools.clear();
 		this.#pendingSteers = [];
@@ -2069,12 +2215,33 @@ export class AntigravityAcpSource implements RpcSource {
 				// Ignore write errors while aborting.
 			}
 		}
+		for (const [uiId, pending] of this.#pendingElicitations) {
+			this.#pendingElicitations.delete(uiId);
+			try {
+				this.#writeJson({ jsonrpc: "2.0", id: pending.rpcId, result: { action: "cancel" } });
+			} catch {
+				// Ignore write errors while aborting.
+			}
+		}
 		this.#notify("session/cancel", { sessionId: this.#sessionId });
 		// No `session/prompt` response will end a run agy started itself.
 		if (this.#wakeRun) this.#finishWakeRun("aborted");
 	}
 
 	respondUi(response: RpcExtensionUIResponse): void {
+		const elicitation = this.#pendingElicitations.get(response.id);
+		if (elicitation) {
+			this.#pendingElicitations.delete(response.id);
+			this.#writeJson({
+				jsonrpc: "2.0",
+				id: elicitation.rpcId,
+				result:
+					"answers" in response
+						? { action: "accept", content: elicitationContent(elicitation.fields, response.answers) }
+						: { action: "cancel" },
+			});
+			return;
+		}
 		const pending = this.#pendingPermissions.get(response.id);
 		if (!pending) return;
 		this.#pendingPermissions.delete(response.id);
@@ -2097,7 +2264,7 @@ export class AntigravityAcpSource implements RpcSource {
 	}
 
 	async enableAskDialog(): Promise<void> {
-		// No-op for ACP; permission prompts use select dialogs.
+		// No-op for ACP: permission prompts use select dialogs, and agy's questions always arrive as `ask` dialogs.
 	}
 
 	async setSessionName(name: string): Promise<void> {
@@ -2144,6 +2311,7 @@ export class AntigravityAcpSource implements RpcSource {
 		}
 		this.#pendingRpc.clear();
 		this.#pendingPermissions.clear();
+		this.#pendingElicitations.clear();
 		if (this.#child && !this.#exited) {
 			try {
 				await this.#child.kill(undefined, 2000);
