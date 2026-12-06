@@ -932,7 +932,7 @@ export class HostedSession implements SessionHandle {
 	}
 
 	#onUiRequest(raw: Parameters<typeof mapUiRequest>[0]): void {
-		const mapped = mapUiRequest(raw);
+		const mapped = mapUiRequest(raw, { cwd: this.#info.cwd });
 		switch (mapped.kind) {
 			case "request":
 				this.#pendingUi.set(mapped.request.id, mapped.request);

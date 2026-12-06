@@ -764,6 +764,7 @@ ol.uireq-text {
 	max-height: 320px;
 	object-fit: contain;
 	align-self: flex-start;
+	cursor: zoom-in;
 }
 .uireq-other .uireq-input {
 	flex: 1;
