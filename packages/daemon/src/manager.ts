@@ -763,14 +763,22 @@ export class SessionManager {
 		}
 	}
 
+	/**
+	 * Stops a hosted session and swaps it for its stored version in one step. The session stays listed as it was until
+	 * the rescan found that version, and its viewers are handed over to it without being told it ended: either would
+	 * otherwise flash a closed (error) state, or drop the row, in between.
+	 */
 	async close(id: string): Promise<void> {
 		const session = this.#hosted.get(id);
 		if (!session) throw new Error(`unknown session: ${id}`);
-		await session.close();
+		await session.close(null);
+		await this.refresh().catch(() => {});
 		this.#hosted.delete(id);
 		this.#changed();
-		await this.refresh().catch(() => {});
-		this.#replaced([id, session.info.sessionId]);
+		const ids = [id, session.info.sessionId];
+		// Nothing on disk takes over (a session that never wrote its file): its viewers learn it ended.
+		if (!ids.some(name => this.#conversationOf(name))) session.ended("closed by user");
+		this.#replaced(ids);
 	}
 
 	async closeAll(): Promise<void> {

@@ -125,6 +125,8 @@ export class EnvHost implements ClientHost {
 	readonly #now: () => number;
 	readonly #unsubscribe: (() => void)[];
 	#pushing = false;
+	/** The push running now, or the last one. */
+	#pushed: Promise<void> = Promise.resolve();
 	#dirty = false;
 	#manifestTimer: ReturnType<typeof setTimeout> | null = null;
 	#scanTimer: ReturnType<typeof setInterval> | null = null;
@@ -354,11 +356,15 @@ export class EnvHost implements ClientHost {
 	}
 
 	/** One push at a time; a change that arrives meanwhile triggers another build after it. */
-	async #pushSessions(): Promise<void> {
+	#pushSessions(): void {
 		if (this.#pushing) {
 			this.#dirty = true;
 			return;
 		}
+		this.#pushed = this.#pushLoop();
+	}
+
+	async #pushLoop(): Promise<void> {
 		this.#pushing = true;
 		try {
 			do {
@@ -370,6 +376,11 @@ export class EnvHost implements ClientHost {
 		} finally {
 			this.#pushing = false;
 		}
+	}
+
+	/** Resolves once every session list change so far has been sent to the links (a failed push is not the request's). */
+	sessionsSent(): Promise<void> {
+		return this.#pushed.catch(() => {});
 	}
 
 	#brokerFrame(): string {
