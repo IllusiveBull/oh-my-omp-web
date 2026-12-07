@@ -301,10 +301,10 @@ function isFiveHourOrWeekly(limit: UsageLimitWire): boolean {
 }
 
 /**
- * Limits shown in the toolbar usage menu and considered for its peak ring.
- * For Antigravity, ignores third-party (Claude & GPT) quotas and keeps first-party 5h and weekly Gemini limits.
+ * Limits considered for an account's peak ring and percentage.
+ * For Antigravity, ignores third-party (Claude & GPT) quotas and uses first-party 5h and weekly Gemini limits.
  */
-export function visibleLimitsForUsageMenu(report: UsageReportWire | null): readonly UsageLimitWire[] {
+function peakLimitCandidates(report: UsageReportWire | null): readonly UsageLimitWire[] {
 	if (!report) return [];
 	if (!isAntigravityProvider(report.provider)) return report.limits;
 	const firstParty = report.limits.filter(isFirstPartyAntigravityLimit);
@@ -315,7 +315,7 @@ export function visibleLimitsForUsageMenu(report: UsageReportWire | null): reado
 /** The limit closest to running out: what an account's ring shows. */
 export function peakLimit(report: UsageReportWire | null): UsageLimitWire | null {
 	let peak: UsageLimitWire | null = null;
-	for (const limit of visibleLimitsForUsageMenu(report)) {
+	for (const limit of peakLimitCandidates(report)) {
 		if (limit.usedFraction === undefined) continue;
 		if (!peak || limit.usedFraction > (peak.usedFraction ?? 0)) peak = limit;
 	}

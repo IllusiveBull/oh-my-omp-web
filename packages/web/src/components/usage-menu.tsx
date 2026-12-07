@@ -3,15 +3,7 @@ import { ArrowRight, Gauge, RefreshCw, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { barWidth, loadHidePrivate, percent, usageForAccount } from "../lib/accounts";
 import { formatResetAt } from "../lib/time";
-import {
-	peakLimit,
-	providerName,
-	type UsageEntry,
-	usageEntries,
-	usageOf,
-	usageTone,
-	visibleLimitsForUsageMenu,
-} from "../lib/usage";
+import { peakLimit, providerName, type UsageEntry, usageEntries, usageOf, usageTone } from "../lib/usage";
 import { useNow } from "../lib/use-now";
 import type { AuthViewState, DaemonClient } from "../store/daemon-client";
 import { SignInChip } from "./accounts/antigravity-card";
@@ -108,7 +100,6 @@ function EntrySection({
 	hidePrivate: boolean;
 }): ReactNode {
 	const report = entry.report;
-	const limits = visibleLimitsForUsageMenu(report);
 	const identity = !hidePrivate && report?.identity;
 	return (
 		<section className="usage-acct" data-usage={entry.key}>
@@ -122,14 +113,14 @@ function EntrySection({
 				{identity && <span className="usage-identity faint">{identity}</span>}
 			</h4>
 			<SavedResets report={report} now={now} className="usage-note" />
-			{report && limits.length > 0 && (
+			{report && report.limits.length > 0 && (
 				<ul className="usage-limits">
-					{limits.map(limit => (
+					{report.limits.map(limit => (
 						<LimitRow key={limit.id} limit={limit} now={now} />
 					))}
 				</ul>
 			)}
-			{report && limits.length === 0 && <p className="usage-note">No limits reported.</p>}
+			{report && report.limits.length === 0 && <p className="usage-note">No limits reported.</p>}
 			{entry.note && <p className="usage-note">{entry.note}</p>}
 		</section>
 	);

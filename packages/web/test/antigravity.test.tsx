@@ -512,7 +512,7 @@ describe("Antigravity web UI", () => {
 		expect(await mountWithReason("unauthenticated", "Sign in with Google to see quota.")).toBe("signed out");
 	});
 
-	test("UsageMenu ignores third-party Antigravity quotas and only shows first-party 5h and weekly limits", async () => {
+	test("UsageMenu ignores third-party Antigravity quotas in the ring peak while keeping their bars in the menu", async () => {
 		const client = new DaemonClient("ws://x/ws");
 		client.request = (async (_machine: string, request: ClientRequest): Promise<Ack> => {
 			if (request.t === "antigravity.usage") {
@@ -592,14 +592,15 @@ describe("Antigravity web UI", () => {
 			expect(mounted.query(".usage-pct")?.textContent).toBe("35%");
 			expect(mounted.query(".usage-item")?.getAttribute("data-status")).toBe("ok");
 
-			// Opening the menu lists only first-party 5h and weekly limits, excluding third-party rows.
+			// Opening the menu keeps every limit bar, including third-party rows.
 			await mounted.click(".usage-pill");
 			await mounted.until(() => mounted.query('[data-testid="usage-panel"]') !== null);
 			const rows = mounted.queryAll(".usage-limit").map(el => el.textContent ?? "");
-			expect(rows).toHaveLength(2);
-			expect(rows.some(r => r.includes("5-hour") && r.includes("20%"))).toBe(true);
-			expect(rows.some(r => r.includes("Weekly") && r.includes("35%"))).toBe(true);
-			expect(mounted.query('[data-testid="usage-panel"]')?.textContent).not.toContain("Claude & GPT");
+			expect(rows).toHaveLength(4);
+			expect(rows.some(r => r.includes("Gemini · 5-hour") && r.includes("20%"))).toBe(true);
+			expect(rows.some(r => r.includes("Gemini · Weekly") && r.includes("35%"))).toBe(true);
+			expect(rows.some(r => r.includes("Claude & GPT (shared) · 5-hour") && r.includes("100%"))).toBe(true);
+			expect(rows.some(r => r.includes("Claude & GPT (shared) · Weekly") && r.includes("95%"))).toBe(true);
 		} finally {
 			await mounted.unmount();
 		}
