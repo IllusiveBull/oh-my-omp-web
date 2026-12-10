@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Ack, ModelRolesWire, SessionOptions } from "@omp-web/protocol";
-import { ModelHub, parseRoleSelector } from "../src/components/model-hub";
+import {
+	applyFallbackEdit,
+	isWildcardSelector,
+	ModelHub,
+	moveFallback,
+	parseRoleSelector,
+	removeFallback,
+} from "../src/components/model-hub";
 import { type ClientRequest, DaemonClient } from "../src/store/daemon-client";
 import { type FakeDom, installFakeDom } from "./fake-dom";
 
@@ -11,6 +18,10 @@ const ROLES: ModelRolesWire = {
 		{ id: "slow", name: "Thinking" },
 	],
 	cycle: ["smol", "default"],
+	fallbackChains: {
+		default: ["b/other:high", "a/small"],
+		"a/*": ["b/*"],
+	},
 };
 const LADDER = (...values: string[]) => values.map(value => ({ value, label: value, description: `${value}…` }));
 const OPTIONS: SessionOptions = {
@@ -24,9 +35,22 @@ const OPTIONS: SessionOptions = {
 
 class RolesClient extends DaemonClient {
 	requests: ClientRequest[] = [];
+	rolesState: ModelRolesWire;
+	constructor(url: string, initial: ModelRolesWire = ROLES) {
+		super(url);
+		this.rolesState = structuredClone(initial);
+	}
 	override request(_machine: string, request: ClientRequest): Promise<Ack> {
 		this.requests.push(request);
-		const data = request.t === "session.roles" ? ROLES : request.t === "session.options" ? OPTIONS : undefined;
+		if (request.t === "session.set_fallback_chain") {
+			const chains = { ...this.rolesState.fallbackChains };
+			if (request.chain.length === 0) delete chains[request.key];
+			else chains[request.key] = [...request.chain];
+			this.rolesState = { ...this.rolesState, fallbackChains: chains };
+			return Promise.resolve({ t: "ack", reqId: "", ok: true });
+		}
+		const data =
+			request.t === "session.roles" ? this.rolesState : request.t === "session.options" ? OPTIONS : undefined;
 		return Promise.resolve({ t: "ack", reqId: "", ok: true, data });
 	}
 }
@@ -65,17 +89,54 @@ describe("parseRoleSelector", () => {
 	});
 });
 
+describe("fallback chain helpers", () => {
+	test("applyFallbackEdit replaces and deduplicates or appends", () => {
+		expect(applyFallbackEdit(["a/1", "b/2"], 0, "b/2")).toEqual(["b/2"]);
+		expect(applyFallbackEdit(["a/1", "b/2"], 1, "c/3:low")).toEqual(["a/1", "c/3:low"]);
+		expect(applyFallbackEdit(["a/1"], null, "b/2")).toEqual(["a/1", "b/2"]);
+		expect(applyFallbackEdit(["a/1"], null, "a/1")).toEqual(["a/1"]);
+	});
+
+	test("moveFallback swaps adjacent slots and ignores out-of-bounds moves", () => {
+		expect(moveFallback(["a/1", "b/2", "c/3"], 1, -1)).toEqual(["b/2", "a/1", "c/3"]);
+		expect(moveFallback(["a/1", "b/2", "c/3"], 1, 1)).toEqual(["a/1", "c/3", "b/2"]);
+		expect(moveFallback(["a/1", "b/2"], 0, -1)).toEqual(["a/1", "b/2"]);
+		expect(moveFallback(["a/1", "b/2"], 1, 1)).toEqual(["a/1", "b/2"]);
+	});
+
+	test("removeFallback removes the chosen slot", () => {
+		expect(removeFallback(["a/1", "b/2"], 0)).toEqual(["b/2"]);
+		expect(removeFallback(["a/1"], 0)).toEqual([]);
+	});
+
+	test("isWildcardSelector recognises provider and prefixed wildcards", () => {
+		expect(isWildcardSelector("google/*")).toBe(true);
+		expect(isWildcardSelector("openrouter/google/*")).toBe(true);
+		expect(isWildcardSelector("/*")).toBe(false);
+		expect(isWildcardSelector("google/gemini")).toBe(false);
+		expect(isWildcardSelector("google /*")).toBe(false);
+	});
+});
+
 describe("ModelHub", () => {
-	test("lists the roles with what they are set to; no per-role switch", async () => {
+	test("lists the roles and their fallback chains; no per-role switch", async () => {
 		const client = new RolesClient("ws://x/ws");
 		const view = await dom.mount(hub(client, [], { n: 0 }));
-		await view.until(() => view.queryAll(".model-role").length === 3);
+		await view.until(() => view.queryAll("[data-role]").length === 3);
 		expect(view.queryAll(".model-role-selector").map(e => e.textContent)).toEqual([
 			"a/big:medium",
 			"a/small",
 			"unset",
 		]);
-		expect(view.queryAll("[data-role=smol] .model-role-actions button").map(b => b.textContent)).toEqual(["Change"]);
+		expect(view.queryAll("[data-role=smol] .model-role-actions button").map(b => b.textContent?.trim())).toEqual([
+			"Change",
+			"Fallback",
+		]);
+		expect(view.queryAll('[data-fallback-key="default"] .model-fallback-selector').map(e => e.textContent)).toEqual([
+			"b/other:high",
+			"a/small",
+		]);
+		expect(view.queryAll('[data-chain-key="a/*"] .model-fallback-selector').map(e => e.textContent)).toEqual(["b/*"]);
 		await view.unmount();
 	});
 
@@ -83,9 +144,9 @@ describe("ModelHub", () => {
 		const client = new RolesClient("ws://x/ws");
 		const ran: string[] = [];
 		const view = await dom.mount(hub(client, ran, { n: 0 }));
-		await view.until(() => view.queryAll(".model-role").length === 3);
+		await view.until(() => view.queryAll("[data-role]").length === 3);
 
-		await view.click("[data-role=default] button[aria-expanded]");
+		await view.click("[data-role=default] .model-role-actions button");
 		const strip = () => view.queryAll("[data-role=default] [role=radio]").map(b => b.textContent);
 		const on = () => view.query("[data-role=default] [role=radio][aria-checked=true]")?.textContent;
 		expect(strip()).toEqual(["inherit", "off", "auto", "low", "medium", "high"]);
@@ -103,7 +164,7 @@ describe("ModelHub", () => {
 		expect(ran).toEqual(["/switch b/other"]); // the default role also switches the session
 
 		// A model that does not reason has no strip.
-		await view.click("[data-role=slow] button[aria-expanded]");
+		await view.click("[data-role=slow] .model-role-actions button");
 		await view.type("input[name=role-model-filter]", "small");
 		await view.click("[data-role=slow] .chip-option");
 		expect(view.queryAll("[data-role=slow] [role=radio]")).toEqual([]);
@@ -116,6 +177,85 @@ describe("ModelHub", () => {
 			selector: "a/small",
 		});
 		expect(ran).toEqual(["/switch b/other"]); // not the session's role
+		await view.unmount();
+	});
+
+	test("edits, reorders, adds, and removes fallback models for roles and model/provider chains", async () => {
+		const client = new RolesClient("ws://x/ws");
+		const ran: string[] = [];
+		const view = await dom.mount(hub(client, ran, { n: 0 }));
+		await view.until(() => view.queryAll("[data-role]").length === 3);
+
+		// Edit existing fallback 1 on default (`b/other:high` -> change thinking to `low`).
+		await view.click('[data-fallback-key="default"][data-fallback-index="0"] .btn');
+		expect(view.query('[data-testid="fallback-editor"] [role=radio][aria-checked=true]')?.textContent).toBe("high");
+		const lowRadio = view.queryAll('[data-testid="fallback-editor"] [role=radio]').find(b => b.textContent === "low");
+		expect(lowRadio).toBeDefined();
+		await view.act(() => lowRadio!.click());
+		await view.click('[data-testid="fallback-editor"] .btn--primary');
+		await view.until(() => client.requests.filter(r => r.t === "session.set_fallback_chain").length === 1);
+		expect(client.requests.filter(r => r.t === "session.set_fallback_chain").at(-1)).toEqual({
+			t: "session.set_fallback_chain",
+			sessionId: "s",
+			key: "default",
+			chain: ["b/other:low", "a/small"],
+		});
+		expect(ran).toEqual([]); // fallback edits do not switch the live session
+
+		// Move fallback 2 up ahead of fallback 1.
+		await view.click(
+			'[data-fallback-key="default"][data-fallback-index="1"] button[aria-label="Move fallback 2 up"]',
+		);
+		await view.until(() => client.requests.filter(r => r.t === "session.set_fallback_chain").length === 2);
+		expect(client.requests.filter(r => r.t === "session.set_fallback_chain").at(-1)).toEqual({
+			t: "session.set_fallback_chain",
+			sessionId: "s",
+			key: "default",
+			chain: ["a/small", "b/other:low"],
+		});
+
+		// Add a fallback to `smol`.
+		await view.click('[data-role=smol] button[title="Add retry fallback model for Fast"]');
+		await view.type('input[name="fallback-model-filter"]', "big");
+		await view.click('[data-testid="fallback-editor"] .chip-option');
+		await view.click('[data-testid="fallback-editor"] .btn--primary');
+		await view.until(() => client.requests.filter(r => r.t === "session.set_fallback_chain").length === 3);
+		expect(client.requests.filter(r => r.t === "session.set_fallback_chain").at(-1)).toEqual({
+			t: "session.set_fallback_chain",
+			sessionId: "s",
+			key: "smol",
+			chain: ["a/big"],
+		});
+
+		// Remove the single fallback on `a/*` clears that chain key.
+		await view.click('[data-fallback-key="a/*"] button[aria-label="Remove fallback b/*"]');
+		await view.until(() => client.requests.filter(r => r.t === "session.set_fallback_chain").length === 4);
+		expect(client.requests.filter(r => r.t === "session.set_fallback_chain").at(-1)).toEqual({
+			t: "session.set_fallback_chain",
+			sessionId: "s",
+			key: "a/*",
+			chain: [],
+		});
+
+		// Create a new model fallback chain via `+ New chain` and pick a wildcard fallback.
+		await view.click(".model-section-head button");
+		await view.type('input[name="chain-key-filter"]', "other");
+		await view.click('[data-testid="new-chain-editor"] .chip-option');
+		const forProviderBtn = view
+			.queryAll('[data-testid="new-chain-editor"] .model-role-save button')
+			.find(b => b.textContent === "For b/*");
+		expect(forProviderBtn).toBeDefined();
+		await view.act(() => forProviderBtn!.click());
+		await view.type('input[name="fallback-model-filter"]', "a/*");
+		await view.click('[data-testid="fallback-editor"] .chip-option');
+		await view.click('[data-testid="fallback-editor"] .btn--primary');
+		await view.until(() => client.requests.filter(r => r.t === "session.set_fallback_chain").length === 5);
+		expect(client.requests.filter(r => r.t === "session.set_fallback_chain").at(-1)).toEqual({
+			t: "session.set_fallback_chain",
+			sessionId: "s",
+			key: "b/*",
+			chain: ["a/*"],
+		});
 		await view.unmount();
 	});
 
@@ -134,8 +274,8 @@ describe("ModelHub", () => {
 		}
 		const client = new ManyClient("ws://x/ws");
 		const view = await dom.mount(hub(client, [], { n: 0 }));
-		await view.until(() => view.queryAll(".model-role").length === 3);
-		await view.click("[data-role=slow] button[aria-expanded]");
+		await view.until(() => view.queryAll("[data-role]").length === 3);
+		await view.click("[data-role=slow] .model-role-actions button");
 		await view.type("input[name=role-model-filter]", "z/m");
 		expect(view.queryAll("[data-role=slow] .chip-option")).toHaveLength(300);
 		await view.type("input[name=role-model-filter]", "z/m299");

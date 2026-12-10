@@ -360,6 +360,11 @@ export interface ModelRolesWire {
 	roles: ModelRoleWire[];
 	/** omp's `cycleOrder`: the roles its quick switch steps through. */
 	cycle: string[];
+	/**
+	 * omp's `retry.fallbackChains`: ordered fallback selectors (`provider/id[:thinking]` or `provider/*`), keyed by a
+	 * role name, a model selector (`provider/id`), or a provider wildcard (`provider/*`).
+	 */
+	fallbackChains?: Record<string, string[]>;
 }
 
 /**
@@ -768,6 +773,12 @@ export type ClientMessage =
 	 * layer still decides the role in the session's directory. Does not change the session's own model.
 	 */
 	| { t: "session.set_role"; reqId: string; sessionId: string; role: string; selector: string | null }
+	/**
+	 * Replaces the `retry.fallbackChains` entry for `key` (a role name, `provider/id`, or `provider/*`) in omp's global
+	 * settings; an empty `chain` clears the key. Acks `{ warning? }` when another settings layer still decides it in the
+	 * session's directory.
+	 */
+	| { t: "session.set_fallback_chain"; reqId: string; sessionId: string; key: string; chain: string[] }
 	/** Manual compaction. Acks when it ends; every client sees it through the `compaction` events either way. */
 	| { t: "session.compact"; reqId: string; sessionId: string; instructions?: string }
 	/**

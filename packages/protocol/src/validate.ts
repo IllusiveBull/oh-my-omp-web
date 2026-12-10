@@ -223,6 +223,28 @@ function parseClientRecord(raw: Rec): ClientMessage {
 			if (!/^[\w-]+$/.test(role)) throw new Error('session.set_role: "role" must be a role name');
 			return { t: "session.set_role", reqId, sessionId: str(raw, "sessionId"), role, selector };
 		}
+		case "session.set_fallback_chain": {
+			const key = str(raw, "key");
+			const isRoleKey = /^[\w-]+$/.test(key);
+			const isModelOrWildcardKey =
+				key.includes("/") && !/\s/.test(key) && !key.startsWith("/") && !key.endsWith("/");
+			if (!isRoleKey && !isModelOrWildcardKey) {
+				throw new Error(
+					'session.set_fallback_chain: "key" must be a role name, model selector, or provider wildcard',
+				);
+			}
+			const chain = raw.chain;
+			if (!Array.isArray(chain) || chain.some(entry => typeof entry !== "string" || entry.trim() === "")) {
+				throw new Error('session.set_fallback_chain: "chain" must be an array of non-empty selectors');
+			}
+			return {
+				t: "session.set_fallback_chain",
+				reqId,
+				sessionId: str(raw, "sessionId"),
+				key,
+				chain: chain as string[],
+			};
+		}
 		case "session.compact":
 			return {
 				t: "session.compact",

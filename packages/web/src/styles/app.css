@@ -1100,6 +1100,68 @@ ol.uireq-text {
 .model-hub .mono {
 	font-family: var(--font-mono);
 }
+.model-fallbacks {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 6px 0 2px 12px;
+	padding: 0 0 0 12px;
+	border-left: 2px solid var(--border);
+	list-style: none;
+}
+.model-fallback-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	padding: 2px 0;
+}
+.model-fallback-label {
+	flex: 0 0 auto;
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+	color: var(--fg-faint);
+}
+.model-fallback-selector {
+	flex: 1 1 160px;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.model-fallback-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.model-chains-section {
+	margin-top: 14px;
+}
+.model-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--border);
+}
+.model-section-head h3 {
+	margin: 0;
+	font-size: var(--fs-sm);
+	font-weight: 600;
+	color: var(--fg-muted);
+}
+.model-chain-key {
+	flex: 1 1 200px;
+	min-width: 0;
+	font-size: var(--fs-sm);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.model-chains-empty {
+	padding: 8px 0 2px;
+	font-size: var(--fs-sm);
+}
 
 /* Images attached to the draft; each is an [Image #N] marker in the text. */
 .composer-images {

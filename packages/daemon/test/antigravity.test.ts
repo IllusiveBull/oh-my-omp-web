@@ -1467,6 +1467,7 @@ describe("Antigravity transcripts, discovery, StoredSession and SessionManager",
 		expect(created.backend).toBe("antigravity");
 		expect(await manager.roles(created.id)).toEqual({ roles: [], cycle: [] });
 		await expect(manager.setRole(created.id, "default", "x/y")).rejects.toThrow(/roles/i);
+		await expect(manager.setFallbackChain(created.id, "default", ["x/y"])).rejects.toThrow(/roles/i);
 
 		const resumed = await manager.resume("conv-disk-1", false);
 		expect(resumed.backend).toBe("antigravity");
