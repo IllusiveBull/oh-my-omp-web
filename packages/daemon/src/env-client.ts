@@ -392,6 +392,11 @@ export class EnvClient {
 				const warning = await manager.setRole(msg.sessionId, msg.role, msg.selector);
 				return warning === undefined ? undefined : { warning };
 			}
+			case "session.set_fallback_chain": {
+				this.#assertNotSwitching(msg.sessionId);
+				const warning = await manager.setFallbackChain(msg.sessionId, msg.key, msg.chain);
+				return warning === undefined ? undefined : { warning };
+			}
 			case "session.compact":
 				await this.#session(msg.sessionId).compact(msg.instructions);
 				return undefined;

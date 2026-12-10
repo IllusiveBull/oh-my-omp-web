@@ -235,6 +235,15 @@ export class SessionManager {
 		return this.#roles.write(session.info.cwd, role, selector);
 	}
 
+	/** Replaces a `retry.fallbackChains` entry in omp's global settings; a warning when the session's project overrides it. */
+	setFallbackChain(id: string, key: string, chain: string[]): Promise<string | undefined> {
+		const session = this.get(id);
+		if (!session.capabilities.roles) {
+			return Promise.reject(new Error("This session backend does not use omp model roles."));
+		}
+		return this.#roles.writeFallbackChain(session.info.cwd, key, chain);
+	}
+
 	/** Fires when this daemon starts hosting a session (created, resumed or forked). Returns the unsubscribe. */
 	onHosted(listener: (session: HostedSession) => void): () => void {
 		this.#hostedListeners.add(listener);

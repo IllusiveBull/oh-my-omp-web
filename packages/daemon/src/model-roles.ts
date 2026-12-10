@@ -14,6 +14,11 @@ export interface ModelRoleStore {
 	 * Returns a warning when another layer still decides the effective value in `cwd`.
 	 */
 	write(cwd: string, role: string, selector: string | null): Promise<string | undefined>;
+	/**
+	 * Replaces the `retry.fallbackChains` entry for `key` (a role name, `provider/id`, or `provider/*`) in the global
+	 * settings; an empty `chain` clears the key. Returns a warning when another layer still decides it in `cwd`.
+	 */
+	writeFallbackChain(cwd: string, key: string, chain: string[]): Promise<string | undefined>;
 }
 
 type RunConfig = (args: string[], cwd: string) => Promise<unknown>;
@@ -47,6 +52,18 @@ function stringRecord(value: unknown): Record<string, string> {
 	return out;
 }
 
+function stringArrayRecord(value: unknown): Record<string, string[]> {
+	const out: Record<string, string[]> = {};
+	if (isRecord(value)) {
+		for (const [k, v] of Object.entries(value)) {
+			if (!Array.isArray(v)) continue;
+			const entries = v.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "");
+			if (entries.length > 0) out[k] = entries;
+		}
+	}
+	return out;
+}
+
 /** `omp config get <key> --json` → its `value`. */
 async function getValue(run: RunConfig, key: string, cwd: string): Promise<unknown> {
 	const result = await run(["get", key], cwd);
@@ -69,19 +86,22 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 	let generation = 0;
 
 	const fetchRoles = async (cwd: string): Promise<ModelRolesWire> => {
-		const [assigned, cycle, { MODEL_ROLE_IDS, MODEL_ROLES }] = await Promise.all([
+		const [assigned, cycle, fallbackChains, { MODEL_ROLE_IDS, MODEL_ROLES }] = await Promise.all([
 			getValue(run, "modelRoles", cwd).then(stringRecord),
 			getValue(run, "cycleOrder", cwd),
+			getValue(run, "retry.fallbackChains", cwd).then(stringArrayRecord),
 			// Names and sections of the built-in roles; loaded on first use only.
 			import("@oh-my-pi/pi-coding-agent/config/model-roles"),
 		]);
 		// As the hub orders them: built-in chat roles, then roles only the cycle order or an assignment names. The
 		// non-chat kinds (image, web search, speech, …) take models the session's model list does not carry.
-		const ids: string[] = MODEL_ROLE_IDS.filter(
-			id => MODEL_ROLES[id].section === "chat" && !MODEL_ROLES[id].hidden,
-		);
+		const ids: string[] = MODEL_ROLE_IDS.filter(id => MODEL_ROLES[id].section === "chat" && !MODEL_ROLES[id].hidden);
 		const builtIn = new Set<string>(MODEL_ROLE_IDS);
-		const extra = [...(Array.isArray(cycle) ? cycle : []), ...Object.keys(assigned)];
+		const extra = [
+			...(Array.isArray(cycle) ? cycle : []),
+			...Object.keys(assigned),
+			...Object.keys(fallbackChains).filter(key => !key.includes("/")),
+		];
 		for (const id of extra) if (typeof id === "string" && !builtIn.has(id) && !ids.includes(id)) ids.push(id);
 		const names: Record<string, string> = Object.fromEntries(MODEL_ROLE_IDS.map(id => [id, MODEL_ROLES[id].name]));
 		const colors: Record<string, string> = Object.fromEntries(
@@ -90,6 +110,7 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 		return {
 			roles: ids.map(id => ({ id, name: names[id] ?? id, color: colors[id], selector: assigned[id] })),
 			cycle: Array.isArray(cycle) ? cycle.filter((id): id is string => typeof id === "string") : [],
+			fallbackChains,
 		};
 	};
 
@@ -126,6 +147,24 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 			const effective = stringRecord(await getValue(run, "modelRoles", cwd))[role];
 			if (effective === (selector ?? undefined)) return undefined;
 			return `Saved to the global settings, but in this project ${role} is ${effective ?? "unset"} (project settings or a --config overlay decide it).`;
+		},
+
+		async writeFallbackChain(cwd, key, chain) {
+			// Read-modify-write of the global layer's own value, so chains set in other layers are not copied into it.
+			const layer = await run(["list", "--scope", "global"], cwd);
+			const entry = isRecord(layer) ? layer["retry.fallbackChains"] : undefined;
+			const chains = stringArrayRecord(isRecord(entry) ? entry.value : undefined);
+			const cleaned = [...new Set(chain.map(s => s.trim()).filter(Boolean))];
+			if (cleaned.length === 0) delete chains[key];
+			else chains[key] = cleaned;
+			await run(["set", "retry.fallbackChains", JSON.stringify(chains)], cwd);
+			generation++;
+			cache.clear();
+			inflight.clear();
+			const effective = stringArrayRecord(await getValue(run, "retry.fallbackChains", cwd))[key] ?? [];
+			const same = effective.length === cleaned.length && effective.every((v, i) => v === cleaned[i]);
+			if (same) return undefined;
+			return `Saved to the global settings, but in this project ${key} fallbacks are ${effective.length > 0 ? effective.join(" → ") : "unset"} (project settings or a --config overlay decide it).`;
 		},
 	};
 }
