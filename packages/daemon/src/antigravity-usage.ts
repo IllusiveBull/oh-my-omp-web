@@ -199,7 +199,7 @@ function makeQuotaLimit(
 	label: string,
 	remainingFraction: number | undefined,
 	resetTime: string | undefined,
-	options: { windowId?: string; windowLabel?: string; durationMs?: number; description?: string } = {},
+	options: { windowId?: string; windowLabel?: string; durationMs?: number } = {},
 ): UsageLimitWire | undefined {
 	if (remainingFraction === undefined || !Number.isFinite(remainingFraction)) return undefined;
 	const usedFraction = 1 - Math.max(0, Math.min(1, remainingFraction));
@@ -215,7 +215,6 @@ function makeQuotaLimit(
 		usedFraction,
 		status: statusOf(usedFraction),
 		unit: "percent",
-		...(options.description ? { notes: [options.description] } : {}),
 	};
 }
 
@@ -283,11 +282,12 @@ export function parseAntigravityQuotaSummary(response: unknown, requestedAt: num
 							: (group.displayName ?? bucketId);
 			const windowLabel =
 				windowId === "weekly" ? "Weekly" : windowId === "5h" ? "5-hour" : (bucketDisplayName ?? "Quota");
+			// The bucket's description ("You have used some of your weekly limit, it will fully refresh in …") only
+			// restates the bar and its reset, so it is not shown.
 			const limit = makeQuotaLimit(bucketId, `${family} · ${windowLabel}`, remainingFraction, resetTime, {
 				windowId,
 				windowLabel,
 				durationMs,
-				description,
 			});
 			if (limit) limits.set(limit.id, limit);
 		}
