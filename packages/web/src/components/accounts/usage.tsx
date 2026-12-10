@@ -1,7 +1,7 @@
 import type { UsageReportWire, UsageWire } from "@omp-web/protocol";
 import { Eye, EyeOff, RefreshCw, Sparkles } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { barWidth, limitText, percent } from "../../lib/accounts";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { barWidth, limitText, loadHidePrivate, percent, setHidePrivate, subscribeHidePrivate } from "../../lib/accounts";
 import { formatCountdown } from "../../lib/time";
 import { Moment } from "../moment";
 
@@ -66,13 +66,33 @@ interface Props {
 	children: ReactNode;
 	now: number;
 	onRefresh(): Promise<string | null>;
-	/** Masks emails, account ids and organizations, e.g. while sharing the screen. */
-	hidePrivate: boolean;
-	onToggleHidePrivate(): void;
+}
+
+/** Whether emails, account ids and organizations are masked (e.g. while sharing the screen); shared by every view. */
+export function useHidePrivate(): boolean {
+	return useSyncExternalStore(subscribeHidePrivate, loadHidePrivate);
+}
+
+/** The Hide/Show toggle for {@link useHidePrivate}. */
+export function HidePrivateButton({ iconSize = 14 }: { iconSize?: number }): ReactNode {
+	const hidePrivate = useHidePrivate();
+	return (
+		<button
+			type="button"
+			className="btn btn--small btn--ghost"
+			data-action="hide-private"
+			aria-pressed={hidePrivate}
+			title={hidePrivate ? "Show emails, account ids and organizations" : "Hide emails, account ids and organizations"}
+			onClick={() => setHidePrivate(!hidePrivate)}
+		>
+			{hidePrivate ? <EyeOff size={iconSize} aria-hidden="true" /> : <Eye size={iconSize} aria-hidden="true" />}
+			{hidePrivate ? "Show" : "Hide"}
+		</button>
+	);
 }
 
 /** Shared account/usage card; refresh failures leave the last reported limits visible. */
-export function UsageSection({ usage, children, now, onRefresh, hidePrivate, onToggleHidePrivate }: Props): ReactNode {
+export function UsageSection({ usage, children, now, onRefresh }: Props): ReactNode {
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	return (
@@ -95,21 +115,7 @@ export function UsageSection({ usage, children, now, onRefresh, hidePrivate, onT
 					<RefreshCw size={14} aria-hidden="true" />
 					{busy ? "Refreshing…" : "Refresh"}
 				</button>
-				<button
-					type="button"
-					className="btn btn--small btn--ghost"
-					data-action="hide-private"
-					aria-pressed={hidePrivate}
-					title={
-						hidePrivate
-							? "Show emails, account ids and organizations"
-							: "Hide emails, account ids and organizations"
-					}
-					onClick={onToggleHidePrivate}
-				>
-					{hidePrivate ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-					{hidePrivate ? "Show" : "Hide"}
-				</button>
+				<HidePrivateButton />
 				{usage && usage.fetchedAt !== null && (
 					<span className="acct-head-note" title="The broker caches provider queries for about five minutes.">
 						updated <Moment at={usage.fetchedAt} now={now} />
@@ -170,28 +176,6 @@ export function SavedResets({
 				</>
 			)}
 		</p>
-	);
-}
-
-/**
- * The account's secondary lines: provider-reported, non-secret metadata (organization, plan, saved resets).
- * `hidePrivate` leaves out the organization.
- */
-export function AccountMeta({
-	report,
-	now,
-	hidePrivate,
-}: {
-	report: UsageReportWire | null;
-	now: number;
-	hidePrivate: boolean;
-}): ReactNode {
-	const facts = [!hidePrivate && report?.orgName, report?.planType && `plan: ${report.planType}`].filter(Boolean);
-	return (
-		<>
-			{facts.length > 0 && <p className="acct-meta">{facts.join(" · ")}</p>}
-			<SavedResets report={report} now={now} />
-		</>
 	);
 }
 

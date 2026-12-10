@@ -169,13 +169,34 @@ export function accountsAttention(broker: BrokerStatus | null, machines: readonl
 	return "ok";
 }
 
-/** Accounts page toggle that masks emails, account ids and organizations (e.g. while sharing the screen). */
+/** Accounts page and usage menu toggle that masks emails, account ids and organizations (e.g. while sharing the screen). */
 export const HIDE_PRIVATE_KEY = "omp-web.accounts.hide-private";
+
+const hidePrivateListeners = new Set<() => void>();
+/** The choice for this page when storage is unavailable. */
+let hidePrivateFallback = false;
 
 export function loadHidePrivate(): boolean {
 	try {
 		return localStorage.getItem(HIDE_PRIVATE_KEY) === "1";
 	} catch {
-		return false; // storage unavailable: start shown
+		return hidePrivateFallback;
 	}
+}
+
+/** Stores the choice and tells every subscriber (the Accounts page and the usage menu follow one toggle). */
+export function setHidePrivate(next: boolean): void {
+	hidePrivateFallback = next;
+	try {
+		if (next) localStorage.setItem(HIDE_PRIVATE_KEY, "1");
+		else localStorage.removeItem(HIDE_PRIVATE_KEY);
+	} catch {
+		// Keep the choice for this page when storage is unavailable.
+	}
+	for (const listener of hidePrivateListeners) listener();
+}
+
+export function subscribeHidePrivate(listener: () => void): () => void {
+	hidePrivateListeners.add(listener);
+	return () => hidePrivateListeners.delete(listener);
 }

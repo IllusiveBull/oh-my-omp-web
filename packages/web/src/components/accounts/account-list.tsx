@@ -3,7 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { unmatchedReports, usageForAccount } from "../../lib/accounts";
 import { Moment } from "../moment";
-import { AccountMeta, LimitBars, ProviderCapacity } from "./usage";
+import { LimitBars, ProviderCapacity, SavedResets } from "./usage";
 
 interface Props {
 	accounts: readonly AccountWire[];
@@ -115,10 +115,7 @@ export function AccountList({
 												</button>
 											)}
 										</div>
-										<AccountMeta report={report} now={now} hidePrivate={hidePrivate} />
-										{!hidePrivate && report?.identity && report.identity !== account.label && (
-											<p className="acct-meta">Usage reported for {report.identity}</p>
-										)}
+										<SavedResets report={report} now={now} />
 										{report ? (
 											<LimitBars report={report} now={now} />
 										) : (
@@ -158,7 +155,7 @@ export function AccountList({
 											<span className="acct-chip">not assigned to a stored account</span>
 										</span>
 									</div>
-									<AccountMeta report={report} now={now} hidePrivate={hidePrivate} />
+									<SavedResets report={report} now={now} />
 									<LimitBars report={report} now={now} />
 								</li>
 							))}

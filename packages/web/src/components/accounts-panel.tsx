@@ -1,7 +1,6 @@
 import type { Ack, AccountWire, LoginFlowWire, LoginProviderWire, MachineSummary } from "@omp-web/protocol";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { HIDE_PRIVATE_KEY, loadHidePrivate } from "../lib/accounts";
 import { disabledMessage } from "../lib/terminal";
 import { parseRoute, routeHash, type TerminalRef } from "../lib/route";
 import { antigravityEntries, usageOf } from "../lib/usage";
@@ -12,7 +11,7 @@ import { AntigravityCard, AntigravityUsageList } from "./accounts/antigravity-ca
 import { BrokerCard } from "./accounts/broker-card";
 import { LoginFlowCard } from "./accounts/login-flow";
 import { ProviderList } from "./accounts/providers";
-import { UsageSection } from "./accounts/usage";
+import { UsageSection, useHidePrivate } from "./accounts/usage";
 
 interface Props {
 	client: DaemonClient;
@@ -45,17 +44,7 @@ function tooSoon(data: unknown): number | null {
  */
 export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal = showTerminal }: Props): ReactNode {
 	const [now, setNow] = useState(() => Date.now());
-	const [hidePrivate, setHidePrivate] = useState(loadHidePrivate);
-	const toggleHidePrivate = (): void => {
-		const next = !hidePrivate;
-		setHidePrivate(next);
-		try {
-			if (next) localStorage.setItem(HIDE_PRIVATE_KEY, "1");
-			else localStorage.removeItem(HIDE_PRIVATE_KEY);
-		} catch {
-			// Keep the choice for this page when storage is unavailable.
-		}
-	};
+	const hidePrivate = useHidePrivate();
 	const store = usageOf(client);
 	const machineUsage = useSyncExternalStore(store.subscribe, store.getSnapshot).antigravity;
 	const latestMachines = useRef(machines);
@@ -157,13 +146,7 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 				/>
 			)}
 			{(!disabled || agyAvailable) && (
-				<UsageSection
-					usage={disabled ? null : usage}
-					now={now}
-					onRefresh={refreshUsage}
-					hidePrivate={hidePrivate}
-					onToggleHidePrivate={toggleHidePrivate}
-				>
+				<UsageSection usage={disabled ? null : usage} now={now} onRefresh={refreshUsage}>
 					{!disabled && (
 						<AccountList
 							accounts={accounts.accounts}
