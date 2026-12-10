@@ -157,6 +157,28 @@ export function findAntigravityTranscript(sessionDir: string): string | undefine
 	return undefined;
 }
 
+/**
+ * Marks a brain directory as a `/btw` fork (see `forkAntigravityConversation`): a throwaway copy of a session that the
+ * session list never shows, even when cleaning it up failed.
+ */
+export const ANTIGRAVITY_BTW_MARKER = ".omp-web-btw";
+
+/** `<brain>/<id>/.system_generated/subagents`: agy's record of each sub-agent the conversation spawned, as `<id>.json`. */
+export function antigravitySubagentRegistry(sessionDir: string): string {
+	return join(sessionDir, ".system_generated", "subagents");
+}
+
+/** Conversation ids of the sub-agents the conversation in `sessionDir` spawned. */
+export function antigravitySubagentIds(sessionDir: string): string[] {
+	let names: string[];
+	try {
+		names = readdirSync(antigravitySubagentRegistry(sessionDir));
+	} catch {
+		return [];
+	}
+	return names.filter(name => name.endsWith(".json")).map(name => name.slice(0, -".json".length));
+}
+
 /** Reads optional metadata (`metadata.json` / `session.json` / `conversation.json`) beside a transcript. */
 function readDirMetadata(sessionDir: string): { cwd?: string; title?: string; model?: string } {
 	for (const name of ["metadata.json", "session.json", "conversation.json"]) {
@@ -586,10 +608,14 @@ export interface ScanAntigravityOptions {
  * Discovers Antigravity sessions by merging:
  * 1. Disk transcripts under `<brainDir>/<sessionId>/.system_generated/logs/transcript.jsonl` (or `transcript.jsonl`), and
  * 2. Sessions recorded in `AntigravitySessionRegistry` (so newly created or ACP-stored sessions always appear with their `cwd` and title).
+ *
+ * agy runs each sub-agent as a conversation of its own, beside its parent's: those are left out (the parent session's
+ * Agents panel shows them), and so are `/btw` forks.
  */
 export function scanAntigravityConversations(options: ScanAntigravityOptions = {}): Conversation[] {
 	const registry = options.registry;
 	const byId = new Map<string, Conversation>();
+	const subagentIds = new Set<string>();
 	const dirs = options.brainDirs
 		? options.brainDirs
 		: options.sessionDir
@@ -614,6 +640,8 @@ export function scanAntigravityConversations(options: ScanAntigravityOptions = {
 				continue;
 			}
 			if (!dirStat.isDirectory()) continue;
+			for (const childId of antigravitySubagentIds(dir)) subagentIds.add(childId);
+			if (existsSync(join(dir, ANTIGRAVITY_BTW_MARKER))) continue;
 			const transcriptPath = findAntigravityTranscript(dir);
 			if (!transcriptPath) continue;
 			let fileStat;
@@ -655,12 +683,13 @@ export function scanAntigravityConversations(options: ScanAntigravityOptions = {
 			});
 		}
 	}
+	for (const id of subagentIds) byId.delete(id);
 
 	// 2. Include sessions recorded in the daemon registry that do not yet have a scanned brain transcript.
 	// Skip empty sessions (no messages and no preview) just like omp's `foldConversations` drops empty files.
 	if (registry) {
 		for (const rec of registry.all()) {
-			if (byId.has(rec.id)) continue;
+			if (byId.has(rec.id) || subagentIds.has(rec.id)) continue;
 			const transcriptPath = rec.transcriptPath && existsSync(rec.transcriptPath) ? rec.transcriptPath : "";
 			const parsed = transcriptPath ? loadAntigravityTranscript(transcriptPath) : null;
 			const preview = parsed?.preview ?? rec.preview;

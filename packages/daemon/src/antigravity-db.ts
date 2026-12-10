@@ -220,7 +220,7 @@ interface UsageCandidate {
  * Opens an Antigravity SQLite DB read-only. Cleanly-closed WAL databases without a `-shm` sidecar fail with
  * `SQLITE_CANTOPEN` under plain `readonly: true`; falling back to `immutable=1` reads them safely without touching disk.
  */
-function openReadonlySqlite(dbPath: string): Database | null {
+export function openReadonlySqlite(dbPath: string): Database | null {
 	const tryOpen = (uri: string): Database | null => {
 		let db: Database | undefined;
 		try {
