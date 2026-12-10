@@ -56,7 +56,7 @@ import {
 	antigravityModelCost,
 	antigravityTurnUsage,
 } from "./antigravity-pricing";
-import { extractReadLineRange, pathFromInput, readLocalFileFallback } from "./antigravity-read";
+import { extractReadLineRange, pathFromInput, readLocalFileFallback, stripLeadingDriveSlash } from "./antigravity-read";
 import { posixQuote } from "./login-kinds";
 import type { RpcSource, SideChannelFrame } from "./rpc-source";
 
@@ -469,7 +469,7 @@ function extractToolContent(content: unknown, rawOutput: unknown): { text: strin
 			} else if (item.type === "diff" && typeof item.path === "string") {
 				const oldText = typeof item.oldText === "string" ? item.oldText : "";
 				const newText = typeof item.newText === "string" ? item.newText : "";
-				parts.push(`Edited ${item.path}${oldText || newText ? `\n${newText}` : ""}`);
+				parts.push(`Edited ${stripLeadingDriveSlash(item.path)}${oldText || newText ? `\n${newText}` : ""}`);
 			} else if (item.type === "terminal" && typeof item.terminalId === "string") {
 				parts.push(`[terminal ${item.terminalId}]`);
 			} else if (item.type === "text" && typeof item.text === "string") {
@@ -533,6 +533,10 @@ function normalizeToolName(kind: unknown, title: unknown, rawInput: unknown): st
 	return "tool";
 }
 
+function normalizeToolTitle(title: string | undefined): string | undefined {
+	return title?.replace(/(^|\s)\/([A-Za-z]:[\\/])/g, "$1$2");
+}
+
 function normalizeArgs(rawInput: unknown, locations: unknown): Record<string, unknown> {
 	const args: Record<string, unknown> = isRecord(rawInput) ? { ...rawInput } : {};
 	if (!isRecord(rawInput) && rawInput !== undefined && rawInput !== null) args.input = rawInput;
@@ -546,6 +550,9 @@ function normalizeArgs(rawInput: unknown, locations: unknown): Record<string, un
 	if (typeof args.path !== "string" || args.path.length === 0) {
 		const resolved = locationPath ?? (isRecord(rawInput) ? pathFromInput(rawInput) : undefined);
 		if (resolved) args.path = resolved;
+	}
+	if (typeof args.path === "string" && args.path.length > 0) {
+		args.path = stripLeadingDriveSlash(args.path);
 	}
 	if (typeof args.command !== "string" && typeof args.CommandLine === "string" && args.CommandLine.length > 0) {
 		args.command = args.CommandLine;
@@ -1404,7 +1411,7 @@ export class AntigravityAcpSource implements RpcSource {
 
 	#onToolCall(update: Record<string, unknown>): void {
 		const toolCallId = typeof update.toolCallId === "string" ? update.toolCallId : `acp_tool_${++this.#entrySeq}`;
-		const title = typeof update.title === "string" ? update.title : undefined;
+		const title = normalizeToolTitle(typeof update.title === "string" ? update.title : undefined);
 		const rawInput = update.rawInput ?? update.args;
 		const toolName = normalizeToolName(update.kind, title, rawInput);
 		const args = normalizeArgs(rawInput, update.locations);
@@ -1464,7 +1471,7 @@ export class AntigravityAcpSource implements RpcSource {
 			if (!tracked) return;
 		}
 		const rawInput = update.rawInput ?? update.args;
-		if (typeof update.title === "string" && update.title) tracked.title = update.title;
+		if (typeof update.title === "string" && update.title) tracked.title = normalizeToolTitle(update.title);
 		if (rawInput !== undefined || update.locations !== undefined) {
 			tracked.args = { ...tracked.args, ...normalizeArgs(rawInput, update.locations) };
 		}
