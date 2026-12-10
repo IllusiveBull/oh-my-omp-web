@@ -97,7 +97,8 @@ export type TerminalTheme = Record<string, string>;
 
 /**
  * The xterm theme from the page's design tokens: background `--bg-inset`, foreground `--fg`, cursor `--accent`,
- * selection `--selected`, the palette from `--term-ansi-0` … `--term-ansi-15`. `read` returns a custom property's value.
+ * selection `--selected`, the palette from `--term-ansi-0` … `--term-ansi-15`. `read` returns a custom property's value
+ * as `#rrggbb[aa]` (xterm parses neither `light-dark()` nor a translucent color in any other notation).
  * A property that is not set is left out, so xterm keeps its own default for it.
  */
 export function themeFromTokens(read: (name: string) => string): TerminalTheme {
