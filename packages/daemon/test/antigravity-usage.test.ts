@@ -97,9 +97,9 @@ describe("parseAntigravityQuotaSummary", () => {
 			status: "ok",
 			resetsAt: Date.parse("2026-10-21T13:29:53Z"),
 			durationMs: 5 * 3600_000,
-			notes: ["5h window active"],
 		});
 		expect(limits[0]!.usedFraction).toBeCloseTo(0.15, 5);
+		expect(limits[0]!.notes).toBeUndefined(); // the description only restates the bar and its reset
 		expect(limits[1]).toMatchObject({ label: "Gemini · Weekly", status: "warning" });
 		expect(limits[2]).toMatchObject({ label: "Gemini Argon · 5-hour", status: "exhausted", usedFraction: 1 });
 		expect(limits[3]).toMatchObject({ label: "Claude & GPT (shared) · 5-hour", usedFraction: 0 });
