@@ -118,6 +118,15 @@ describe("resolveToolPath", () => {
 			path: "src/a.ts",
 			line: 5,
 		});
+		expect(resolveToolPath("/C:/Users/me/repo/.agents/hooks.json", win)).toEqual({
+			root: "C:\\Users\\me\\repo",
+			path: ".agents/hooks.json",
+		});
+		expect(resolveToolPath("/c:/users/ME/repo/src/a.ts:5", win)).toEqual({
+			root: "C:\\Users\\me\\repo",
+			path: "src/a.ts",
+			line: 5,
+		});
 		expect(resolveToolPath("src\\b.ts", win)).toEqual({ root: "C:\\Users\\me\\repo", path: "pkg/src/b.ts" });
 		expect(resolveToolPath("..\\x.ts", win)).toEqual({ root: "C:\\Users\\me\\repo", path: "x.ts" });
 		expect(resolveToolPath("D:\\data\\proj\\y.ts", win)).toEqual({ root: "D:/data/proj", path: "y.ts" });

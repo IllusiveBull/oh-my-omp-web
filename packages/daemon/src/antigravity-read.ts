@@ -1,6 +1,6 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { sniff } from "./file-text";
@@ -68,7 +68,15 @@ export function extractReadLineRange(args: Record<string, unknown>): {
 	};
 }
 
-export function resolveLocalPath(rawPath: string, cwd: string): string {
+/**
+ * Strips a leading `/` before a Windows drive letter (`/C:/foo` → `C:/foo`), which `agy acp` emits in tool
+ * locations and titles on Windows.
+ */
+export function stripLeadingDriveSlash(rawPath: string): string {
+	return /^\/[A-Za-z]:[\\/]/.test(rawPath) ? rawPath.slice(1) : rawPath;
+}
+
+export function resolveLocalPath(rawPath: string, cwd: string, platform: NodeJS.Platform = process.platform): string {
 	let target = rawPath.trim();
 	if (/^file:/i.test(target)) {
 		try {
@@ -77,9 +85,13 @@ export function resolveLocalPath(rawPath: string, cwd: string): string {
 			// Fall through with original string.
 		}
 	}
+	const pathApi = platform === "win32" ? win32 : posix;
+	if (platform === "win32") {
+		target = stripLeadingDriveSlash(target);
+	}
 	if (target === "~") return homedir();
-	if (target.startsWith("~/") || target.startsWith("~\\")) return resolve(homedir(), target.slice(2));
-	return isAbsolute(target) ? target : resolve(cwd, target);
+	if (target.startsWith("~/") || target.startsWith("~\\")) return pathApi.resolve(homedir(), target.slice(2));
+	return pathApi.isAbsolute(target) ? target : pathApi.resolve(cwd, target);
 }
 
 /**

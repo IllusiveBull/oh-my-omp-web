@@ -44,9 +44,11 @@ interface Absolute {
 /** Top-level directories that macOS makes links into `/private`. */
 const MAC_LINKS = new Set(["var", "tmp", "etc"]);
 const DRIVE = /^([A-Za-z]):(?:[\\/]|$)/;
+const SLASH_DRIVE = /^\/([A-Za-z]:[\\/])/;
 const UNC = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)(?:[\\/]|$)/;
 
-const isWindowsPath = (text: string): boolean => DRIVE.test(text) || UNC.test(text);
+const stripDriveSlash = (text: string): string => (SLASH_DRIVE.test(text) ? text.slice(1) : text);
+const isWindowsPath = (text: string): boolean => DRIVE.test(stripDriveSlash(text)) || UNC.test(text);
 const isAbsolutePath = (text: string): boolean => text.startsWith("/") || isWindowsPath(text);
 
 /**
@@ -65,9 +67,10 @@ function applySegments(base: readonly string[], parts: readonly string[]): strin
 }
 
 function parseAbsolute(text: string): Absolute | null {
-	const drive = DRIVE.exec(text);
+	const normalized = stripDriveSlash(text);
+	const drive = DRIVE.exec(normalized);
 	if (drive) {
-		const segs = applySegments([], text.slice(2).split(/[\\/]+/));
+		const segs = applySegments([], normalized.slice(2).split(/[\\/]+/));
 		return segs && { prefix: `${drive[1]!.toUpperCase()}:`, segs, fold: true };
 	}
 	const unc = UNC.exec(text);

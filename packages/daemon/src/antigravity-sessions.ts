@@ -17,6 +17,7 @@ import {
 	pathFromInput,
 	readLocalFileFallback,
 	readLocalImageAttachment,
+	stripLeadingDriveSlash,
 } from "./antigravity-read";
 import type { Conversation } from "./session-index";
 
@@ -294,6 +295,9 @@ function normalizeTranscriptToolArgs(rawArgs: unknown): Record<string, unknown> 
 	if (typeof args.path !== "string" || args.path.length === 0) {
 		const resolved = pathFromInput(args);
 		if (resolved) args.path = resolved;
+	}
+	if (typeof args.path === "string" && args.path.length > 0) {
+		args.path = stripLeadingDriveSlash(args.path);
 	}
 	if (typeof args.command !== "string" && typeof args.CommandLine === "string" && args.CommandLine.length > 0) {
 		args.command = args.CommandLine;
