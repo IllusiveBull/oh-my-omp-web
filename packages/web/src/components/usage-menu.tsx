@@ -1,13 +1,13 @@
 import type { MachineSummary, UsageLimitWire } from "@omp-web/protocol";
 import { ArrowRight, Gauge, RefreshCw, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { barWidth, loadHidePrivate, percent, usageForAccount } from "../lib/accounts";
+import { barWidth, percent, usageForAccount } from "../lib/accounts";
 import { formatResetAt } from "../lib/time";
 import { peakLimit, providerName, type UsageEntry, usageEntries, usageOf, usageTone } from "../lib/usage";
 import { useNow } from "../lib/use-now";
 import type { AuthViewState, DaemonClient } from "../store/daemon-client";
 import { SignInChip } from "./accounts/antigravity-card";
-import { limitLabel, SavedResets } from "./accounts/usage";
+import { HidePrivateButton, limitLabel, SavedResets, useHidePrivate } from "./accounts/usage";
 import { ChipMenu } from "./chip-menu";
 
 interface Props {
@@ -140,7 +140,7 @@ function UsagePanel({
 	onSeeAll(): void;
 }): ReactNode {
 	const now = useNow(true, 30_000);
-	const hidePrivate = useMemo(loadHidePrivate, []);
+	const hidePrivate = useHidePrivate();
 	const broker = auth.broker;
 	const brokerNote =
 		broker && broker.phase !== "disabled" && broker.phase !== "running"
@@ -162,6 +162,7 @@ function UsagePanel({
 					<RefreshCw size={13} aria-hidden="true" />
 					{pending ? "Refreshing…" : "Refresh"}
 				</button>
+				<HidePrivateButton iconSize={13} />
 				<button type="button" className="btn btn--small btn--ghost" onClick={onSeeAll}>
 					See all <ArrowRight size={13} aria-hidden="true" />
 				</button>

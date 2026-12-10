@@ -434,7 +434,7 @@ describe("AccountsPanel: usage", () => {
 		],
 	};
 
-	test("usage and unassigned reports share the account card, grouped by provider with metadata", async () => {
+	test("usage and unassigned reports share the account card, grouped by provider", async () => {
 		const client = new RecordingClient("ws://x/ws");
 		const view = await mountPanel(client, auth({ usage }));
 		const bars = view.queryAll("[data-account='anthropic#3'] [data-limit]");
@@ -444,8 +444,6 @@ describe("AccountsPanel: usage", () => {
 		expect(bars[0]!.textContent).toContain("42%");
 		expect(bars[1]!.textContent).toContain("93%");
 		expect(bars[0]!.textContent).not.toContain("5 Hour · 5 Hour"); // the window label is already in the label
-		expect(view.query("[data-account='anthropic#3']")?.textContent).toContain("Example Organization");
-		expect(view.query("[data-account='anthropic#3']")?.textContent).toContain("plan: max");
 		expect(view.query("[data-account='anthropic#3']")?.textContent).toContain("2 saved resets · 1 usable now");
 		// One account per window: pooled capacity would only repeat its bars.
 		expect(view.query("[data-provider='anthropic'] [data-role='capacity']")).toBeNull();
@@ -496,9 +494,7 @@ describe("AccountsPanel: usage", () => {
 			},
 		});
 		expect(view.query("[data-account='github-copilot#4'] [data-limit='c']")).not.toBeNull();
-		expect(view.query("[data-account='github-copilot#4']")?.textContent).toContain(
-			"Usage reported for donuts-fuxiangyu",
-		);
+		expect(view.query("[data-account='github-copilot#4']")?.textContent).not.toContain("Usage reported for");
 		expect(view.query("[data-usage-provider='github-copilot']")).toBeNull();
 		await view.unmount();
 	});
@@ -526,11 +522,9 @@ describe("AccountsPanel: usage", () => {
 			expect(card()).not.toContain(secret);
 		expect(view.query("[data-account='anthropic#3'] .acct-account-name")?.textContent).toBe("OAuth #3");
 		expect(view.queryAll("[data-account='anthropic#3'] [data-limit]")).toHaveLength(2);
-		expect(card()).toContain("plan: max");
 		expect(view.query("[data-action='hide-private']")?.getAttribute("aria-pressed")).toBe("true");
 		await view.click("[data-action='hide-private']");
 		expect(card()).toContain("me@example.invalid");
-		expect(card()).toContain("Example Organization");
 		await view.unmount();
 	});
 
