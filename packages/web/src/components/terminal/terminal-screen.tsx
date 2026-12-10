@@ -72,7 +72,27 @@ export function TerminalScreen({
 		const element = host.current;
 		if (!element) return;
 		const root = document.documentElement;
-		const token = (name: string): string => getComputedStyle(root).getPropertyValue(name);
+		const rootStyle = getComputedStyle(root);
+		const token = (name: string): string => rootStyle.getPropertyValue(name);
+		// xterm cannot take the color tokens as they are: they are `light-dark(…)` pairs (only an element's computed
+		// `color` resolves them, against its color-scheme), and its canvas parser rejects any color that is not opaque
+		// (`--bg-inset` is not), falling back to its own black theme. A hidden probe resolves a token, a 1×1 canvas
+		// turns it into `#rrggbb[aa]`, which xterm parses itself.
+		const probe = document.createElement("span");
+		probe.hidden = true;
+		element.appendChild(probe);
+		const probeStyle = getComputedStyle(probe);
+		const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+		const color = (name: string): string => {
+			if (token(name).trim() === "" || !pixel) return "";
+			probe.style.color = `var(${name})`;
+			pixel.clearRect(0, 0, 1, 1);
+			pixel.fillStyle = probeStyle.color;
+			pixel.fillRect(0, 0, 1, 1);
+			const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+			const hex = (n: number | undefined): string => (n ?? 0).toString(16).padStart(2, "0");
+			return `#${hex(r)}${hex(g)}${hex(b)}${a === 255 ? "" : hex(a)}`;
+		};
 		const listed = terminals.getSnapshot().machines[machine]?.terminals.find(t => t.id === id);
 		const known = listed ?? terminals.preferredSize;
 		const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -84,7 +104,7 @@ export function TerminalScreen({
 			fontSize: 13,
 			cols: known.cols,
 			rows: known.rows,
-			theme: themeFromTokens(token),
+			theme: themeFromTokens(color),
 		});
 		const fit = new FitAddon();
 		xterm.loadAddon(fit);
@@ -148,7 +168,7 @@ export function TerminalScreen({
 		element.addEventListener("click", focus);
 
 		const applyTheme = (): void => {
-			xterm.options.theme = themeFromTokens(token);
+			xterm.options.theme = themeFromTokens(color);
 		};
 		const themeObserver = new MutationObserver(applyTheme);
 		themeObserver.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
@@ -184,6 +204,7 @@ export function TerminalScreen({
 			xterms.delete(id);
 			term.current = null;
 			xterm.dispose();
+			probe.remove();
 		};
 	}, [terminals, machine, id]);
 
