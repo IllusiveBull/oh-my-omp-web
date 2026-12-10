@@ -74,6 +74,16 @@ interface Flow {
 
 const MAX_PROGRESS = 8;
 const USAGE_TIMEOUT_MS = 30_000;
+/**
+ * Disable causes omp writes for its own bookkeeping (a log out, a newer sign-in of the same account, a duplicate row):
+ * nothing went wrong and nobody needs to sign in again, so they stay out of the "needs signing in again" list.
+ */
+const HOUSEKEEPING_CAUSES: Record<string, true> = {
+	"deleted by user": true,
+	"replaced by newer credential": true,
+	"replaced by oauth login": true,
+	"deduplicated duplicate credential": true,
+};
 const EMPTY_ACCOUNTS: AuthAccountsWire = {
 	providers: null,
 	accounts: [],
@@ -506,6 +516,7 @@ export class AuthService implements AuthPort {
 		const out: DisabledAccountWire[] = [];
 		for (const row of body.disabled) {
 			if (!isRecord(row) || typeof row.provider !== "string" || typeof row.cause !== "string") continue;
+			if (Object.hasOwn(HOUSEKEEPING_CAUSES, row.cause)) continue;
 			const label =
 				[row.email, row.accountId, `credential #${String(row.id)}`].find(v => typeof v === "string" && v !== "") ??
 				"credential";
@@ -777,7 +788,8 @@ export class AuthService implements AuthPort {
 		if (!account) throw new Error("that account is not in the list (reload it): nothing was removed");
 		const process = await this.#ensureProcess();
 		const result = await process.logout(providerId, credentialId);
-		await this.#refreshAccounts();
+		// The usage reports still carry the removed account; without a fetch it lingers as an unassigned report.
+		await Promise.all([this.#refreshAccounts(), this.#fetchUsage().catch(() => {})]);
 		return result;
 	}
 }

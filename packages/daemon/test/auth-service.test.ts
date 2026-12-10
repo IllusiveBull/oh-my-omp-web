@@ -869,6 +869,23 @@ describe("logging out", () => {
 			"sign-in is in progress",
 		);
 	});
+
+	test("the logged-out account leaves the usage and does not show as needing a new sign-in", async () => {
+		const rig = makeRig();
+		rig.world.signedIn("anthropic");
+		rig.world.usage = {
+			generatedAt: 5,
+			reports: [{ provider: "anthropic", fetchedAt: 5, limits: [], metadata: { email: "user1@example.invalid" } }],
+		};
+		const a = new Browser(rig);
+		await openAccounts(rig, a);
+		await until(() => (a.latest("auth.usage")?.reports.length ?? 0) === 1);
+		rig.world.usage = { generatedAt: 6, reports: [] };
+		rig.world.disabled = [{ id: 1, provider: "anthropic", type: "oauth", cause: "deleted by user", disabledAtMs: 6 }];
+		await a.send({ t: "auth.logout", providerId: "anthropic", credentialId: 1 });
+		expect(a.latest("auth.usage").reports).toEqual([]);
+		expect(a.latest("auth.accounts").disabled).toEqual([]);
+	});
 });
 
 describe("usage", () => {
