@@ -579,8 +579,9 @@ export class HostedSession implements SessionHandle {
 
 	/**
 	 * A read of a sub-agent's transcript: from `fromByte` to the end, the page before `beforeByte`, or (neither) the
-	 * latest page, so a long transcript opens at its end without carrying all of it. The daemon reads the file itself once
-	 * it knows the path (omp's frames name it); otherwise omp resolves `agentId` and returns everything from `fromByte`.
+	 * latest page, so a long transcript opens at its end without carrying all of it. The daemon reads an omp transcript
+	 * itself once it knows the path (omp's frames name it); otherwise the source resolves `agentId` and returns everything
+	 * from `fromByte` (an Antigravity transcript is in agy's own format, so its source always reads it).
 	 */
 	async agentTranscript(
 		agentId: string,
@@ -593,7 +594,7 @@ export class HostedSession implements SessionHandle {
 		const tracked = this.#subagents.get(agentId);
 		const file =
 			tracked?.progress?.sessionFile ?? tracked?.lifecycle?.sessionFile ?? this.#transcriptFiles.get(agentId);
-		if (file) {
+		if (file && this.#backend === "omp") {
 			return position.fromByte !== undefined
 				? readTranscriptForward(file, position.fromByte)
 				: readTranscriptPage(file, position.beforeByte);
@@ -647,7 +648,8 @@ export class HostedSession implements SessionHandle {
 	 * scan that started after the call has finished.
 	 */
 	#rescanTree(): Promise<void> {
-		if (!this.#capabilities.subagents) return Promise.resolve();
+		// The tree is omp's transcript layout; an Antigravity source reports its sub-agents' spend itself.
+		if (!this.#capabilities.subagents || this.#backend !== "omp") return Promise.resolve();
 		this.#treeDirty = true;
 		this.#treeScan ??= (async () => {
 			const before = this.#treeCost;

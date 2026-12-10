@@ -1,3 +1,4 @@
+import { basename, dirname, join } from "node:path";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { ModelInfo } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
 import type {
@@ -47,6 +48,8 @@ import {
 	type AntigravityConversationUsage,
 } from "./antigravity-db";
 import { loadAntigravityTranscript } from "./antigravity-sessions";
+import { AntigravityBtw } from "./antigravity-btw";
+import { AntigravitySubagents } from "./antigravity-subagents";
 import {
 	antigravityCallCostUsd,
 	antigravityModelContextWindow,
@@ -220,6 +223,8 @@ const PROVIDER_NAME = "antigravity";
 const WAKE_SETTLE_MS = 1_500;
 /** Quiet time that ends such a run without a closing model call; a later update simply starts another one. */
 const WAKE_IDLE_MS = 60_000;
+/** How often the sub-agents are re-read from disk while a client watches them. */
+const SUBAGENT_POLL_MS = 1_500;
 
 const ZERO_USAGE = {
 	input: 0,
@@ -668,6 +673,30 @@ export class AntigravityAcpSource implements RpcSource {
 	#pendingSteers: PendingSteer[] = [];
 	#abortRequested = false;
 
+	/** Sub-agents agy ran for this session, read from disk (see {@link AntigravitySubagents}). */
+	#subagents = new AntigravitySubagents(Date.now());
+	#subagentListeners = new Set<(payload: RpcSubagentProgressFrame["payload"]) => void>();
+	/** Re-reads the sub-agents while a client watches them. */
+	#subagentTimer: ReturnType<typeof setInterval> | undefined;
+	#btwRecordListeners = new Set<(record: RpcBtwHistoryRecord) => void>();
+	#btwDeltaListeners = new Set<(frame: RpcBtwDeltaFrame) => void>();
+	readonly #btw = new AntigravityBtw({
+		request: (method, params, timeoutMs) => this.#request(method, params, timeoutMs),
+		notify: (method, params) => this.#notify(method, params),
+		session: () => ({
+			sessionId: this.#sessionId,
+			cwd: this.options.cwd,
+			dbPath: this.#conversationDb(),
+			leafId: this.#leafId,
+		}),
+		onRecord: record => {
+			for (const listener of this.#btwRecordListeners) listener(record);
+		},
+		onDelta: frame => {
+			for (const listener of this.#btwDeltaListeners) listener(frame);
+		},
+	});
+
 	#exited = false;
 	#stopping = false;
 
@@ -817,13 +846,39 @@ export class AntigravityAcpSource implements RpcSource {
 		return modelId ? antigravityModelContextWindow(modelId) : undefined;
 	}
 
-	#seedUsageFromDb(): void {
-		if (!this.#sessionId) return;
-		const dbPath = findAntigravityConversationDb(this.#sessionId, {
+	#conversationDb(): string | undefined {
+		if (!this.#sessionId) return undefined;
+		return findAntigravityConversationDb(this.#sessionId, {
 			transcriptPath: this.options.transcriptPath,
 			conversationsDirs: this.options.conversationsDirs,
 			env: this.options.env,
 		});
+	}
+
+	/** This session's brain directory (`<brain>/<id>`), where agy lists the sub-agents it spawned. */
+	#sessionDir(): string | undefined {
+		if (!this.#sessionId) return undefined;
+		if (this.options.transcriptPath) {
+			for (let dir = dirname(this.options.transcriptPath); dirname(dir) !== dir; dir = dirname(dir)) {
+				if (basename(dir) === this.#sessionId) return dir;
+			}
+		}
+		const db = this.#conversationDb();
+		return db ? join(dirname(dirname(db)), "brain", this.#sessionId) : undefined;
+	}
+
+	/** Publishes the sub-agents that changed since the last call. */
+	#pollSubagents(): void {
+		const dir = this.#sessionDir();
+		if (!dir) return;
+		for (const payload of this.#subagents.changed(dir, Date.now())) {
+			for (const listener of this.#subagentListeners) listener(payload);
+		}
+	}
+
+	#seedUsageFromDb(): void {
+		if (!this.#sessionId) return;
+		const dbPath = this.#conversationDb();
 		if (!dbPath) return;
 		const dbUsage = readAntigravityConversationUsage(dbPath);
 		if (!dbUsage) return;
@@ -1029,6 +1084,22 @@ export class AntigravityAcpSource implements RpcSource {
 
 	#handlePermissionRequest(rpcId: number | string, params: unknown): void {
 		const rec = isRecord(params) ? params : {};
+		if (typeof rec.sessionId === "string" && this.#btw.owns(rec.sessionId)) {
+			// A side question only answers: whatever it tries to run is refused.
+			const options = Array.isArray(rec.options) ? rec.options.filter(isRecord) : [];
+			const reject = options.find(opt => typeof opt.kind === "string" && opt.kind.startsWith("reject"));
+			this.#writeJson({
+				jsonrpc: "2.0",
+				id: rpcId,
+				result: {
+					outcome:
+						typeof reject?.optionId === "string"
+							? { outcome: "selected", optionId: reject.optionId }
+							: { outcome: "cancelled" },
+				},
+			});
+			return;
+		}
 		const toolCall = isRecord(rec.toolCall) ? rec.toolCall : undefined;
 		const rawOptions = Array.isArray(rec.options) ? rec.options : [];
 
@@ -1100,6 +1171,10 @@ export class AntigravityAcpSource implements RpcSource {
 
 	#handleElicitation(rpcId: number | string, params: unknown): void {
 		const rec = isRecord(params) ? params : {};
+		if (typeof rec.sessionId === "string" && this.#btw.owns(rec.sessionId)) {
+			this.#writeJson({ jsonrpc: "2.0", id: rpcId, result: { action: "decline" } });
+			return;
+		}
 		if (rec.mode !== "form") {
 			this.#writeJson({
 				jsonrpc: "2.0",
@@ -1126,6 +1201,12 @@ export class AntigravityAcpSource implements RpcSource {
 		if (method !== "session/update" || !isRecord(params)) return;
 		const update = isRecord(params.update) ? params.update : null;
 		if (!update || typeof update.sessionUpdate !== "string") return;
+		// One agy process can serve several sessions (the `/btw` forks): only this session's updates are its own.
+		const own = this.#sessionId || this.options.resumeSessionId;
+		if (typeof params.sessionId === "string" && own && params.sessionId !== own) {
+			if (this.#btw.owns(params.sessionId)) this.#btw.update(params.sessionId, update);
+			return;
+		}
 
 		const kind = update.sessionUpdate;
 		if (kind === "agent_thought_chunk" || kind === "agent_message_chunk" || kind === "tool_call")
@@ -1687,6 +1768,9 @@ export class AntigravityAcpSource implements RpcSource {
 	#handleExit(reason: string): void {
 		if (this.#exited) return;
 		this.#exited = true;
+		clearInterval(this.#subagentTimer);
+		this.#subagentTimer = undefined;
+		this.#btw.remove();
 		for (const pending of this.#pendingRpc.values()) {
 			if (pending.timer) clearTimeout(pending.timer);
 			pending.reject(new Error(reason));
@@ -1726,12 +1810,18 @@ export class AntigravityAcpSource implements RpcSource {
 	};
 	onSubagentLifecycle: RpcSource["onSubagentLifecycle"] = (
 		_listener: (payload: RpcSubagentLifecycleFrame["payload"]) => void,
-	) => {};
-	onSubagentProgress: RpcSource["onSubagentProgress"] = (
-		_listener: (payload: RpcSubagentProgressFrame["payload"]) => void,
-	) => {};
-	onBtwRecord: RpcSource["onBtwRecord"] = (_listener: (record: RpcBtwHistoryRecord) => void) => {};
-	onBtwDelta: RpcSource["onBtwDelta"] = (_listener: (frame: RpcBtwDeltaFrame) => void) => {};
+	) => {
+		// agy's sub-agents are read from disk: every change arrives as progress.
+	};
+	onSubagentProgress: RpcSource["onSubagentProgress"] = listener => {
+		this.#subagentListeners.add(listener);
+	};
+	onBtwRecord: RpcSource["onBtwRecord"] = listener => {
+		this.#btwRecordListeners.add(listener);
+	};
+	onBtwDelta: RpcSource["onBtwDelta"] = listener => {
+		this.#btwDeltaListeners.add(listener);
+	};
 	onExit: RpcSource["onExit"] = listener => {
 		this.#exitListeners.add(listener);
 	};
@@ -2273,39 +2363,54 @@ export class AntigravityAcpSource implements RpcSource {
 		for (const listener of this.#sideListeners) listener({ type: "session_info_update" });
 	}
 
-	async setSubagentSubscription(_level: RpcSubagentSubscriptionLevel): Promise<void> {
-		// No-op: ACP does not expose omp subagent streams.
+	/** agy reports nothing about sub-agents over ACP: while watched, their registry and transcripts are polled. */
+	async setSubagentSubscription(level: RpcSubagentSubscriptionLevel): Promise<void> {
+		clearInterval(this.#subagentTimer);
+		this.#subagentTimer = undefined;
+		if (level === "off" || this.#exited) return;
+		this.#subagentTimer = setInterval(() => this.#pollSubagents(), SUBAGENT_POLL_MS);
 	}
 
-	async btw(): Promise<RpcBtwHistoryRecord> {
-		throw new Error("Antigravity ACP sessions do not support /btw side questions");
+	async btw(question: string, recordId?: string): Promise<RpcBtwHistoryRecord> {
+		return this.#btw.ask(question, recordId);
 	}
 
-	async cancelBtw(): Promise<boolean> {
-		return false;
+	async cancelBtw(recordId?: string): Promise<boolean> {
+		return this.#btw.cancel(recordId);
 	}
 
 	async getBtwHistory(): Promise<readonly RpcBtwHistoryRecord[]> {
-		return [];
+		return this.#btw.history();
 	}
 
 	async getSubagents(): Promise<RpcSubagentSnapshot[]> {
-		return [];
+		const dir = this.#sessionDir();
+		if (!dir) return [];
+		const now = Date.now();
+		// The snapshot is what the watcher starts from: later polls publish only what changes after it.
+		this.#subagents.reset();
+		this.#subagents.changed(dir, now);
+		return this.#subagents.list(dir, now);
 	}
 
 	async goal(): Promise<never> {
 		throw new Error("Antigravity ACP sessions do not support /goal mode");
 	}
 
-	async getSubagentMessages(): Promise<RpcSubagentMessagesResult> {
-		throw new Error("Antigravity ACP sessions do not expose sub-agent transcripts");
+	async getSubagentMessages(subagentId: string, fromByte: number): Promise<RpcSubagentMessagesResult> {
+		const dir = this.#sessionDir();
+		if (dir) this.#subagents.list(dir, Date.now());
+		return this.#subagents.transcript(subagentId, fromByte, this.options.cwd);
 	}
 
 	async stop(): Promise<void> {
 		this.#stopping = true;
 		this.#followUpQueue = [];
 		clearTimeout(this.#wakeTimer);
+		clearInterval(this.#subagentTimer);
+		this.#subagentTimer = undefined;
 		const sessionCaps = this.#agentCapabilities.sessionCapabilities;
+		if (!this.#exited) await this.#btw.close();
 		if (this.#sessionId && !this.#exited && isRecord(sessionCaps) && isRecord(sessionCaps.close)) {
 			// Stops this session's subagents and background tasks (dev servers, …), which a tree kill can miss.
 			await this.#request("session/close", { sessionId: this.#sessionId }, 1500).catch(() => {});
@@ -2323,8 +2428,11 @@ export class AntigravityAcpSource implements RpcSource {
 			} catch {
 				// Process already exited.
 			}
+			// agy holds the `/btw` forks' files open until its process is gone.
+			await Promise.race([this.#child.exited.catch(() => {}), Bun.sleep(3_000)]);
 		}
 		this.#exited = true;
+		this.#btw.remove();
 	}
 }
 

@@ -1,4 +1,4 @@
-import { defaultCapabilities, type GitStatus, type SessionBackend, type SessionStatus } from "@omp-web/protocol";
+import type { GitStatus, SessionBackend, SessionStatus } from "@omp-web/protocol";
 import {
 	lazy,
 	type ReactNode,
@@ -217,7 +217,6 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					: null))
 			: null;
 	const filesBlocked = "Pick a project and worktree in the sidebar.";
-	const sessionCaps = defaultCapabilities(info?.backend ?? "omp");
 	const hasSelected = selected !== null;
 	const hasWorktree = Boolean(context.machine && context.worktree);
 	const blocked = useMemo<Partial<Record<DockTab, string>>>(() => {
@@ -225,16 +224,13 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		if (!hasSelected) {
 			next.agents = "Open a session to see its sub-agents.";
 			next.btw = "Open a session to ask it a side question.";
-		} else {
-			if (!sessionCaps.subagents) next.agents = "Sub-agents are not available for Antigravity sessions.";
-			if (!sessionCaps.btw) next.btw = "BTW side questions are not available for Antigravity sessions.";
 		}
 		if (!hasWorktree) {
 			next.files = filesBlocked;
 			next.changes = filesBlocked;
 		}
 		return next;
-	}, [hasSelected, hasWorktree, sessionCaps.btw, sessionCaps.subagents]);
+	}, [hasSelected, hasWorktree]);
 
 	// The session's own tabs are drawn by its view (which holds their state), through a portal into this element.
 	const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null);

@@ -344,6 +344,18 @@ async function handlePrompt(id: number, params: any) {
 		return;
 	}
 
+	if (text.includes("FOREIGN_UPDATE")) {
+		// Another session served by the same agy process (a /btw fork) streams at the same time.
+		send({
+			jsonrpc: "2.0",
+			method: "session/update",
+			params: { sessionId: "agy-other", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "LEAKED" } } },
+		});
+		sendUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Own reply." } });
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+		return;
+	}
+
 	if (text.includes("SLOW_TURN")) {
 		sendUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working..." } });
 		await new Promise<void>(resolve => {
@@ -656,7 +668,7 @@ describe("Antigravity ACP RPC end-to-end", () => {
 
 			// 5. Capability guards for unsupported omp-only commands, and Antigravity /context report
 			await expect(session.compact()).rejects.toThrow(/compaction/i);
-			await expect(session.btw("side")).rejects.toThrow(/btw/i);
+			await expect(session.btw("side")).rejects.toThrow(/not saved this conversation/);
 			await expect(session.goal("create", { objective: "x" })).rejects.toThrow(/goal/i);
 			const contextReport = await session.context();
 			expect(contextReport).toContain("Context window: 100000 tokens");
@@ -855,6 +867,36 @@ describe("Antigravity ACP RPC end-to-end", () => {
 		const session = await HostedSession.attach({ source, cwd: dir });
 		await session.close();
 		expect(readFileSync(join(dir, "session-closed.txt"), "utf8")).toBe("agy-sess-new");
+	});
+
+	test("updates for another session of the same agy process stay out of this session's transcript", async () => {
+		const dir = tempDir("agy-foreign-");
+		writeFakeAgy(dir);
+		const source = new AntigravityAcpSource({
+			binaryPath: process.execPath,
+			args: [join(dir, "fake-agy.ts"), "acp"],
+			cwd: dir,
+		});
+		await source.start();
+		const session = await HostedSession.attach({ source, cwd: dir });
+		try {
+			const events: SessionEvent[] = [];
+			const sub = session.subscribe(batch => events.push(...batch.map(item => item.ev)), 0, undefined);
+			await session.prompt("FOREIGN_UPDATE");
+			const deadline = Date.now() + 5_000;
+			while (!events.some(e => e.k === "prompt_result")) {
+				if (Date.now() > deadline) throw new Error("timed out waiting for the reply");
+				await Bun.sleep(10);
+			}
+			await session.whenSynced();
+			const { entries } = await source.getEntries();
+			const text = JSON.stringify(entries);
+			expect(text).toContain("Own reply.");
+			expect(text).not.toContain("LEAKED");
+			sub.unsubscribe();
+		} finally {
+			await session.close();
+		}
 	});
 
 	test("a command left running past the reply keeps the session working until agy's own follow-up run ends", async () => {

@@ -267,9 +267,8 @@ describe("Antigravity web UI", () => {
 			expect(mounted.query(".send-mode")).not.toBeNull();
 			expect(mounted.query('button[aria-label="Steer"]')).not.toBeNull();
 
-			// Never asks daemon for omp roles or subagents
+			// Never asks daemon for omp roles
 			expect(requests.some(r => r.t === "session.roles")).toBe(false);
-			expect(requests.some(r => r.t === "session.agents")).toBe(false);
 		} finally {
 			await mounted.unmount();
 		}
@@ -280,8 +279,8 @@ describe("Antigravity web UI", () => {
 			reason: "Environment switching is not supported for Antigravity sessions",
 		});
 		const agyCommands = withWebCommands([], caps).map(c => c.name);
-		expect(agyCommands).toEqual(["new", "queue", "copy", "loop", "exit"]);
-		expect(parseWebCommand("/btw hi", [], caps)).toBeNull();
+		expect(agyCommands).toEqual(["new", "btw", "queue", "copy", "hub", "loop", "exit"]);
+		expect(parseWebCommand("/btw hi", [], caps)).toEqual({ name: "btw", args: "hi" });
 		expect(parseWebCommand("/goal ship", [], caps)).toBeNull();
 		expect(parseWebCommand("/queue next", [], caps)).toEqual({ name: "queue", args: "next" });
 	});
