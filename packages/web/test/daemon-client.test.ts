@@ -705,6 +705,50 @@ describe("DaemonClient read reports", () => {
 		]);
 		client.close();
 	});
+
+	test("markUnread suppresses re-read while open, and allows reading again after release and reopen", async () => {
+		const { client, socket } = await reading();
+		const first = client.reportRead("m1", session(100), true);
+		socket.ackAll();
+		expect(await first).toBe(true);
+
+		const unreadReq = client.markUnread("m1", session(100));
+		expect(socket.requests("unread")).toEqual([{ t: "unread", reqId: expect.any(String), m: "m1", sessionId: "a" }]);
+		socket.ackAll();
+		expect((await unreadReq).ok).toBe(true);
+
+		// Gateway pushes the updated unread flag while the session is still open.
+		socket.deliver({
+			t: "sessions",
+			m: "m1",
+			sessions: [gatewaySession({ id: "a", modifiedAt: 100, unread: true })],
+		});
+		// Staying on the session does not immediately re-report read.
+		expect(await client.reportRead("m1", session(100), true)).toBe(false);
+
+		// Leaving and coming back clears the suppression so reading works again.
+		client.release("m1", "a");
+		client.open("m1", "a");
+		socket.ackAll();
+		await flush();
+		socket.deliverSnapshot("m1", "a", 41, 1);
+		const second = client.reportRead("m1", session(100), true);
+		socket.ackAll();
+		expect(await second).toBe(true);
+		expect(socket.requests("read")).toHaveLength(2);
+		client.close();
+	});
+
+	test("markRead explicitly sends a read frame even without an open replica", async () => {
+		const { client, socket } = connect();
+		const req = client.markRead("m1", session(200));
+		expect(socket.requests("read")).toEqual([
+			{ t: "read", reqId: expect.any(String), m: "m1", sessionId: "a", seq: 0, epoch: undefined, modifiedAt: 200 },
+		]);
+		socket.ackAll();
+		expect((await req).ok).toBe(true);
+		client.close();
+	});
 });
 
 describe("DaemonClient sub-agent panel", () => {

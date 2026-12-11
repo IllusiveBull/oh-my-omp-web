@@ -310,6 +310,7 @@ describe("SessionList", () => {
 describe("SessionList: New session", () => {
 	class RecordingClient extends DaemonClient {
 		requests: { machine: string; request: ClientRequest }[] = [];
+		unreadOps: { kind: "unread" | "read"; machine: string; id: string; modifiedAt: number }[] = [];
 		answer: Ack = { t: "ack", reqId: "", ok: true, data: { sessionId: "new1" } };
 		/** When set, requests wait for the test to release them. */
 		hold: Promise<void> | null = null;
@@ -317,6 +318,20 @@ describe("SessionList: New session", () => {
 		finished = 0;
 		override request(machine: string, request: ClientRequest): Promise<Ack> {
 			this.requests.push({ machine, request });
+			return (this.hold ?? Promise.resolve()).then(() => {
+				this.finished++;
+				return this.answer;
+			});
+		}
+		override markUnread(machine: string, info: Pick<GatewaySessionInfo, "id" | "modifiedAt">): Promise<Ack> {
+			this.unreadOps.push({ kind: "unread", machine, id: info.id, modifiedAt: info.modifiedAt });
+			return (this.hold ?? Promise.resolve()).then(() => {
+				this.finished++;
+				return this.answer;
+			});
+		}
+		override markRead(machine: string, info: Pick<GatewaySessionInfo, "id" | "modifiedAt">): Promise<Ack> {
+			this.unreadOps.push({ kind: "read", machine, id: info.id, modifiedAt: info.modifiedAt });
 			return (this.hold ?? Promise.resolve()).then(() => {
 				this.finished++;
 				return this.answer;
@@ -376,28 +391,36 @@ describe("SessionList: New session", () => {
 		return r;
 	};
 	const button = (view: Mounted) => view.query(".side-section .side-new-button")!;
-	/** Asks to close a session's row and confirms it. */
+	/** Opens a row's `...` action menu and clicks the named action. */
+	const openRowMenu = async (view: Mounted, id: string): Promise<void> => {
+		await view.click(`.side-item[data-session="${id}"] .side-menu-btn`);
+	};
+	const clickRowAction = async (view: Mounted, id: string, action: string): Promise<void> => {
+		await openRowMenu(view, id);
+		await view.click(`.side-item[data-session="${id}"] [data-action="${action}"]`);
+	};
+	/** Closes a hosted session from its `...` menu. */
 	const closeRow = async (view: Mounted, id: string): Promise<void> => {
-		await view.click(`.side-item[data-session="${id}"] [aria-label="Close session"]`);
-		await view.click(`.side-item[data-session="${id}"] .env-confirm-yes`);
+		await clickRowAction(view, id, "close");
 	};
 
-	test("rename cancels on a second pencil click or blur, and only submit sends the draft", async () => {
+	test("rename opens from the action menu, cancels on Escape or blur, and only submit sends the draft", async () => {
 		Object.assign(dom.document.documentElement, { dataset: {} });
 		const r = rig();
 		const view = await r.mount({
 			sessions: [gatewaySession({ id: "a", title: "Original" })],
 			selection: { machine: "home", project: "", worktree: "" },
 		});
-		const pencil = '.side-item [aria-label="Rename"]';
-		await view.click(pencil);
+		await clickRowAction(view, "a", "rename");
 		await view.type("input[name=title]", "Discarded");
-		await view.click(pencil);
+		await view.act(() => {
+			view.query("input[name=title]")!.dispatchEvent(Object.assign(makeEvent("keydown"), { key: "Escape" }));
+		});
 		expect(view.query(".side-rename")).toBeNull();
 		expect(view.query(".side-name")?.textContent).toContain("Original");
 		expect(r.client.requests).toEqual([]);
 
-		await view.click(pencil);
+		await clickRowAction(view, "a", "rename");
 		await view.type("input[name=title]", "Also discarded");
 		await view.act(() => {
 			view.query("input[name=title]")!.dispatchEvent(makeEvent("focusout"));
@@ -405,7 +428,7 @@ describe("SessionList: New session", () => {
 		expect(view.query(".side-rename")).toBeNull();
 		expect(r.client.requests).toEqual([]);
 
-		await view.click(pencil);
+		await clickRowAction(view, "a", "rename");
 		await view.type("input[name=title]", "Saved");
 		await view.act(() => {
 			view.query(".side-rename")!.dispatchEvent(makeEvent("submit"));
@@ -604,13 +627,13 @@ describe("SessionList: New session", () => {
 		await closeRow(view, "b");
 		const row = view.query('.side-item[data-session="b"]')!;
 		expect(row.querySelector("[data-testid=session-closing]")?.textContent).toBe("closing…");
-		expect(row.querySelector('[aria-label="Close session"]')).toBeNull();
-		expect(view.query('.side-item[data-session="a"] [aria-label="Close session"]')).not.toBeNull();
+		expect(row.querySelector(".side-menu-btn")).toBeNull();
+		expect(view.query('.side-item[data-session="a"] .side-menu-btn')).not.toBeNull();
 		expect(button(view).hasAttribute("disabled")).toBe(false);
 		release();
 		await view.until(() => r.client.finished > 0);
 		expect(view.query("[data-testid=session-closing]")).toBeNull();
-		expect(view.query('.side-item[data-session="b"] [aria-label="Close session"]')).not.toBeNull();
+		expect(view.query('.side-item[data-session="b"] .side-menu-btn')).not.toBeNull();
 		expect(r.selected).toEqual([]);
 		await view.unmount();
 	});
@@ -645,20 +668,115 @@ describe("SessionList: New session", () => {
 		await view.unmount();
 	});
 
-	test("closing waits for its confirmation; Cancel keeps the session open", async () => {
+	test("delete opens a confirmation popup; Cancel keeps the session, Delete sends session.delete and clears selection", async () => {
 		const r = rig();
 		const view = await r.mount({
-			sessions: [gatewaySession({ id: "a", title: "Busy" })],
+			sessions: [gatewaySession({ id: "a", title: "Old thread" })],
+			selection: { machine: "home", project: "", worktree: "" },
+			selected: { machine: "home", id: "a" },
+		});
+		await clickRowAction(view, "a", "delete");
+		expect(r.client.requests).toEqual([]);
+		const dialog = view.query('[data-testid="session-confirm-dialog"]');
+		expect(dialog).not.toBeNull();
+		expect(dialog?.querySelector('[role="alertdialog"]')).not.toBeNull();
+		expect(dialog?.textContent).toContain("Delete session?");
+		expect(dialog?.textContent).toContain("Old thread");
+
+		await view.click(".confirm-cancel");
+		expect(view.query('[data-testid="session-confirm-dialog"]')).toBeNull();
+		expect(r.client.requests).toEqual([]);
+
+		// Error stays visible inside the popup so the user can retry or cancel.
+		r.client.answer = { t: "ack", reqId: "", ok: false, error: "busy in another omp" };
+		await clickRowAction(view, "a", "delete");
+		await view.click(".confirm-accept");
+		await view.until(() => view.query(".confirm-dialog .form-error") !== null);
+		expect(view.query(".confirm-dialog .form-error")?.textContent).toBe("busy in another omp");
+		expect(r.selected).toEqual([]);
+
+		r.client.answer = { t: "ack", reqId: "", ok: true };
+		await view.click(".confirm-accept");
+		await view.until(() => view.query('[data-testid="session-confirm-dialog"]') === null);
+		expect(r.client.requests).toEqual([
+			{ machine: "home", request: { t: "session.delete", sessionId: "a" } },
+			{ machine: "home", request: { t: "session.delete", sessionId: "a" } },
+		]);
+		expect(r.selected).toEqual([null]);
+		await view.unmount();
+	});
+
+	test("action menu switches between Close and Resume, and prompts in a popup when takeover confirmation is needed", async () => {
+		const r = rig();
+		const view = await r.mount({
+			sessions: [
+				gatewaySession({ id: "live", title: "Live", access: "hosted", phase: "idle" }),
+				gatewaySession({ id: "stored", title: "Stored", access: "free", phase: "stored" }),
+				gatewaySession({ id: "held", title: "Held", access: "held", phase: "stored" }),
+			],
 			selection: { machine: "home", project: "", worktree: "" },
 		});
-		await view.click('.side-item[data-session="a"] [aria-label="Close session"]');
-		expect(r.client.requests).toEqual([]);
-		expect(view.query('.side-item[data-session="a"] .env-confirm-label')?.textContent).toBe("Close Busy?");
-		await view.click('.side-item[data-session="a"] .env-confirm-no');
-		expect(r.client.requests).toEqual([]);
-		expect(view.query(".env-confirm")).toBeNull();
-		await closeRow(view, "a");
-		expect(r.client.requests).toEqual([{ machine: "home", request: { t: "session.close", sessionId: "a" } }]);
+
+		await openRowMenu(view, "live");
+		expect(view.query('.side-item[data-session="live"] [data-action="close"]')).not.toBeNull();
+		expect(view.query('.side-item[data-session="live"] [data-action="resume"]')).toBeNull();
+		await openRowMenu(view, "live"); // close menu
+
+		await openRowMenu(view, "held");
+		expect(view.query('.side-item[data-session="held"] [data-action="resume"]')?.hasAttribute("disabled")).toBe(true);
+		expect(view.query('.side-item[data-session="held"] [data-action="delete"]')?.hasAttribute("disabled")).toBe(true);
+		await openRowMenu(view, "held"); // close menu
+
+		r.client.answer = {
+			t: "ack",
+			reqId: "",
+			ok: false,
+			code: "confirm_takeover",
+			error: "Created outside omp-web.",
+		};
+		await clickRowAction(view, "stored", "resume");
+		await view.until(() => view.query('[data-testid="session-confirm-dialog"]') !== null);
+		expect(view.query(".confirm-dialog")?.textContent).toContain("Created outside omp-web.");
+
+		r.client.answer = { t: "ack", reqId: "", ok: true, data: { sessionId: "stored" } };
+		await view.click(".confirm-accept");
+		await view.until(() => view.query('[data-testid="session-confirm-dialog"]') === null);
+		expect(r.client.requests).toEqual([
+			{ machine: "home", request: { t: "session.resume", sessionId: "stored", confirm: false } },
+			{ machine: "home", request: { t: "session.resume", sessionId: "stored", confirm: true } },
+		]);
+		await view.unmount();
+	});
+
+	test("action menu toggles Mark as unread and Mark as read (even while the machine is offline)", async () => {
+		const r = rig();
+		const offline = machineSummary({ ...home, online: false });
+		const view = await r.mount({
+			machine: offline,
+			sessions: [
+				gatewaySession({ id: "read1", title: "Read", modifiedAt: 100, unread: false }),
+				gatewaySession({ id: "unread1", title: "Unread", modifiedAt: 200, unread: true }),
+			],
+			selection: { machine: "home", project: "", worktree: "" },
+		});
+
+		await openRowMenu(view, "read1");
+		expect(view.query('.side-item[data-session="read1"] [data-action="rename"]')?.hasAttribute("disabled")).toBe(
+			true,
+		);
+		expect(view.query('.side-item[data-session="read1"] [data-action="delete"]')?.hasAttribute("disabled")).toBe(
+			true,
+		);
+		expect(view.query('.side-item[data-session="read1"] [data-action="mark-unread"]')?.hasAttribute("disabled")).toBe(
+			false,
+		);
+		await view.click('.side-item[data-session="read1"] [data-action="mark-unread"]');
+		await clickRowAction(view, "unread1", "mark-read");
+
+		expect(r.client.unreadOps).toEqual([
+			{ kind: "unread", machine: "home", id: "read1", modifiedAt: 100 },
+			{ kind: "read", machine: "home", id: "unread1", modifiedAt: 200 },
+		]);
 		await view.unmount();
 	});
 });

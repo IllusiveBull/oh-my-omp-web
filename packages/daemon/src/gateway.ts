@@ -396,6 +396,11 @@ export class BrowserConn {
 					this.sendGateway({ t: "ack", reqId: message.reqId, ok: true, m: message.m });
 					return;
 				}
+				if (message.t === "unread") {
+					this.gateway.markUnread(message.m, message.sessionId);
+					this.sendGateway({ t: "ack", reqId: message.reqId, ok: true, m: message.m });
+					return;
+				}
 				this.gateway.markRead(message.m, message.sessionId, {
 					seq: message.seq,
 					epoch: message.epoch,
@@ -794,6 +799,14 @@ export class Gateway {
 			this.#broadcast({ t: "sessions", m: machineId, sessions: this.#store.sessions(machineId) });
 		}
 		this.seen(machineId, sessionId);
+	}
+
+	/** A client marked a session as unread; every client's list is re-sent when that changes the unread state. */
+	markUnread(machineId: string, sessionId: string): void {
+		if (!this.#machines.has(machineId)) throw new UnknownSessionError(`unknown machine: ${machineId}`);
+		if (this.#store.markUnread(machineId, sessionId)) {
+			this.#broadcast({ t: "sessions", m: machineId, sessions: this.#store.sessions(machineId) });
+		}
 	}
 
 	/** A client reads or looks at the session: devices that show a notification for it can drop it. */

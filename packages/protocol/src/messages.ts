@@ -730,6 +730,8 @@ export type ClientMessage =
 			permissionMode?: PermissionMode;
 	  }
 	| { t: "session.close"; reqId: string; sessionId: string }
+	/** Stops a hosted session if running and permanently deletes its transcript files from disk. */
+	| { t: "session.delete"; reqId: string; sessionId: string }
 	/**
 	 * Takes over a stored session: starts `omp --resume` on it. Refused while another omp process holds its lease
 	 * (`code: "held"`) and, for sessions this daemon did not create, until `confirm` is true (`code: "confirm_takeover"`).
@@ -941,6 +943,17 @@ export interface ReadMessage {
 }
 
 /**
+ * A client marks a session as unread. The gateway resets the thread's read position and broadcasts the updated
+ * session list so every client shows the unread marker.
+ */
+export interface UnreadMessage {
+	t: "unread";
+	reqId: string;
+	m: string;
+	sessionId: string;
+}
+
+/**
  * Which session this connection is looking at, and whether its page is visible. The gateway does not push-notify a
  * thread that a visible client is looking at. `sessionId: null` = no session open. Acks `{}`.
  */
@@ -955,6 +968,7 @@ export interface ViewMessage {
 export type BrowserMessage =
 	| AddressedMessage
 	| ReadMessage
+	| UnreadMessage
 	| ViewMessage
 	| SessionsHaveMessage
 	| AuthMessage

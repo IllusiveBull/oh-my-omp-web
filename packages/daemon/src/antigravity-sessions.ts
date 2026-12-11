@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type {
 	AssistantContent,
 	AssistantMessage,
@@ -135,6 +135,12 @@ export class AntigravitySessionRegistry {
 			modifiedAt: Date.now(),
 		});
 	}
+
+	delete(id: string): boolean {
+		if (!this.#records.delete(id)) return false;
+		this.#save();
+		return true;
+	}
 }
 
 /** Default locations where Antigravity CLI / ACP stores session brain directories. */
@@ -143,6 +149,38 @@ export function defaultAntigravityBrainDirs(env: Record<string, string | undefin
 	const dirs = [join(home, ".gemini", "antigravity-cli", "brain")];
 	if (env.AGY_SESSION_DIR) dirs.unshift(env.AGY_SESSION_DIR);
 	return [...new Set(dirs)];
+}
+
+/**
+ * Locates the brain directory `<brainRoot>/<sessionId>` for an Antigravity session, from its transcript path or the
+ * configured/default brain roots. Returns `undefined` when none exists on disk.
+ */
+export function findAntigravityBrainDir(
+	sessionId: string,
+	options: { sessionDir?: string; transcriptPath?: string; brainDirs?: readonly string[] } = {},
+): string | undefined {
+	if (!sessionId || sessionId.includes("/") || sessionId.includes("\\") || sessionId.includes("..")) {
+		return undefined;
+	}
+	if (options.transcriptPath) {
+		let dir = dirname(options.transcriptPath);
+		for (let i = 0; i < 4; i++) {
+			if (basename(dir) === sessionId && existsSync(dir)) return dir;
+			const parent = dirname(dir);
+			if (parent === dir) break;
+			dir = parent;
+		}
+	}
+	const roots = options.brainDirs
+		? options.brainDirs
+		: options.sessionDir
+			? [options.sessionDir]
+			: defaultAntigravityBrainDirs();
+	for (const root of roots) {
+		const candidate = join(root, sessionId);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
 }
 
 /** Locates the transcript JSONL file inside a single Antigravity session directory, if present. */

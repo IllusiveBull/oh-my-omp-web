@@ -7,6 +7,7 @@ import {
 	type ReadMessage,
 	type SessionBackend,
 	type UiResponseBody,
+	type UnreadMessage,
 	type ViewMessage,
 } from "./messages";
 import { isFilesMessageType, parseFilesMessage } from "./files";
@@ -144,6 +145,8 @@ function parseClientRecord(raw: Rec): ClientMessage {
 		}
 		case "session.close":
 			return { t: "session.close", reqId, sessionId: str(raw, "sessionId") };
+		case "session.delete":
+			return { t: "session.delete", reqId, sessionId: str(raw, "sessionId") };
 		case "session.resume": {
 			const confirm = raw.confirm;
 			if (confirm !== undefined && typeof confirm !== "boolean") {
@@ -375,7 +378,7 @@ function parseSessionsHave(raw: Rec): SessionsHaveMessage {
 
 export type ParsedBrowserMessage =
 	| { kind: "env"; machine: string; message: ClientMessage }
-	| { kind: "gateway"; message: ReadMessage | ViewMessage }
+	| { kind: "gateway"; message: ReadMessage | UnreadMessage | ViewMessage }
 	| { kind: "lists"; message: SessionsHaveMessage }
 	| { kind: "auth"; message: AuthMessage }
 	| { kind: "handoff"; message: HandoffMessage };
@@ -487,6 +490,12 @@ export function parseBrowserMessage(text: string): ParsedBrowserMessage {
 		return {
 			kind: "gateway",
 			message: { t: "view", reqId: str(raw, "reqId"), m: str(raw, "m"), sessionId, visible: raw.visible },
+		};
+	}
+	if (raw.t === "unread") {
+		return {
+			kind: "gateway",
+			message: { t: "unread", reqId: str(raw, "reqId"), m: str(raw, "m"), sessionId: str(raw, "sessionId") },
 		};
 	}
 	if (raw.t === "read") {
