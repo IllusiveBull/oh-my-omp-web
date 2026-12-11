@@ -116,6 +116,21 @@ describe("FilesView", () => {
 		await mounted.unmount();
 	});
 
+	test("HTML opens in Preview inside a sandbox that allows nothing; Source shows its text", async () => {
+		const fake = sampleTree();
+		fake.texts.set("page.html", ["<script>alert(1)</script>", "<b>bold</b>"]);
+		const mounted = await dom.mount(view(fake, { path: "page.html" }));
+		await mounted.until(() => mounted.query(".files-html") !== null);
+		expect(mounted.query("button[data-view=preview]")?.getAttribute("aria-pressed")).toBe("true");
+		expect(mounted.query(".files-html")?.getAttribute("sandbox")).toBe("");
+
+		await mounted.click("button[data-view=source]");
+		await mounted.until(() => mounted.query(".files-line") !== null);
+		expect(mounted.query(".files-line")?.textContent).toBe("<script>alert(1)</script>");
+		expect(mounted.query(".files-html")).toBeNull();
+		await mounted.unmount();
+	});
+
 	test("a refused deep link shows the daemon's message and its code in the viewer", async () => {
 		const fake = sampleTree();
 		const mounted = await dom.mount(view(fake, { path: "nope.txt" }));

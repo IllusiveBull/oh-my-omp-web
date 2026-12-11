@@ -10,7 +10,7 @@
 - **Key workflows:**
   1. **Session orchestration:** Start, resume, search, rename, and steer agent threads from desktop or mobile; switch models, thinking levels, and model roles (`smol` / `default` / `slow`) mid-thread.
   2. **Approval & input handling:** Respond to tool approvals, forms (`UiRequestDialog`, `FormRequest`), and inline `/btw` queries from anywhere.
-  3. **Code & environment inspection:** Browse repository files with syntax highlighting and Markdown preview (`FilesView`), review staged/unstaged/HEAD diffs, and attach to persistent PTY terminals (`TerminalView`).
+  3. **Code & environment inspection:** Browse repository files with syntax highlighting and Markdown/HTML preview (`FilesView`), review staged/unstaged/HEAD diffs, and attach to persistent PTY terminals (`TerminalView`).
   4. **Cross-machine handoff:** Move idle threads—including uncommitted changes and session history—between worktrees or machines (`SwitchEnvironment`) with prompt-cache forecasts and rollback safety.
   5. **Accounts & quotas:** Monitor provider quotas and sign in once via the `omp auth-broker` (`AccountsPanel`, `UsageMenu`).
   6. **Offline & weak-network resilience:** Read cached transcripts when a remote machine is offline, install as a Home Screen PWA, and receive Web Push notifications.
