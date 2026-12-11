@@ -8,7 +8,7 @@ function opened(hash: string) {
 	const dock = parseRoute(hash).dock;
 	return dock?.tab === "files" ? dock.ref : null;
 }
-import { type FakeDom, installFakeDom } from "./fake-dom";
+import { type FakeDom, FakeEvent, installFakeDom } from "./fake-dom";
 
 let dom: FakeDom;
 const globals = globalThis as unknown as Record<string, unknown>;
@@ -297,6 +297,59 @@ describe("tool card path links", () => {
 
 		await view.click("[id=proc]");
 		expect(asked).toEqual(["local://plan.md", "agent://Gone"]);
+		await view.unmount();
+	});
+
+	test("a Markdown link to a bare path opens in Files; one outside every root is held back and says why; web links are left alone", async () => {
+		fakeLocation.hash = "";
+		const view = await dom.mount(
+			<Host context={ctx} toggled={[]}>
+				<a href="target/sky%20preview.png" id="md-image" target="_blank" rel="noopener">
+					<code>target/sky preview.png</code>
+				</a>
+				<a href="/Users/me/proj/src/c.ts#L7" id="md-line">
+					c.ts
+				</a>
+				<a href="../../../elsewhere/x.png" id="md-outside">
+					x.png
+				</a>
+				<a href="https://example.com/a.png" id="md-web">
+					web
+				</a>
+			</Host>,
+		);
+		await view.click("code");
+		expect(opened(fakeLocation.hash)).toEqual({
+			machine: "home",
+			root: "/Users/me/proj",
+			path: "packages/web/target/sky preview.png",
+		});
+
+		await view.click("[id=md-line]");
+		expect(opened(fakeLocation.hash)).toEqual({ machine: "home", root: "/Users/me/proj", path: "src/c.ts", line: 7 });
+
+		fakeLocation.hash = "";
+		await view.click("[id=md-outside]");
+		expect(view.query("[id=md-outside]")?.getAttribute("data-open-failed")).toBe("true");
+		expect(view.query("[id=md-outside]")?.getAttribute("title")).toBe(
+			"Cannot open ../../../elsewhere/x.png: it is not inside a registered worktree",
+		);
+		await view.click("[id=md-web]");
+		expect(fakeLocation.hash).toBe("");
+		expect(view.query("[id=md-web]")?.hasAttribute("data-open-failed")).toBe(false);
+
+		// A middle click (`auxclick`, no `click`) is held back from opening a tab and opens in Files too.
+		const middle = (selector: string): FakeEvent => {
+			const event = Object.assign(new FakeEvent("auxclick", true), { button: 1 });
+			view.query(selector)?.dispatchEvent(event);
+			return event;
+		};
+		const onImage = middle("code");
+		expect(onImage.defaultPrevented).toBe(true);
+		expect(opened(fakeLocation.hash)?.path).toBe("packages/web/target/sky preview.png");
+		fakeLocation.hash = "";
+		expect(middle("[id=md-web]").defaultPrevented).toBe(false);
+		expect(fakeLocation.hash).toBe("");
 		await view.unmount();
 	});
 });
