@@ -23,7 +23,7 @@
 - **Desktop and mobile PWA.** You can install it to your Home Screen. It has Light, Dark, and System themes, Web Push notifications (iOS/iPadOS Home Screen included), and notification sounds.
 - **The full `omp` workflow.** Change model and thinking level in the middle of a thread. Switch model roles (`smol` / `default` / `slow`). Attach images, files, and pasted blocks. Run `/goal`, `/loop`, and `/btw`. Look at sub-agents. Search transcripts and prompt history.
 - **Move threads between worktrees and machines.** An idle thread can move to another worktree or another machine. Uncommitted changes (staged and unstaged stay separate), missing commits, and session history move with it. You see a prompt-cache forecast first. If you cancel or it fails, everything rolls back.
-- **Files, diffs, and terminals.** A read-only file browser with syntax highlighting and Markdown preview. Staged, unstaged, and HEAD diffs. Optional terminals (PTY) that survive browser disconnects and stay in sync across devices.
+- **Files, diffs, and terminals.** A read-only file browser with syntax highlighting and Markdown/HTML preview. Staged, unstaged, and HEAD diffs. Optional terminals (PTY) that survive browser disconnects and stay in sync across devices.
 - **One login, one quota view.** You can host `omp auth-broker` on the gateway and sign in once for all machines. A usage pill and an Accounts page show quotas for `omp` providers and Antigravity.
 - **History when a machine is offline.** Remote machines copy recent transcripts to the gateway, so you can still read them when the laptop is off.
 - **Open source.** Self-hosted, [MIT licensed](./LICENSE).

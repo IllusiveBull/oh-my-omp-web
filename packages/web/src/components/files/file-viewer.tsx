@@ -34,18 +34,28 @@ const MODE_LABELS: Record<ViewMode, string> = {
 
 /** Files shown rendered by default (the Preview tab); Source still shows the text. */
 const MARKDOWN = /\.(md|markdown)$/i;
+const HTML = /\.html?$/i;
+
+/** How a file's Preview renders it, or null when it has none. */
+type PreviewKind = "markdown" | "html";
+
+function previewKindOf(path: string): PreviewKind | null {
+	if (MARKDOWN.test(path)) return "markdown";
+	if (HTML.test(path)) return "html";
+	return null;
+}
 
 /** The viewer of one file: breadcrumbs, source/diff tabs, badges and banners, then the page, image or diff. */
 export function FileViewer({ store, snapshot, machineName, path, onMode, onCrumb, onBack }: Props): ReactNode {
 	const { file, status } = snapshot;
 	const content = file.content;
 	const kind = path === "" ? "none" : (content?.kind ?? "none");
-	const markdown = MARKDOWN.test(path) && content?.kind === "text";
+	const previewKind = content?.kind === "text" ? previewKindOf(path) : null;
 	// Preview unless chosen otherwise for this file; a link to a line (`local://plan.md:40`) opens the source there.
 	const [choice, setChoice] = useState<{ path: string; rendered: boolean } | null>(null);
 	const rendered = choice?.path === path ? choice.rendered : file.target === null;
 	const setRendered = (value: boolean): void => setChoice({ path, rendered: value });
-	const preview = markdown && rendered && file.mode === "source";
+	const preview = previewKind !== null && rendered && file.mode === "source" ? previewKind : null;
 
 	// Which tabs apply to the file's git state; a mode the route asks for stays offered even when it does not apply.
 	const applicable = file.path === null ? [] : diffModesFor(entryFor(status.index, file.path));
@@ -79,15 +89,15 @@ export function FileViewer({ store, snapshot, machineName, path, onMode, onCrumb
 				<Breadcrumbs path={path} onCrumb={onCrumb} />
 				<CopyPath path={path} />
 			</div>
-			{path !== "" && (modes.length > 1 || markdown) && (
+			{path !== "" && (modes.length > 1 || previewKind !== null) && (
 				<div className="files-modes" role="group" aria-label="View">
-					{markdown &&
-						tab("preview", "Preview", preview, () => {
+					{previewKind !== null &&
+						tab("preview", "Preview", preview !== null, () => {
 							setRendered(true);
 							onMode("source");
 						})}
 					{modes.map(mode =>
-						tab(mode, MODE_LABELS[mode], file.mode === mode && !preview, () => {
+						tab(mode, MODE_LABELS[mode], file.mode === mode && preview === null, () => {
 							if (mode === "source") setRendered(false);
 							onMode(mode);
 						}),
@@ -151,8 +161,8 @@ interface BodyProps {
 	snapshot: FilesSnapshot;
 	machineName: string;
 	path: string;
-	/** A Markdown file shown rendered instead of as source. */
-	preview: boolean;
+	/** How the file is shown rendered instead of as source; null shows the source. */
+	preview: PreviewKind | null;
 }
 
 function Body({ store, snapshot, machineName, path, preview }: BodyProps): ReactNode {
@@ -254,10 +264,13 @@ function Body({ store, snapshot, machineName, path, preview }: BodyProps): React
 					)}
 					{failure}
 					<Badges content={content} />
-					{preview ? (
+					{preview === "markdown" ? (
 						<div className="files-markdown">
 							<Markdown text={content.text} />
 						</div>
+					) : preview === "html" ? (
+						// Fully sandboxed: no scripts, forms, popups or same-origin access to the app.
+						<iframe className="files-html" title={path} sandbox="" srcDoc={content.text} />
 					) : (
 						<CodeView content={content} target={file.target} loading={file.loading} />
 					)}

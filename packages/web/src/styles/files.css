@@ -516,6 +516,14 @@ button.files-crumb:hover {
 	font-size: var(--fs-base);
 	line-height: 1.6;
 }
+/* An HTML file in Preview: a fully sandboxed frame on a white page, as a browser shows it */
+.files-html {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	border: 0;
+	background: #fff;
+}
 .files-code[data-loading="true"] {
 	opacity: 0.6;
 }
