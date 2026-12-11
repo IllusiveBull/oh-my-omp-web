@@ -13,6 +13,7 @@ describe("parseClientMessage", () => {
 			{ t: "session.set_mode", reqId: "1", sessionId: "s", mode: "auto" },
 			{ t: "session.set_permission_mode", reqId: "1", sessionId: "s", mode: "edits" },
 			{ t: "session.close", reqId: "1", sessionId: "s" },
+			{ t: "session.delete", reqId: "1", sessionId: "s" },
 			{ t: "subscribe", reqId: "1", sessionId: "s", lastSeq: 0 },
 			{ t: "subscribe", reqId: "1", sessionId: "s", lastSeq: 3, epoch: "e" },
 			{ t: "session.resume", reqId: "1", sessionId: "s" },
@@ -113,6 +114,7 @@ describe("parseClientMessage", () => {
 			[{ t: "antigravity.auth.login", reqId: "1", methodId: "   " }, /methodId/],
 			[{ t: "session.rename", reqId: "1", sessionId: "s", title: "   " }, /title/],
 			[{ t: "session.fork", reqId: "1" }, /sessionId/],
+			[{ t: "session.delete", reqId: "1" }, /sessionId/],
 			[{ t: "sessions.search", reqId: "1" }, /query/],
 			[{ t: "queue.remove", reqId: "1", sessionId: "s", message: "m", queue: "other" }, /queue/],
 			[{ t: "session.set_model", reqId: "1", sessionId: "s", provider: "p" }, /modelId/],
@@ -254,5 +256,16 @@ describe("environment switch requests", () => {
 		]) {
 			expect(() => parse(bad)).toThrow();
 		}
+	});
+});
+
+describe("parseBrowserMessage: unread", () => {
+	test("parses valid unread frames and rejects missing fields", () => {
+		expect(parseBrowserMessage(JSON.stringify({ t: "unread", reqId: "1", m: "m1", sessionId: "s1" }))).toEqual({
+			kind: "gateway",
+			message: { t: "unread", reqId: "1", m: "m1", sessionId: "s1" },
+		});
+		expect(() => parseBrowserMessage(JSON.stringify({ t: "unread", reqId: "1", m: "m1" }))).toThrow(/sessionId/);
+		expect(() => parseBrowserMessage(JSON.stringify({ t: "unread", reqId: "1", sessionId: "s1" }))).toThrow(/"m"/);
 	});
 });

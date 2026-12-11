@@ -30,14 +30,19 @@ const GAP = 4;
  */
 function place(trigger: HTMLElement, pop: HTMLElement, up: boolean): void {
 	const rect = trigger.getBoundingClientRect();
-	const left = Math.max(EDGE, Math.min(rect.left, window.innerWidth - pop.offsetWidth - EDGE));
+	const left = Math.max(EDGE, Math.min(rect.left, window.innerWidth - (pop.offsetWidth || 0) - EDGE));
 	pop.style.setProperty("--pop-left", `${left}px`);
-	if (up) {
+	const roomBelow = window.innerHeight - rect.bottom - GAP - EDGE;
+	const roomAbove = rect.top - GAP - EDGE;
+	const contentHeight = pop.scrollHeight || pop.offsetHeight || 0;
+	const openUp = up || (contentHeight > roomBelow && roomAbove > roomBelow);
+	pop.classList?.toggle("chip-pop--up", openUp);
+	if (openUp) {
 		pop.style.setProperty("--pop-bottom", `${window.innerHeight - rect.top + GAP}px`);
-		pop.style.setProperty("--pop-max-h", `${rect.top - GAP - EDGE}px`);
+		pop.style.setProperty("--pop-max-h", `${roomAbove}px`);
 	} else {
 		pop.style.setProperty("--pop-top", `${rect.bottom + GAP}px`);
-		pop.style.setProperty("--pop-max-h", `${window.innerHeight - rect.bottom - GAP - EDGE}px`);
+		pop.style.setProperty("--pop-max-h", `${roomBelow}px`);
 	}
 }
 

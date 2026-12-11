@@ -442,6 +442,31 @@ describe("read positions through the gateway", () => {
 		publish(10.75);
 		expect(unread()).toBe(true);
 	});
+
+	test("an unread frame marks the session unread on every browser, and unknown targets ack false", async () => {
+		const { peer } = register("m_b");
+		peer.receive(JSON.stringify({ t: "sessions", sessions: [info("s1", 10)] } satisfies EnvLinkMessage));
+		const a = browser();
+		const b = browser();
+		const unread = (s: FakeBrowser): boolean | undefined => {
+			const last = s.frames.findLast(f => f.t === "sessions");
+			return last?.t === "sessions" ? last.sessions[0]?.unread : undefined;
+		};
+		expect(unread(a.socket)).toBe(false);
+		expect(unread(b.socket)).toBe(false);
+
+		await a.conn.receive(JSON.stringify({ t: "unread", reqId: "u1", m: "m_b", sessionId: "s1" }));
+		expect(a.socket.frames.findLast(f => f.t === "ack")).toMatchObject({ reqId: "u1", ok: true });
+		expect(unread(a.socket)).toBe(true);
+		expect(unread(b.socket)).toBe(true);
+
+		await a.conn.receive(JSON.stringify({ t: "unread", reqId: "u2", m: "m_b", sessionId: "missing" }));
+		expect(a.socket.frames.findLast(f => f.t === "ack")).toMatchObject({
+			reqId: "u2",
+			ok: false,
+			error: "unknown session: missing",
+		});
+	});
 });
 
 describe("presence and read notifications", () => {

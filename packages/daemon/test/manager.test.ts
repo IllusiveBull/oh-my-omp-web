@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AntigravitySessionRegistry } from "../src/antigravity-sessions";
 import { SessionActionError, SessionManager, type SessionSpec } from "../src/manager";
 import { FileOwnedSessions } from "../src/owned";
 import { FakeSource } from "./fake-source";
@@ -427,6 +428,85 @@ describe("where sessions may run and how a conversation is named", () => {
 		const info = manager.list().find(i => i.id === hosted.id)!;
 		expect(info.id).toBe("RESUMED");
 		expect(info.aliases).toEqual(["OLD"]);
+	});
+
+	test("delete removes stored and hosted omp sessions from disk, and refuses while another process holds the lease", async () => {
+		const heldPath = writeSessionFile(sessionDir, {
+			id: "HELD-DEL",
+			created: iso(0),
+			cwd: project,
+			entries: turns("h", ["q", "a"], T0 + 1000),
+		});
+		const freePath = writeSessionFile(sessionDir, {
+			id: "FREE-DEL",
+			created: iso(2000),
+			cwd: project,
+			entries: turns("f", ["q", "a"], T0 + 3000),
+		});
+		const livePath = writeSessionFile(sessionDir, {
+			id: "LIVE-DEL",
+			created: iso(4000),
+			cwd: project,
+			entries: turns("l", ["q", "a"], T0 + 5000),
+		});
+		held.add("HELD-DEL");
+		await manager.refresh();
+
+		await expect(manager.delete("HELD-DEL")).rejects.toMatchObject({ code: "held" });
+		expect(existsSync(heldPath)).toBe(true);
+
+		await manager.delete("FREE-DEL");
+		expect(existsSync(freePath)).toBe(false);
+		expect(manager.list().map(i => i.id)).not.toContain("FREE-DEL");
+
+		const hosted = await manager.resume("LIVE-DEL", true);
+		expect(manager.list().find(i => i.id === hosted.id)?.access).toBe("hosted");
+		await manager.delete(hosted.id);
+		expect(existsSync(livePath)).toBe(false);
+		expect(manager.list().map(i => i.id)).not.toContain(hosted.id);
+		expect(manager.list().map(i => i.id)).not.toContain("LIVE-DEL");
+	});
+
+	test("delete removes an Antigravity session's brain dir, db and registry entry", async () => {
+		const agyRoot = join(root, "agy");
+		const brainDir = join(agyRoot, "brain");
+		const convDir = join(agyRoot, "conversations");
+		const sessionId = "agy-del-1";
+		const sessionBrain = join(brainDir, sessionId);
+		const transcriptDir = join(sessionBrain, ".system_generated", "logs");
+		mkdirSync(transcriptDir, { recursive: true });
+		mkdirSync(convDir, { recursive: true });
+		const transcriptPath = join(transcriptDir, "transcript.jsonl");
+		writeFileSync(
+			transcriptPath,
+			`${JSON.stringify({ type: "USER_INPUT", content: "hello", created_at: iso(0) })}\n`,
+		);
+		const dbPath = join(convDir, `${sessionId}.db`);
+		writeFileSync(dbPath, "sqlite");
+		writeFileSync(`${dbPath}-wal`, "wal");
+		const registryFile = join(root, "state", "antigravity-sessions.json");
+		const registry = new AntigravitySessionRegistry(registryFile);
+		registry.upsert({ id: sessionId, cwd: project, title: "Agy Test", transcriptPath });
+
+		const agyManager = new SessionManager({
+			ompPath: "unused",
+			sessionDir,
+			resolveCwd: async cwd => cwd,
+			probeLeases: async () => ({ held: new Set(), unknown: new Set() }),
+			antigravity: { sessionDir: brainDir, registry },
+		});
+		try {
+			await agyManager.refresh();
+			expect(agyManager.list().map(i => i.id)).toContain(sessionId);
+			await agyManager.delete(sessionId);
+			expect(existsSync(sessionBrain)).toBe(false);
+			expect(existsSync(dbPath)).toBe(false);
+			expect(existsSync(`${dbPath}-wal`)).toBe(false);
+			expect(registry.get(sessionId)).toBeUndefined();
+			expect(agyManager.list().map(i => i.id)).not.toContain(sessionId);
+		} finally {
+			await agyManager.closeAll();
+		}
 	});
 });
 

@@ -244,6 +244,30 @@ describe("read positions", () => {
 		expect(s.markRead("m2", "dst", { seq: 0, modifiedAt: 80 })).toBe(true);
 		expect(s.sessions("m2")[0]!.unread).toBe(false);
 	});
+
+	test("markUnread marks a read thread unread until a later read report clears it again", () => {
+		const s = store();
+		s.syncSessions("m1", [info("s1", { modifiedAt: 50 }), info("s2", { modifiedAt: 0 })]);
+		expect(s.sessions("m1").map(x => [x.id, x.unread])).toEqual([
+			["s1", false],
+			["s2", false],
+		]);
+		expect(s.markUnread("m1", "s1")).toBe(true);
+		expect(s.sessions("m1").find(x => x.id === "s1")!.unread).toBe(true);
+		// already unread: no-op
+		expect(s.markUnread("m1", "s1")).toBe(false);
+		// works even when modifiedAt is 0
+		expect(s.markUnread("m1", "s2")).toBe(true);
+		expect(s.sessions("m1").find(x => x.id === "s2")!.unread).toBe(true);
+		// reading clears both again
+		expect(s.markRead("m1", "s1", { seq: 1, modifiedAt: 50 })).toBe(true);
+		expect(s.markRead("m1", "s2", { seq: 0, modifiedAt: 0 })).toBe(true);
+		expect(s.sessions("m1").map(x => [x.id, x.unread])).toEqual([
+			["s1", false],
+			["s2", false],
+		]);
+		expect(() => s.markUnread("m1", "unknown")).toThrow("unknown session");
+	});
 });
 
 describe("browser logins", () => {

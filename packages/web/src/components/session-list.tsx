@@ -5,7 +5,7 @@ import type {
 	SessionBackend,
 	SessionPhase,
 } from "@omp-web/protocol";
-import { KeyRound, Lock, Pencil, Search, SquarePen, X } from "lucide-react";
+import { Check, CircleDot, Ellipsis, KeyRound, Lock, Pencil, Play, Search, SquarePen, Trash2, X } from "lucide-react";
 import {
 	type FormEvent,
 	memo,
@@ -17,6 +17,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useModalFocus } from "../hooks/use-modal-focus";
+import { ackedSessionId } from "../lib/ack";
 import { loadPermissionModePreference, startSession } from "../lib/new-session";
 import type { Tone } from "../lib/accounts";
 import {
@@ -34,6 +36,7 @@ import { searchSessions } from "../lib/session-search";
 import { formatAbsolute, formatStamp } from "../lib/time";
 import { useDaemonSessionSearch } from "../lib/use-session-search";
 import type { DaemonClient } from "../store/daemon-client";
+import { ChipMenu } from "./chip-menu";
 import { EnvironmentSelector } from "./environment-selector";
 import { HopHistory } from "./handoff/hop-history";
 import { NotificationBell } from "./notification-settings";
@@ -110,25 +113,119 @@ function SessionSub({
 	);
 }
 
+type PendingAction = "closing" | "resuming" | "deleting";
+
+const PENDING_LABEL: Record<PendingAction, string> = {
+	closing: "closing…",
+	resuming: "resuming…",
+	deleting: "deleting…",
+};
+
+interface ConfirmDialogProps {
+	title: string;
+	sessionName: string;
+	body: string;
+	confirmLabel: string;
+	busyLabel: string;
+	danger?: boolean;
+	busy: boolean;
+	error: string | null;
+	onConfirm(): void;
+	onCancel(): void;
+}
+
+function SessionConfirmDialog({
+	title,
+	sessionName,
+	body,
+	confirmLabel,
+	busyLabel,
+	danger,
+	busy,
+	error,
+	onConfirm,
+	onCancel,
+}: ConfirmDialogProps): ReactNode {
+	const dialogRef = useRef<HTMLDivElement>(null);
+	const onModalKeyDown = useModalFocus(dialogRef, { initialFocus: ".confirm-cancel" });
+
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent): void => {
+			if (e.key === "Escape" && !busy) onCancel();
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	}, [busy, onCancel]);
+
+	return (
+		<div
+			className="confirm-overlay"
+			data-testid="session-confirm-dialog"
+			onClick={e => {
+				if (e.target === e.currentTarget && !busy) onCancel();
+			}}
+		>
+			<div
+				ref={dialogRef}
+				className="confirm-dialog"
+				role="alertdialog"
+				aria-modal="true"
+				aria-labelledby="session-confirm-title"
+				tabIndex={-1}
+				onKeyDown={onModalKeyDown}
+			>
+				<div className="confirm-head">
+					<h2 id="session-confirm-title">{title}</h2>
+					<IconButton icon={X} label="Cancel" disabled={busy} onClick={onCancel} />
+				</div>
+				<div className="confirm-body">
+					<div className="confirm-session" title={sessionName}>
+						{sessionName}
+					</div>
+					<p>{body}</p>
+					{error && (
+						<div className="form-error" role="alert">
+							{error}
+						</div>
+					)}
+				</div>
+				<div className="confirm-actions">
+					<button type="button" className="btn confirm-cancel" disabled={busy} onClick={onCancel}>
+						Cancel
+					</button>
+					<button
+						type="button"
+						className={`btn ${danger ? "btn--danger" : "btn--primary"} confirm-accept`}
+						disabled={busy}
+						onClick={onConfirm}
+					>
+						{busy ? busyLabel : confirmLabel}
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 interface SessionRowProps {
 	session: GatewaySessionInfo;
 	machine: MachineSummary;
 	offline: boolean;
 	isSelected: boolean;
 	isRecent: boolean;
-	isClosing: boolean;
-	isConfirming: boolean;
+	pendingAction: PendingAction | undefined;
 	renamingDraft: string | null;
 	now: number;
 	onSelect: (ref: SessionRef) => void;
 	onOpenHandoff: (id: string) => void;
-	onToggleRename: (id: string, title: string) => void;
+	onStartRename: (id: string, title: string) => void;
 	onRenameDraft: (id: string, draft: string) => void;
 	onCancelRename: () => void;
 	onSubmitRename: (e: FormEvent, machineId: string) => void;
-	onAskClose: (key: string) => void;
-	onCancelClose: () => void;
+	onToggleUnread: (machineId: string, session: GatewaySessionInfo) => void;
+	onResume: (machineId: string, id: string) => void;
 	onClose: (machineId: string, id: string) => void;
+	onAskDelete: (machineId: string, session: GatewaySessionInfo) => void;
 }
 
 const SessionRow = memo(function SessionRow({
@@ -137,20 +234,24 @@ const SessionRow = memo(function SessionRow({
 	offline,
 	isSelected,
 	isRecent,
-	isClosing,
-	isConfirming,
+	pendingAction,
 	renamingDraft,
 	now,
 	onSelect,
 	onOpenHandoff,
-	onToggleRename,
+	onStartRename,
 	onRenameDraft,
 	onCancelRename,
 	onSubmitRename,
-	onAskClose,
-	onCancelClose,
+	onToggleUnread,
+	onResume,
 	onClose,
+	onAskDelete,
 }: SessionRowProps): ReactNode {
+	const isRunning = s.access === "hosted" && s.phase !== "closed";
+	const isHeld = s.access === "held";
+	const blockedReason = offline ? "Machine is offline" : isHeld ? "Open in another omp process" : undefined;
+
 	return (
 		<li
 			className={`side-item${isSelected ? " side-item--on" : ""}${isRecent ? " side-item--recent" : ""}${offline ? (s.replica ? " side-item--cached side-item--replica" : " side-item--cached") : ""}`}
@@ -171,21 +272,6 @@ const SessionRow = memo(function SessionRow({
 						aria-label={`Rename ${sessionLabel(s)}`}
 					/>
 				</form>
-			) : isConfirming ? (
-				<span className="env-confirm side-confirm" role="group" aria-label={`Confirm closing ${sessionLabel(s)}`}>
-					<span className="env-confirm-label" title={sessionLabel(s)}>Close {sessionLabel(s)}?</span>
-					<button
-						type="button"
-						className="btn btn--small btn--danger env-confirm-yes"
-						disabled={offline}
-						onClick={() => onClose(machine.id, s.id)}
-					>
-						Close
-					</button>
-					<button type="button" className="btn btn--small btn--ghost env-confirm-no" onClick={onCancelClose}>
-						Cancel
-					</button>
-				</span>
 			) : (
 				<button
 					type="button"
@@ -238,32 +324,115 @@ const SessionRow = memo(function SessionRow({
 					switching…
 				</button>
 			)}
-			{isClosing && (
-				<span className="side-pending" role="status" data-testid="session-closing">
-					closing…
+			{pendingAction && (
+				<span className="side-pending" role="status" data-testid={`session-${pendingAction}`}>
+					{PENDING_LABEL[pendingAction]}
 				</span>
 			)}
-			{!isConfirming && (
+			{renamingDraft === null && !pendingAction && (
 				<span className="side-actions icon-row">
-					<IconButton
-						icon={Pencil}
-						label="Rename"
-						className="side-x side-rename-btn"
-						disabled={offline}
-						// Keep focus until click so blur cannot cancel and then reopen the editor.
-						onMouseDown={e => e.preventDefault()}
-						onClick={() => onToggleRename(s.id, s.title ?? "")}
-					/>
-					{s.access === "hosted" && !isClosing && (
-						<IconButton
-							icon={X}
-							label="Close session"
-							danger
-							className="side-x"
-							disabled={offline}
-							onClick={() => onAskClose(`${machine.id}:${s.id}`)}
-						/>
-					)}
+					<ChipMenu
+						label={<Ellipsis size={16} aria-hidden="true" />}
+						title="Session actions"
+						ariaLabel="Session actions"
+						buttonClass="icon-btn side-menu-btn"
+						haspopup="menu"
+					>
+						{close => (
+							<div
+								className="chip-list side-action-menu"
+								role="menu"
+								aria-label={`Actions for ${sessionLabel(s)}`}
+							>
+								<button
+									type="button"
+									role="menuitem"
+									className="chip-option side-action-item"
+									data-action="rename"
+									disabled={offline || isHeld}
+									title={blockedReason}
+									onClick={() => {
+										close();
+										onStartRename(s.id, s.title ?? "");
+									}}
+								>
+									<Pencil size={14} aria-hidden="true" />
+									<span>Rename</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									className="chip-option side-action-item"
+									data-action={s.unread ? "mark-read" : "mark-unread"}
+									onClick={() => {
+										close();
+										onToggleUnread(machine.id, s);
+									}}
+								>
+									{s.unread ? (
+										<>
+											<Check size={14} aria-hidden="true" />
+											<span>Mark as read</span>
+										</>
+									) : (
+										<>
+											<CircleDot size={14} aria-hidden="true" />
+											<span>Mark as unread</span>
+										</>
+									)}
+								</button>
+								{isRunning ? (
+									<button
+										type="button"
+										role="menuitem"
+										className="chip-option side-action-item"
+										data-action="close"
+										disabled={offline}
+										title={offline ? "Machine is offline" : undefined}
+										onClick={() => {
+											close();
+											onClose(machine.id, s.id);
+										}}
+									>
+										<X size={14} aria-hidden="true" />
+										<span>Close</span>
+									</button>
+								) : (
+									<button
+										type="button"
+										role="menuitem"
+										className="chip-option side-action-item"
+										data-action="resume"
+										disabled={offline || isHeld}
+										title={blockedReason}
+										onClick={() => {
+											close();
+											onResume(machine.id, s.id);
+										}}
+									>
+										<Play size={14} aria-hidden="true" />
+										<span>Resume</span>
+									</button>
+								)}
+								<div className="side-action-sep" role="separator" />
+								<button
+									type="button"
+									role="menuitem"
+									className="chip-option side-action-item side-action-item--danger"
+									data-action="delete"
+									disabled={offline || isHeld}
+									title={blockedReason}
+									onClick={() => {
+										close();
+										onAskDelete(machine.id, s);
+									}}
+								>
+									<Trash2 size={14} aria-hidden="true" />
+									<span>Delete</span>
+								</button>
+							</div>
+						)}
+					</ChipMenu>
 				</span>
 			)}
 		</li>
@@ -292,15 +461,25 @@ export function SessionList({
 	const [notice, setNotice] = useState<{ text: string; needsAuth?: boolean } | null>(null);
 	// The folder a session is being started in; its placeholder row leads the list until omp answers.
 	const [starting, setStarting] = useState<string | null>(null);
-	// Sessions whose close is in flight: each keeps its row, marked, while the rest of the list stays usable.
-	const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
-	// The session whose close waits for its confirmation click: one stray tap on a phone must not end a session.
-	const [confirming, setConfirming] = useState<string | null>(null);
+	// Sessions with an action in flight (closing/resuming/deleting): each keeps its row, marked, while the rest stays usable.
+	const [pending, setPending] = useState<ReadonlyMap<string, PendingAction>>(() => new Map());
+	// Confirmation popups for permanent delete and unowned-session takeover.
+	const [deleteTarget, setDeleteTarget] = useState<{
+		machineId: string;
+		session: GatewaySessionInfo;
+		error: string | null;
+	} | null>(null);
+	const [takeoverTarget, setTakeoverTarget] = useState<{
+		machineId: string;
+		session: GatewaySessionInfo;
+		message: string;
+		error: string | null;
+	} | null>(null);
 	// What is open now, for requests that answer after the user has moved on to another session.
 	const current = useRef(selected);
 	current.current = selected;
 	const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
-	// On a phone the open session replaces the list; its row keeps the touch row actions (Rename, Close) on return.
+	// On a phone the open session replaces the list; its row keeps the touch row marker on return.
 	const [lastOpened, setLastOpened] = useState<string | null>(null);
 	useEffect(() => {
 		if (selected) setLastOpened(selected.id);
@@ -384,22 +563,96 @@ export function SessionList({
 		return () => clearInterval(timer);
 	}, []);
 
+	const setRowPending = useCallback((key: string, action: PendingAction | null): void => {
+		setPending(prev => {
+			const next = new Map(prev);
+			if (action === null) next.delete(key);
+			else next.set(key, action);
+			return next;
+		});
+	}, []);
+
+	const sessionsRef = useRef(sessions);
+	sessionsRef.current = sessions;
+
 	const close = useCallback(
 		async (machineId: string, id: string): Promise<void> => {
 			const key = `${machineId}:${id}`;
-			setConfirming(null);
-			setClosing(ids => new Set(ids).add(key));
+			setNotice(null);
+			setRowPending(key, "closing");
 			const ack = await client.request(machineId, { t: "session.close", sessionId: id });
-			setClosing(ids => {
-				const next = new Set(ids);
-				next.delete(key);
-				return next;
-			});
+			setRowPending(key, null);
 			if (!ack.ok) setNotice({ text: ack.error });
 			// Only the session still open is left; one picked while this closed stays.
 			else if (current.current?.machine === machineId && current.current.id === id) onSelect(null);
 		},
-		[client, onSelect],
+		[client, onSelect, setRowPending],
+	);
+
+	const resume = useCallback(
+		async (machineId: string, id: string, confirm = false): Promise<void> => {
+			const key = `${machineId}:${id}`;
+			setNotice(null);
+			setRowPending(key, "resuming");
+			const ack = await client.request(machineId, { t: "session.resume", sessionId: id, confirm });
+			setRowPending(key, null);
+			if (ack.ok) {
+				setTakeoverTarget(cur => (cur && cur.machineId === machineId && cur.session.id === id ? null : cur));
+				const resumed = ackedSessionId(ack.data);
+				if (resumed && current.current?.machine === machineId && current.current.id === id) {
+					onSelect({ machine: machineId, id: resumed });
+				}
+				return;
+			}
+			if (ack.code === "confirm_takeover") {
+				const session = sessionsRef.current[machineId]?.find(s => s.id === id);
+				if (session) {
+					setTakeoverTarget({ machineId, session, message: ack.error, error: null });
+					return;
+				}
+			}
+			if (confirm) {
+				setTakeoverTarget(cur =>
+					cur && cur.machineId === machineId && cur.session.id === id ? { ...cur, error: ack.error } : cur,
+				);
+			} else {
+				setNotice({ text: ack.error, needsAuth: ack.code === "auth_required" });
+			}
+		},
+		[client, onSelect, setRowPending],
+	);
+
+	const deleteTargetRef = useRef(deleteTarget);
+	deleteTargetRef.current = deleteTarget;
+	const confirmDelete = useCallback(async (): Promise<void> => {
+		const target = deleteTargetRef.current;
+		if (!target) return;
+		const { machineId, session } = target;
+		const key = `${machineId}:${session.id}`;
+		setNotice(null);
+		setDeleteTarget(cur => (cur ? { ...cur, error: null } : cur));
+		setRowPending(key, "deleting");
+		const ack = await client.request(machineId, { t: "session.delete", sessionId: session.id });
+		setRowPending(key, null);
+		if (!ack.ok) {
+			setDeleteTarget(cur =>
+				cur && cur.machineId === machineId && cur.session.id === session.id ? { ...cur, error: ack.error } : cur,
+			);
+			return;
+		}
+		setDeleteTarget(cur => (cur && cur.machineId === machineId && cur.session.id === session.id ? null : cur));
+		if (current.current?.machine === machineId && current.current.id === session.id) onSelect(null);
+	}, [client, onSelect, setRowPending]);
+
+	const toggleUnread = useCallback(
+		async (machineId: string, session: GatewaySessionInfo): Promise<void> => {
+			setNotice(null);
+			const ack = session.unread
+				? await client.markRead(machineId, session)
+				: await client.markUnread(machineId, session);
+			if (!ack.ok) setNotice({ text: ack.error });
+		},
+		[client],
 	);
 
 	const renamingRef = useRef(renaming);
@@ -420,19 +673,32 @@ export function SessionList({
 		},
 		[client],
 	);
-	const toggleRename = useCallback(
-		(id: string, title: string): void => setRenaming(cur => (cur?.id === id ? null : { id, draft: title })),
-		[],
-	);
+	const startRename = useCallback((id: string, title: string): void => setRenaming({ id, draft: title }), []);
 	const updateRenameDraft = useCallback((id: string, draft: string): void => setRenaming({ id, draft }), []);
 	const cancelRename = useCallback((): void => setRenaming(null), []);
-	const askClose = useCallback((key: string): void => setConfirming(key), []);
-	const cancelClose = useCallback((): void => setConfirming(null), []);
+	const askDelete = useCallback(
+		(machineId: string, session: GatewaySessionInfo): void => setDeleteTarget({ machineId, session, error: null }),
+		[],
+	);
+	const cancelDelete = useCallback((): void => setDeleteTarget(null), []);
+	const cancelTakeover = useCallback((): void => setTakeoverTarget(null), []);
 	const handleClose = useCallback(
 		(machineId: string, id: string): void => {
 			void close(machineId, id);
 		},
 		[close],
+	);
+	const handleResume = useCallback(
+		(machineId: string, id: string): void => {
+			void resume(machineId, id, false);
+		},
+		[resume],
+	);
+	const handleToggleUnread = useCallback(
+		(machineId: string, session: GatewaySessionInfo): void => {
+			void toggleUnread(machineId, session);
+		},
+		[toggleUnread],
 	);
 	const handleSubmitRename = useCallback(
 		(e: FormEvent, machineId: string): void => {
@@ -554,19 +820,19 @@ export function SessionList({
 								offline={offline}
 								isSelected={selected?.machine === machine.id && s.id === selected.id}
 								isRecent={s.id === (selected?.id ?? lastOpened)}
-								isClosing={closing.has(rowKey)}
-								isConfirming={confirming === rowKey}
+								pendingAction={pending.get(rowKey)}
 								renamingDraft={renaming?.id === s.id ? renaming.draft : null}
 								now={now}
 								onSelect={onSelect}
 								onOpenHandoff={onOpenHandoff}
-								onToggleRename={toggleRename}
+								onStartRename={startRename}
 								onRenameDraft={updateRenameDraft}
 								onCancelRename={cancelRename}
 								onSubmitRename={handleSubmitRename}
-								onAskClose={askClose}
-								onCancelClose={cancelClose}
+								onToggleUnread={handleToggleUnread}
+								onResume={handleResume}
 								onClose={handleClose}
+								onAskDelete={askDelete}
 							/>
 						);
 					})}
@@ -597,6 +863,37 @@ export function SessionList({
 						</>
 					)}
 				</div>
+			)}
+			{deleteTarget && (
+				<SessionConfirmDialog
+					title="Delete session?"
+					sessionName={sessionLabel(deleteTarget.session)}
+					body={
+						deleteTarget.session.access === "hosted"
+							? "This will stop the running session and permanently delete its transcript from disk. This cannot be undone."
+							: "This will permanently delete this session and its transcript from disk. This cannot be undone."
+					}
+					confirmLabel="Delete"
+					busyLabel="Deleting…"
+					danger
+					busy={pending.get(`${deleteTarget.machineId}:${deleteTarget.session.id}`) === "deleting"}
+					error={deleteTarget.error}
+					onConfirm={() => void confirmDelete()}
+					onCancel={cancelDelete}
+				/>
+			)}
+			{takeoverTarget && (
+				<SessionConfirmDialog
+					title="Resume session?"
+					sessionName={sessionLabel(takeoverTarget.session)}
+					body={takeoverTarget.message}
+					confirmLabel="Resume anyway"
+					busyLabel="Resuming…"
+					busy={pending.get(`${takeoverTarget.machineId}:${takeoverTarget.session.id}`) === "resuming"}
+					error={takeoverTarget.error}
+					onConfirm={() => void resume(takeoverTarget.machineId, takeoverTarget.session.id, true)}
+					onCancel={cancelTakeover}
+				/>
 			)}
 		</aside>
 	);

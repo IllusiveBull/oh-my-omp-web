@@ -347,6 +347,11 @@ export class EnvClient {
 				await manager.close(msg.sessionId);
 				await this.host.sessionsSent();
 				return undefined;
+			case "session.delete":
+				this.#assertNotSwitching(msg.sessionId);
+				await manager.delete(msg.sessionId);
+				await this.host.sessionsSent();
+				return undefined;
 			case "subscribe":
 				return { mode: await this.#subscribeTo(msg.sessionId, msg.lastSeq, msg.epoch) };
 			case "unsubscribe":

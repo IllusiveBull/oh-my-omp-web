@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { SessionManager as OmpSessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import type {
 	AckErrorCode,
@@ -19,9 +19,15 @@ import {
 	refreshAntigravityAuth,
 } from "./antigravity-acp";
 import type { AntigravityBinary } from "./antigravity-binary";
-import { type AntigravitySessionRegistry, scanAntigravityConversations } from "./antigravity-sessions";
+import { findAntigravityConversationDb } from "./antigravity-db";
+import {
+	type AntigravitySessionRegistry,
+	findAntigravityBrainDir,
+	scanAntigravityConversations,
+} from "./antigravity-sessions";
 import { AntigravityUsageProbe } from "./antigravity-usage";
 import { settledState, type SettledState, type SettledStateOptions } from "./cache-facts";
+import { removeSessionCopy } from "./handoff-session";
 import { probeLeases, type LeaseReport } from "./lease";
 import { ompConfigRunner, ompModelRoles, type ModelRoleStore } from "./model-roles";
 import { ompTheme } from "./omp-theme";
@@ -122,6 +128,8 @@ export interface ManagerOptions {
 	readSetting?: (key: string, cwd?: string) => Promise<unknown>;
 	/** Test seam: replaces omp's rename of a session file nobody has loaded. Returns the stored title, or null when refused. */
 	renameStored?: (path: string, title: string, cwd: string) => Promise<string | null>;
+	/** Test seam: replaces deleting a stored omp session file from disk. */
+	deleteStored?: (path: string) => Promise<void>;
 	/** Ids of the sessions whose recorded prompts match a query, best first (omp's prompt history). Default: none. */
 	historyMatcher?: HistoryMatcher;
 }
@@ -788,6 +796,89 @@ export class SessionManager {
 		// Nothing on disk takes over (a session that never wrote its file): its viewers learn it ended.
 		if (!ids.some(name => this.#conversationOf(name))) session.ended("closed by user");
 		this.#replaced(ids);
+	}
+
+	/**
+	 * Stops a hosted session (if running) and permanently removes all of its transcript files from disk. Refused while
+	 * another omp process holds the session's lease.
+	 */
+	async delete(id: string): Promise<void> {
+		let conversation = this.#conversationOf(id);
+		let hosted = this.#hostedFor(id, conversation);
+		if (!hosted && !conversation) {
+			await this.refresh();
+			conversation = this.#conversationOf(id);
+			hosted = this.#hostedFor(id, conversation);
+		}
+		if (!hosted && !conversation) throw new Error(`unknown session: ${id}`);
+		const isAntigravity = hosted?.backend === "antigravity" || conversation?.backend === "antigravity";
+		if (!hosted && conversation && !isAntigravity) {
+			let report: LeaseReport;
+			try {
+				report = await this.#probe(conversation.memberIds);
+			} catch (error) {
+				throw new Error(
+					`cannot tell whether another omp process owns this session: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+			if (conversation.memberIds.some(memberId => report.held.has(memberId))) {
+				throw new SessionActionError(
+					"This session is open in another omp process (its ownership lease is held), so it cannot be deleted until that process exits.",
+					"held",
+				);
+			}
+		}
+		const ids = new Set<string>([
+			id,
+			...(conversation?.memberIds ?? []),
+			...(hosted ? [hosted.id, hosted.info.sessionId] : []),
+		]);
+		const filePaths = new Set<string>(isAntigravity ? [] : (conversation?.memberPaths ?? []));
+		if (!isAntigravity && hosted?.info.file) filePaths.add(hosted.info.file);
+		const registry = this.options.antigravity?.registry;
+		const transcriptPath =
+			conversation?.path ||
+			(hosted
+				? (registry?.get(hosted.info.sessionId)?.transcriptPath ?? registry?.get(hosted.id)?.transcriptPath)
+				: undefined);
+
+		if (hosted) {
+			await hosted.close(null);
+			this.#hosted.delete(hosted.id);
+			if (!isAntigravity && hosted.info.file) filePaths.add(hosted.info.file);
+		}
+
+		if (isAntigravity) {
+			for (const sid of ids) {
+				registry?.delete(sid);
+				const dbPath = findAntigravityConversationDb(sid, { transcriptPath });
+				if (dbPath) {
+					for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+						await rm(file, { force: true });
+					}
+				}
+				const brainDir = findAntigravityBrainDir(sid, {
+					sessionDir: this.options.antigravity?.sessionDir,
+					transcriptPath,
+				});
+				if (brainDir) await rm(brainDir, { recursive: true, force: true });
+			}
+		} else {
+			const remove =
+				this.options.deleteStored ??
+				(async (path: string) => {
+					await removeSessionCopy(path, { removeEmptyBucket: !this.options.sessionDir });
+				});
+			for (const file of filePaths) {
+				if (file) await remove(file);
+			}
+		}
+
+		for (const sid of ids) this.#stored.delete(sid);
+		await this.refresh().catch(() => {});
+		this.#changed();
+		if (hosted) hosted.ended("deleted by user");
+		this.#replaced([...ids]);
 	}
 
 	async closeAll(): Promise<void> {

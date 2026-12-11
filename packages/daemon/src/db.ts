@@ -545,6 +545,25 @@ export class GatewayStore {
 		return advancesTime;
 	}
 
+	/**
+	 * Marks a session's thread as unread by resetting its read position below any valid `modifiedAt`. Returns true when
+	 * the thread's unread state changed, i.e. the session list needs re-sending.
+	 */
+	markUnread(machineId: string, sessionId: string): boolean {
+		const thread = this.#threadsOf(machineId).get(sessionId);
+		if (thread === undefined) throw new UnknownSessionError(`unknown session: ${sessionId}`);
+		const session = this.sessions(machineId).find(s => s.threadId === thread);
+		if (!session) throw new UnknownSessionError(`unknown session: ${sessionId}`);
+		if (session.unread) return false;
+		this.#db
+			.query(
+				`INSERT INTO read_positions (thread_id, seq, epoch, modified_at, updated_at) VALUES (?1, 0, NULL, -1, ?2)
+				ON CONFLICT(thread_id) DO UPDATE SET seq = 0, epoch = NULL, modified_at = -1, updated_at = ?2`,
+			)
+			.run(thread, this.#now());
+		return true;
+	}
+
 	#threadsOf(machineId: string): Map<string, string> {
 		const map = new Map<string, string>();
 		for (const r of this.#db

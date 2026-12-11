@@ -328,6 +328,7 @@ export class DaemonClient {
 	release(machine: string, id: string): void {
 		const key = keyOf(machine, id);
 		if (!this.#wanted.delete(key)) return;
+		if (this.#state.sessions[machine]?.find(s => s.id === id)?.unread) this.#reported.delete(key);
 		this.#subAttempt.delete(key);
 		this.#assemblers.delete(key);
 		this.setAgentsWatched(machine, id, false);
@@ -422,7 +423,7 @@ export class DaemonClient {
 		const state = replica?.store.getSnapshot();
 		if (!replica || !state || !visible || state.loading || state.lost !== null) return false;
 		if (!this.#isOnline(machine) && !(state.replica !== null && this.#gatewayReady())) return false;
-		if (info.modifiedAt <= (this.#reported.get(key) ?? 0)) return false;
+		if (info.modifiedAt <= (this.#reported.get(key) ?? -1)) return false;
 		this.#reported.set(key, info.modifiedAt);
 		const position: ReadPosition = {
 			seq: replica.store.lastSeq,
@@ -432,6 +433,35 @@ export class DaemonClient {
 		const ack = await this.#send(reqId => ({ t: "read", reqId, m: machine, sessionId: info.id, ...position }));
 		if (!ack.ok && this.#reported.get(key) === info.modifiedAt) this.#reported.delete(key);
 		return ack.ok;
+	}
+
+	/** Marks a session as unread on the gateway (works even when its machine is offline). */
+	async markUnread(machine: string, info: Pick<GatewaySessionInfo, "id" | "modifiedAt">): Promise<Ack> {
+		const key = keyOf(machine, info.id);
+		const ack = await this.#send(reqId => ({ t: "unread", reqId, m: machine, sessionId: info.id }));
+		if (ack.ok) {
+			// If the user is currently viewing this session, suppress automatic re-read until they leave it or new activity arrives.
+			if (this.#wanted.has(key)) this.#reported.set(key, info.modifiedAt);
+			else this.#reported.delete(key);
+		}
+		return ack;
+	}
+
+	/** Explicitly marks a session as read on the gateway (works without opening it, and even when offline). */
+	async markRead(machine: string, info: Pick<GatewaySessionInfo, "id" | "modifiedAt">): Promise<Ack> {
+		const key = keyOf(machine, info.id);
+		const replica = this.#replicas.get(key);
+		const ack = await this.#send(reqId => ({
+			t: "read",
+			reqId,
+			m: machine,
+			sessionId: info.id,
+			seq: replica?.store.lastSeq ?? 0,
+			epoch: replica?.store.epoch ?? undefined,
+			modifiedAt: info.modifiedAt,
+		}));
+		if (ack.ok) this.#reported.set(key, info.modifiedAt);
+		return ack;
 	}
 
 	#replica(machine: string, id: string): Replica {
@@ -774,6 +804,11 @@ export class DaemonClient {
 	}
 
 	#setSessions(machine: string, sessions: readonly GatewaySessionInfo[]): void {
+		for (const s of sessions) {
+			if (!s.unread) continue;
+			const key = keyOf(machine, s.id);
+			if (!this.#wanted.has(key)) this.#reported.delete(key);
+		}
 		this.#setState({ sessions: { ...this.#state.sessions, [machine]: sessions } });
 		// A session of an offline machine may just have been announced as copied: its copy can be opened now.
 		if (this.#machinesFresh && this.#machine(machine)?.online === false) {
