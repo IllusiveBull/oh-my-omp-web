@@ -1,5 +1,5 @@
 /**
- * "Open in Files" for the paths of tool cards.
+ * "Open in Files" for the paths of tool cards and the bare-path links of assistant Markdown.
  *
  * Upstream's tool renderers (`PathText`, `Output`, `ResultText`) print paths as plain `<span class="tv-path">` and
  * `<pre class="tv-pre">` text and expose no link or click hook: `ToolRenderHost` only knows about agents and the
@@ -16,6 +16,7 @@
 import type { FileLocation } from "@omp-web/protocol";
 import { type RefObject, useEffect } from "react";
 import {
+	linkPathCandidate,
 	ompUrlCandidate,
 	pathCandidate,
 	type ResolvedToolPath,
@@ -39,10 +40,14 @@ export interface ToolLinkContext extends ToolPathContext {
 	locate?(url: string): Promise<FileLocation | { error: string }>;
 }
 
-/** What a click landed on: a path already resolved against the worktrees, or an omp URL the daemon has to locate. */
+/**
+ * What a click landed on: a path already resolved against the worktrees, an omp URL the daemon has to locate, or a
+ * Markdown link to a path outside every worktree (the browser must not follow it: it would load the web app's origin).
+ */
 type ClickTarget =
 	| { kind: "path"; hit: ResolvedToolPath }
-	| { kind: "url"; url: string; line?: number; element: Element | null };
+	| { kind: "url"; url: string; line?: number; element: Element | null }
+	| { kind: "unresolved"; text: string; element: Element };
 
 const HINT = "Open in Files";
 const ELEMENT_NODE = 1;
@@ -57,6 +62,15 @@ function hasClass(node: Node, className: string): boolean {
 /** The nearest ancestor-or-self of `node` carrying `className`, looking no further out than `container`. */
 function closestWithClass(node: Node | null, className: string, container: Node): Element | null {
 	for (let at = node; at && at !== container; at = at.parentNode) if (hasClass(at, className)) return at as Element;
+	return null;
+}
+
+/** The nearest `<a href>` ancestor-or-self of `node`, looking no further out than `container`. */
+function closestLink(node: Node | null, container: Node): Element | null {
+	for (let at = node; at && at !== container; at = at.parentNode) {
+		if (at.nodeType === ELEMENT_NODE && at.nodeName.toLowerCase() === "a" && (at as Element).hasAttribute("href"))
+			return at as Element;
+	}
 	return null;
 }
 
@@ -141,6 +155,13 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 
 		const resolveClick = (event: MouseEvent): ClickTarget | null => {
 			const target = event.target as Node | null;
+			// Markdown renders `[a.png](target/a.png)` as a relative `<a href>`: followed, it loads the web app's origin.
+			const link = closestLink(target, container);
+			const linked = link && linkPathCandidate(link.getAttribute("href") ?? "");
+			if (link && linked) {
+				const hit = resolve(linked.text, linked.line);
+				return hit ? { kind: "path", hit } : { kind: "unresolved", text: linked.text, element: link };
+			}
 			const span = closestWithClass(target, "tv-path", container);
 			if (span) {
 				const { text, line } = readPathElement(span);
@@ -175,6 +196,11 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 			event.preventDefault();
 			event.stopPropagation();
 			if (target.kind === "path") return openAt(target.hit.root, target.hit.path, target.hit.line);
+			if (target.kind === "unresolved") {
+				target.element.setAttribute("data-open-failed", "true");
+				target.element.setAttribute("title", `Cannot open ${target.text}: it is not inside a registered worktree`);
+				return;
+			}
 			void locate!(target.url).then(found => {
 				if ("error" in found) {
 					// Shown where the click was: the link greys out and its tooltip says why.
@@ -187,6 +213,13 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 			});
 		};
 		container.addEventListener("click", onClick, true);
+		// A middle click opens a link in a new tab without any `click`: a bare-path link is handled as a click instead.
+		const onAuxClick = (event: Event): void => {
+			if ((event as MouseEvent).button !== 1) return;
+			const link = closestLink(event.target as Node | null, container);
+			if (link && linkPathCandidate(link.getAttribute("href") ?? "")) onClick(event);
+		};
+		container.addEventListener("auxclick", onAuxClick, true);
 
 		// Affordance: mark the spans that resolve. Observed nodes are batched into one pass per animation frame.
 		const mark = (span: Element): void => {
@@ -243,6 +276,7 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 
 		return () => {
 			container.removeEventListener("click", onClick, true);
+			container.removeEventListener("auxclick", onAuxClick, true);
 			observer?.disconnect();
 			cancelFrame?.();
 			for (const span of Array.from(container.querySelectorAll("[data-openable]"))) unmark(span);

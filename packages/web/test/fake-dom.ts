@@ -12,7 +12,7 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const DOCUMENT_NODE = 9;
 
-class FakeEvent {
+export class FakeEvent {
 	target: FakeNode | null = null;
 	currentTarget: FakeNode | null = null;
 	defaultPrevented = false;

@@ -207,6 +207,33 @@ export function pathCandidate(token: string): { text: string; line?: number } | 
 	return line !== undefined && line > 0 ? { text: path, line } : { text: path };
 }
 
+/**
+ * The file a Markdown link's `href` attribute names when it is a bare path (`target/a.png`, `./src/b.ts#L12`,
+ * `/abs/c.md`): its percent-decoded path and the line of a `#L12` fragment. Null for anything with a scheme or host
+ * (`https://…`, `mailto:`, `//host/…`) and for in-page `#…` anchors: those stay ordinary links.
+ */
+export function linkPathCandidate(href: string): { text: string; line?: number } | null {
+	const trimmed = href.trim();
+	if (
+		trimmed === "" ||
+		trimmed.startsWith("#") ||
+		trimmed.startsWith("//") ||
+		/^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed)
+	)
+		return null;
+	const fragment = /#L(\d+)(?:-L?\d+)?$/.exec(trimmed);
+	const bare = trimmed.replace(/[?#].*$/s, "");
+	let text: string;
+	try {
+		text = decodeURI(bare);
+	} catch {
+		text = bare;
+	}
+	if (text === "") return null;
+	const line = fragment ? Number(fragment[1]) : 0;
+	return line > 0 && Number.isSafeInteger(line) ? { text, line } : { text };
+}
+
 /** `local://x.md`, `agent://Id`, `artifact://3:12-40`, then an optional read selector (`:12`, `:12-40`, `:raw`, …). */
 const OMP_URL = /^([A-Za-z][A-Za-z0-9+.-]+):\/\/([^\s:]*)(?::(\S*))?$/;
 
