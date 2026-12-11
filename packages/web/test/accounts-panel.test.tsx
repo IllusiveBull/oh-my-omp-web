@@ -1,5 +1,7 @@
+import "./dom-shim";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AccountWire, Ack, MigrationWire, UsageWire } from "@omp-web/protocol";
+import { App } from "../src/app";
 import { AccountsPanel } from "../src/components/accounts-panel";
 import { Banners } from "../src/components/banners";
 import { type AuthRequest, type AuthViewState, DaemonClient, EMPTY_AUTH } from "../src/store/daemon-client";
@@ -610,5 +612,61 @@ describe("Banners: this machine's broker", () => {
 		);
 		expect(offline.query("[data-banner='broker']")).toBeNull(); // an offline machine's last report is not news
 		await offline.unmount();
+	});
+});
+
+describe("App: Accounts mobile back button", () => {
+	test("the top bar renders a back button while Accounts is open and clicking it returns to the previous route", async () => {
+		const target = globalThis as unknown as Record<string, unknown>;
+		const prevLocation = target.location;
+		const prevStorage = target.localStorage;
+		let hash = "";
+		const store = new Map<string, string>();
+		Object.defineProperty(target, "location", {
+			configurable: true,
+			writable: true,
+			value: {
+				pathname: "/",
+				search: "",
+				get hash() {
+					return hash;
+				},
+				set hash(next: string) {
+					hash = next;
+					dom.window.dispatchEvent(makeEvent("hashchange", false));
+				},
+			},
+		});
+		Object.defineProperty(target, "localStorage", {
+			configurable: true,
+			writable: true,
+			value: {
+				getItem: (k: string) => store.get(k) ?? null,
+				setItem: (k: string, v: string) => void store.set(k, v),
+				removeItem: (k: string) => void store.delete(k),
+			},
+		});
+		const client = new RecordingClient("ws://x/ws");
+		try {
+			const view = await dom.mount(<App client={client} />);
+			expect(view.query(".app-bar .app-bar-back")).toBeNull();
+
+			await view.click(".accounts-entry");
+			await view.until(() => view.query(".app-bar .app-bar-back") !== null);
+			const back = view.query(".app-bar .app-bar-back");
+			expect(back).not.toBeNull();
+			expect(back?.getAttribute("class")).toContain("session-back");
+			expect(hash).toBe("#/accounts");
+
+			await view.click(".app-bar .app-bar-back");
+			expect(hash).toBe("");
+			expect(view.query(".app-bar .app-bar-back")).toBeNull();
+			await view.unmount();
+		} finally {
+			if (prevLocation === undefined) delete target.location;
+			else Object.defineProperty(target, "location", { configurable: true, writable: true, value: prevLocation });
+			if (prevStorage === undefined) delete target.localStorage;
+			else Object.defineProperty(target, "localStorage", { configurable: true, writable: true, value: prevStorage });
+		}
 	});
 });

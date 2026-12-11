@@ -451,6 +451,10 @@
 	.accounts {
 		padding: 12px;
 	}
+	/* Phone layout puts the back button at the left of .app-bar so it stays reachable while scrolling. */
+	.accounts-head .accounts-close {
+		display: none;
+	}
 	.acct-card {
 		padding: 14px;
 	}
