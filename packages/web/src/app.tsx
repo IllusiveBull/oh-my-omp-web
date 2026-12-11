@@ -1,4 +1,5 @@
 import type { GitStatus, SessionBackend, SessionStatus } from "@omp-web/protocol";
+import { ChevronLeft } from "lucide-react";
 import {
 	lazy,
 	type ReactNode,
@@ -18,6 +19,7 @@ import { ImageViewer } from "./components/image-viewer";
 import { SessionList } from "./components/session-list";
 import { SessionView } from "./components/session-view";
 import { TerminalNav } from "./components/terminal/terminal-nav";
+import { IconButton } from "./components/ui/icon-button";
 import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
@@ -449,7 +451,17 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					/>
 				) : (
 					<>
-						<header className="app-bar">{toolbar()}</header>
+						<header className="app-bar">
+							{route.main?.kind === "accounts" && (
+								<IconButton
+									icon={ChevronLeft}
+									label="Back"
+									className="session-back app-bar-back"
+									onClick={toggleAccounts}
+								/>
+							)}
+							{toolbar()}
+						</header>
 						{route.main?.kind === "accounts" ? (
 							<Suspense fallback={<div className="app-empty">Loading accounts…</div>}>
 								<AccountsPanel
