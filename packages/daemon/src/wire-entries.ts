@@ -6,7 +6,8 @@ import {
 	type SerializedReplication,
 } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import { shakeDeltaMarker } from "@oh-my-pi/pi-coding-agent/session/compaction/transcript-label";
+import type { CustomEntry, SessionEntry } from "@oh-my-pi/pi-wire";
 import { MAX_MESSAGE_IMAGE_CHARS } from "@omp-web/protocol";
 
 /** Session-entry types the transcript can render (pi-wire `SessionEntry` union). Others still advance cursors. */
@@ -196,8 +197,15 @@ function serializePreservingImages<T>(
 /** The renderable entries, bounded for the wire while keeping image attachments decodable. */
 export function toWireEntries(entries: readonly EntryLike[]): SessionEntry[] {
 	const out: SessionEntry[] = [];
-	for (const entry of entries) {
-		if (!WIRE_ENTRY_TYPES.has(entry.type)) continue;
+	for (let entry of entries) {
+		if (entry.type === "custom") {
+			// Only the divider is display data; the rest of the shake journal is private replay state.
+			const marker = shakeDeltaMarker(entry);
+			if (!marker) continue;
+			const { type, id, parentId, timestamp, customType } = entry as CustomEntry;
+			const divider: CustomEntry = { type, id, parentId, timestamp, customType, data: { marker } };
+			entry = divider;
+		} else if (!WIRE_ENTRY_TYPES.has(entry.type)) continue;
 		out.push(
 			serializePreservingImages(entry as unknown as ReplicatedEntry, serializeReplicatedEntry)
 				.value as unknown as SessionEntry,

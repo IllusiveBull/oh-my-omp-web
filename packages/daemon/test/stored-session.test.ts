@@ -57,6 +57,40 @@ describe("stored session transcript", () => {
 		expect(stored.info).toMatchObject({ phase: "stored", access: "free", id: "S" });
 	});
 
+	test("keeps compaction metadata and only the display marker of a shake journal", async () => {
+		const compaction = {
+			type: "compaction" as const,
+			id: "c",
+			parentId: "u1",
+			timestamp: at(2),
+			firstKeptEntryId: "u1",
+			summary: "Summary",
+			method: "remote",
+			tokensBefore: 8000,
+			tokensAfter: 7900,
+			warning: "Too little context freed",
+		};
+		const marker = { method: "shake", trigger: "shake", tokensBefore: 7900, tokensAfter: 4100 };
+		const journal = { type: "custom", customType: "shake-delta-v1", data: { changes: ["private"] } } as const;
+		const path = writeSessionFile(dir, {
+			id: "S",
+			created: at(0),
+			entries: [
+				user("u1", null, "question", at(1)),
+				compaction,
+				{ ...journal, id: "old", parentId: "c", timestamp: at(3) },
+				{ ...journal, id: "new", parentId: "old", timestamp: at(4), data: { ...journal.data, marker } },
+			],
+		});
+		const stored = await StoredSession.open({ conversation: conversationOf(path, "S"), access: "free" });
+		const { result } = stored.subscribe(() => {}, 0, undefined);
+		if (result.kind !== "snapshot") throw new Error("expected snapshot");
+		expect(result.snapshot.entries.slice(1)).toEqual([
+			compaction,
+			{ ...journal, id: "new", parentId: "old", timestamp: at(4), data: { marker } },
+		]);
+	});
+
 	test("a session another process keeps writing (held) follows along: appended turns extend the view, a moved leaf replaces it", async () => {
 		const path = writeSessionFile(dir, { id: "S", created: at(0), entries: entries().slice(0, 2) });
 		const stored = await StoredSession.open({ conversation: conversationOf(path, "S"), access: "held" });

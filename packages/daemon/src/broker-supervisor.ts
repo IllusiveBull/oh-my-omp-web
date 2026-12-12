@@ -46,7 +46,7 @@ export interface BrokerChild {
 	/** The command line the process was really started with (what `ps` will show), for recognising it later. */
 	readonly argv: string[];
 	/** Resolves when the process ended (also for a process that never came up). */
-	readonly exited: Promise<{ code: number | null; signal: string | null }>;
+	readonly exited: Promise<{ code: number | null; signal: string | number | null }>;
 	kill(signal: "SIGINT" | "SIGKILL"): void;
 	/**
 	 * Windows only: the processes below the child (`omp.exe` is a launcher, the broker is its child). Their presence says the
@@ -658,7 +658,7 @@ export class BrokerSupervisor {
 	}
 }
 
-function describeExit(ended: { code: number | null; signal: string | null }, tail: string): string {
+function describeExit(ended: Awaited<BrokerChild["exited"]>, tail: string): string {
 	const how = ended.signal ? `killed by ${ended.signal}` : `exited with code ${ended.code}`;
 	const output = tail.trim().split("\n").slice(-4).join(" | ").slice(-400);
 	return output === "" ? how : `${how}: ${output}`;

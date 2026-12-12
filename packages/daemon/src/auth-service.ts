@@ -13,6 +13,7 @@ import type {
 	LoginProviderWire,
 	UsageWire,
 } from "@omp-web/protocol";
+import { providerDeviceBound } from "@oh-my-pi/pi-catalog/compat/auth";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import type { AuthPort } from "./gateway";
 import type { AuthProcess, LoginEvent, LoginProviderInfo, LoginRun } from "./auth-process";
@@ -355,12 +356,12 @@ export class AuthService implements AuthPort {
 	/**
 	 * Where the gateway machine's "Open in terminal" for `providerId` starts and what it types: a shell in the broker's home
 	 * with the same command the Accounts page prints (HOME of the broker in front, so omp opens the broker's own
-	 * `agent.db`), typed but not run. Null when this gateway hosts no broker. The client only names the provider.
+	 * `agent.db`), typed but not run. Null when there is no broker or the login must stay on its own machine.
 	 */
 	brokerLoginTerminal(providerId: string, shell?: CliShell): { cwd: string; input: string } | null {
 		const cli = this.#cli();
 		const home = this.#brokerStatus().home;
-		if (!cli || home === null) return null;
+		if (!cli || home === null || providerDeviceBound(providerId)) return null;
 		return { cwd: home, input: brokerCliCommand(`login ${quoteArg(providerId)}`, { ...cli, shell }) };
 	}
 
@@ -439,7 +440,8 @@ export class AuthService implements AuthPort {
 			if (!this.#startingLogin && (!this.#flow || this.#flow.finished)) await this.#dropProcess();
 			const process = await this.#ensureProcess();
 			const infos = await process.providers();
-			const providers = infos.map(info => this.#providerWire(info));
+			// Device-bound logins stay in the RPC process's own store, never in the shared broker.
+			const providers = infos.filter(info => !providerDeviceBound(info.id)).map(info => this.#providerWire(info));
 			const accounts: AccountWire[] = [];
 			const storedAs = new Map<string, string>();
 			const authorized = await this.#loadAuthorizationDates(url, token).catch(() => new Map<string, number>());
@@ -790,6 +792,12 @@ export class AuthService implements AuthPort {
 		const result = await process.logout(providerId, credentialId);
 		// The usage reports still carry the removed account; without a fetch it lingers as an unassigned report.
 		await Promise.all([this.#refreshAccounts(), this.#fetchUsage().catch(() => {})]);
+		if (result.signOutError !== undefined) {
+			// Provider errors can include sensitive response data. Only report the outcome.
+			throw new Error(
+				"Credential removed from the broker, but provider sign-out failed. Revoke access at the provider.",
+			);
+		}
 		return result;
 	}
 }

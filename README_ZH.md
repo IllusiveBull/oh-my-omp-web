@@ -171,7 +171,7 @@ bun run start --bind "$(tailscale ip -4)"
 
 #### 7. 后台运行
 
-- **macOS（`launchd`）/ Linux（`systemd --user`）：** 在仓库目录运行 `bun packages/daemon/src/index.ts`。用用户平时的 `HOME`，`PATH` 里要有 `bun`、`omp`、`git`，失败时自动重启。`HOME` 和 `PI_CONFIG_DIR` 要跟终端里的 `omp` 一样，否则检测不到终端会话的租约（lease）。
+- **macOS（`launchd`）/ Linux（`systemd --user`）：** 在仓库目录运行 `bun packages/daemon/src/index.ts`。用用户平时的 `HOME`，`PATH` 里要有 `bun`、`omp`、`git`，失败时自动重启。
 - **Windows（登录后自动运行的计划任务）：**
   用仓库里的 PowerShell 脚本安装。它会为当前用户创建一个计划任务，只在用户登录时运行，用 Job Object 保证停止时清理所有子进程：
   ```powershell
@@ -216,6 +216,8 @@ bun run start
 3. 在侧边栏的项目菜单里添加一个目录，点 **New session**。目录不必是 Git 仓库。如果选择 Git 工作区内的目录，项目根目录为该工作区的顶层目录。
 
 在终端里用 `omp` 开的会话也会显示在这里。终端还占着的会话只能只读查看，空闲的会话确认后可以接管。如果会话的工作目录不在任何已添加的项目内，确认接管时也会将该目录添加为项目。
+
+从 `omp` 19.5 起，会话占用由共享的 `omp` 守护进程管理，不再使用锁文件。同一台机器上的 Web 服务和终端应使用相同版本的 `omp`，并连接同一个守护进程。请核对 `HOME`、`PI_CONFIG_DIR`、Linux 上的 `XDG_STATE_HOME` 以及自定义的 `OMP_DAEMON_DIR` 或 `OMP_DAEMON_TCP`。升级前先关闭旧会话；离线或连接其他守护进程的会话可能被误判为空闲。
 
 ---
 

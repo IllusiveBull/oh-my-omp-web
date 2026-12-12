@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { homedir, platform, userInfo } from "node:os";
 import { isAbsolute, relative, resolve, win32 } from "node:path";
 import { isRecord } from "@oh-my-pi/pi-utils";
-import { getBaseConfigRoot, getSessionOwnersDir, getSessionsDir } from "@oh-my-pi/pi-utils/dirs";
+import { getBaseConfigRoot, getDaemonDir, getSessionsDir } from "@oh-my-pi/pi-utils/dirs";
 
 /** Ids per `omp session lease` invocation: keeps argv far below the Windows command-line limit. */
 const IDS_PER_PROBE = 200;
@@ -58,53 +58,40 @@ export interface LeaseFacts {
 	home: string;
 	/** Home directory of the OS account this process runs as (`getpwuid`), which a TUI started from a login shell uses. */
 	accountHome: string;
-	/** Directory holding the per-session lease files (derived from HOME and `PI_CONFIG_DIR`). */
-	ownersDir: string;
-	ownersDirExists: boolean;
+	/** Default runtime directory for omp's shared daemon, before OMP_DAEMON_DIR overrides it. */
+	daemonDir: string;
 	/** omp config root (`~/.omp`, honours `PI_CONFIG_DIR`). */
 	configRoot: string;
 	/** Directory the daemon lists sessions from. */
 	sessionsDir: string;
-	sessionsDirExists: boolean;
 	/** Uid owning the sessions directory, when the platform has one. */
 	sessionsDirUid: number | undefined;
 	uid: number | undefined;
-	env: { piConfigDir?: string; piCodingAgentDir?: string; xdgStateHome?: string };
+	env: { piCodingAgentDir?: string; xdgStateHome?: string; ompDaemonDir?: string; ompDaemonTcp?: string };
 }
 
 export function collectLeaseFacts(sessionsDirOverride?: string): LeaseFacts {
 	const sessionsDir = sessionsDirOverride ? resolve(sessionsDirOverride) : getSessionsDir();
-	const ownersDir = getSessionOwnersDir();
-	const stat = (path: string) => statSync(path, { throwIfNoEntry: false });
-	const sessionsStat = stat(sessionsDir);
+	const sessionsStat = statSync(sessionsDir, { throwIfNoEntry: false });
 	return {
 		platform: platform(),
 		home: homedir(),
 		accountHome: userInfo().homedir,
-		ownersDir,
-		ownersDirExists: stat(ownersDir)?.isDirectory() === true,
+		daemonDir: getDaemonDir(),
 		configRoot: getBaseConfigRoot(),
 		sessionsDir,
-		sessionsDirExists: sessionsStat?.isDirectory() === true,
 		sessionsDirUid: sessionsStat?.uid,
 		uid: typeof process.getuid === "function" ? process.getuid() : undefined,
 		env: {
-			piConfigDir: Bun.env.PI_CONFIG_DIR,
+			ompDaemonDir: Bun.env.OMP_DAEMON_DIR,
+			ompDaemonTcp: Bun.env.OMP_DAEMON_TCP,
 			piCodingAgentDir: Bun.env.PI_CODING_AGENT_DIR,
 			xdgStateHome: Bun.env.XDG_STATE_HOME,
 		},
 	};
 }
 
-/**
- * Warnings for conditions under which `omp session lease` would answer "free" for a session a TUI holds, because the
- * daemon looks in a different lease directory than the TUI writes to.
- *
- * The lease directory follows `HOME` and `PI_CONFIG_DIR` only (not `PI_CODING_AGENT_DIR`), so these checks compare the
- * daemon's own view of the world. What cannot be checked from here: the environment of a TUI the user starts later
- * (or in another login, container, network namespace, or on a Linux box with `XDG_STATE_HOME` set only for the TUI),
- * and Windows named-mutex visibility. Those stay documented limits, not warnings.
- */
+/** Since omp 19.5, a probe can see another writer only if both connect to the same per-user daemon. */
 export function checkLeaseEnvironment(facts: LeaseFacts): string[] {
 	const warnings: string[] = [];
 	if (!samePath(facts.home, facts.accountHome, facts.platform)) {
@@ -114,22 +101,22 @@ export function checkLeaseEnvironment(facts: LeaseFacts): string[] {
 	}
 	if (facts.uid !== undefined && facts.sessionsDirUid !== undefined && facts.uid !== facts.sessionsDirUid) {
 		warnings.push(
-			`The session directory ${facts.sessionsDir} belongs to another user (uid ${facts.sessionsDirUid}, daemon runs as ${facts.uid}). That user's omp processes keep their leases under their own home, so held sessions may show as free.`,
+			`The session directory ${facts.sessionsDir} belongs to another user (uid ${facts.sessionsDirUid}, daemon runs as ${facts.uid}). Session ownership is per user, so held sessions may show as free.`,
 		);
 	}
 	if (facts.env.piCodingAgentDir !== undefined && !isInside(facts.configRoot, resolve(facts.env.piCodingAgentDir))) {
 		warnings.push(
-			`PI_CODING_AGENT_DIR (${facts.env.piCodingAgentDir}) moves sessions outside ${facts.configRoot}, but session leases still live under HOME/PI_CONFIG_DIR. The TUI must run with the same HOME and PI_CONFIG_DIR as this daemon, or held sessions may show as free.`,
+			`PI_CODING_AGENT_DIR (${facts.env.piCodingAgentDir}) moves sessions outside ${facts.configRoot} but does not move the shared omp daemon. Use the same daemon as the TUI or held sessions may show as free.`,
 		);
 	}
-	if (facts.platform === "linux" && facts.env.xdgStateHome !== undefined) {
+	if (facts.env.ompDaemonDir || facts.env.ompDaemonTcp) {
+		const key = facts.env.ompDaemonTcp ? "OMP_DAEMON_TCP" : "OMP_DAEMON_DIR";
 		warnings.push(
-			`XDG_STATE_HOME is set (${facts.env.xdgStateHome}); on Linux omp then keeps leases under ${facts.ownersDir}. A TUI started without the same XDG_STATE_HOME will not be seen.`,
+			`${key} overrides the shared omp daemon endpoint. Use the same endpoint as the TUI or held sessions may show as free.`,
 		);
-	}
-	if (facts.platform !== "linux" && facts.platform !== "win32" && facts.sessionsDirExists && !facts.ownersDirExists) {
+	} else if (facts.platform === "linux" && facts.env.xdgStateHome) {
 		warnings.push(
-			`Sessions exist in ${facts.sessionsDir} but the lease directory ${facts.ownersDir} does not: no omp process using this HOME/PI_CONFIG_DIR has ever written a session. If the TUI is used from a different HOME or PI_CONFIG_DIR, held sessions will show as free.`,
+			`XDG_STATE_HOME is set (${facts.env.xdgStateHome}); omp resolves its daemon directory to ${facts.daemonDir}. A TUI using another daemon will not be seen.`,
 		);
 	}
 	return warnings;

@@ -12,6 +12,7 @@ let root: string;
 let sessionDir: string;
 let project: string;
 let held: Set<string>;
+let unknownLeases: Set<string>;
 let probeFails: boolean;
 let specs: SessionSpec[];
 let sources: FakeSource[];
@@ -28,6 +29,7 @@ beforeEach(() => {
 	project = join(root, "project");
 	mkdirSync(project, { recursive: true });
 	held = new Set();
+	unknownLeases = new Set();
 	probeFails = false;
 	specs = [];
 	sources = [];
@@ -39,7 +41,10 @@ beforeEach(() => {
 		resolveCwd: async cwd => cwd, // the cwd restriction is the project registry's job (projects.test.ts, gateway tests)
 		probeLeases: async ids => {
 			if (probeFails) throw new Error("omp session lease exited with 1");
-			return { held: new Set(ids.filter(id => held.has(id))), unknown: new Set() };
+			return {
+				held: new Set(ids.filter(id => held.has(id))),
+				unknown: new Set(ids.filter(id => unknownLeases.has(id))),
+			};
 		},
 		createSource: async spec => {
 			specs.push(spec);
@@ -221,6 +226,22 @@ describe("taking over a stored session", () => {
 		expect(specs).toEqual([]);
 	});
 
+	test("unknown ownership keeps a stored session read-only until the daemon can answer", async () => {
+		const file = seedTuiSession();
+		unknownLeases.add("RESUMED");
+		await manager.refresh();
+		expect(manager.list()[0]!.access).toBe("held");
+		await expect(manager.resume("RESUMED", true)).rejects.toThrow(/cannot tell whether/);
+		await expect(manager.rename("RESUMED", "changed")).rejects.toThrow(/cannot tell whether/);
+		await expect(manager.delete("RESUMED")).rejects.toThrow(/cannot tell whether/);
+		expect(existsSync(file)).toBe(true);
+		expect(renamed).toEqual([]);
+		expect(specs).toEqual([]);
+		unknownLeases.clear();
+		await manager.refresh();
+		expect(manager.list()[0]!.access).toBe("free");
+	});
+
 	test("a conversation that moved to sibling files opens its newest file, and a lease on any of its files blocks the takeover", async () => {
 		writeSessionFile(sessionDir, {
 			id: "OLD",
@@ -287,6 +308,10 @@ describe("fork and rename", () => {
 	test("rename goes to the omp process for a hosted session, to the file for a stored one, and a refused rename says why", async () => {
 		const path = seedTuiSession("STORED", "before");
 		await manager.refresh();
+		held.add("STORED");
+		await expect(manager.rename("STORED", "while held")).rejects.toMatchObject({ code: "held" });
+		expect(renamed).toEqual([]);
+		held.clear();
 		await manager.rename("STORED", "after");
 		expect(renamed).toEqual([{ path, title: "after", cwd: project }]);
 

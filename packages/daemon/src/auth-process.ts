@@ -45,6 +45,12 @@ export interface LoginRun {
 	answer(promptId: string, response: UiResponseBody): void;
 }
 
+// RpcClient.logout returns the RPC data unchanged, but its return type omits signOutError.
+export interface LogoutResult {
+	remainingSource?: string;
+	signOutError?: string;
+}
+
 /**
  * The long-lived omp RPC process on the gateway machine that does the credential work: listing providers and
  * accounts, signing in, signing out. All of its credential traffic goes to the broker when `OMP_AUTH_BROKER_URL` is in
@@ -53,7 +59,7 @@ export interface LoginRun {
 export interface AuthProcess {
 	providers(): Promise<LoginProviderInfo[]>;
 	accounts(providerId: string): Promise<LogoutAccountInfo[]>;
-	logout(providerId: string, credentialId: number): Promise<{ remainingSource?: string }>;
+	logout(providerId: string, credentialId: number): Promise<LogoutResult>;
 	/** Starts omp's `login` for the provider; `onEvent` receives the link, the prompts and the progress. */
 	login(providerId: string, onEvent: (event: LoginEvent) => void): LoginRun;
 	/** Fires once when the process ends without `kill` / `stop` having been asked for. */
@@ -219,7 +225,7 @@ export class OmpAuthProcess implements AuthProcess {
 		}));
 	}
 
-	logout(providerId: string, credentialId: number): Promise<{ remainingSource?: string }> {
+	logout(providerId: string, credentialId: number): Promise<LogoutResult> {
 		return this.#client.logout(providerId, credentialId);
 	}
 

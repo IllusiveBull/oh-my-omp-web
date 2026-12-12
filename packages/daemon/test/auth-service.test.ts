@@ -8,7 +8,14 @@ import type {
 	LoginFlowWire,
 	UiResponseBody,
 } from "@omp-web/protocol";
-import type { AuthProcess, LoginEvent, LoginProviderInfo, LoginRun, LogoutAccountInfo } from "../src/auth-process";
+import type {
+	AuthProcess,
+	LoginEvent,
+	LoginProviderInfo,
+	LoginRun,
+	LogoutAccountInfo,
+	LogoutResult,
+} from "../src/auth-process";
 import { AuthService, type BrokerControl } from "../src/auth-service";
 
 // ---------------------------------------------------------------------------
@@ -81,7 +88,7 @@ class FakeProcess implements AuthProcess {
 	async accounts(providerId: string): Promise<LogoutAccountInfo[]> {
 		return this.world.accounts[this.world.storedAs(providerId)] ?? [];
 	}
-	async logout(providerId: string, credentialId: number): Promise<{ remainingSource?: string }> {
+	async logout(providerId: string, credentialId: number): Promise<LogoutResult> {
 		this.logoutCalls.push({ providerId, credentialId });
 		const stored = this.world.storedAs(providerId);
 		this.world.accounts[stored] = (this.world.accounts[stored] ?? []).filter(a => a.credentialId !== credentialId);
@@ -89,7 +96,7 @@ class FakeProcess implements AuthProcess {
 			for (const info of this.world.providers)
 				if (this.world.storedAs(info.id) === stored) info.authenticated = false;
 		}
-		return {};
+		return this.world.logoutResult;
 	}
 	login(providerId: string, onEvent: (event: LoginEvent) => void): LoginRun {
 		const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -140,6 +147,7 @@ class World {
 		},
 	];
 	accounts: Record<string, LogoutAccountInfo[]> = {};
+	logoutResult: LogoutResult = {};
 	/** Sign-in aliases and the provider their credentials are stored under (omp's `store-as`). */
 	readonly aliases: Record<string, string> = { "openai-codex-device": "openai-codex" };
 	nextId = 1;
@@ -370,6 +378,19 @@ describe("providers and accounts", () => {
 				},
 			]);
 		}
+	});
+
+	test("device-bound providers are not offered as shared broker logins", async () => {
+		const rig = makeRig();
+		const providerId = "google-ai-ultra";
+		rig.world.providers.push({ id: providerId, name: "Google AI Ultra", available: true, authenticated: false });
+		rig.world.signedIn(providerId);
+		const a = new Browser(rig);
+		await openAccounts(rig, a);
+		expect(a.latest("auth.accounts").providers?.some(p => p.id === providerId)).toBe(false);
+		expect(accountLabels(a)).toEqual([]);
+		await expect(a.send({ t: "auth.login.start", providerId })).rejects.toThrow("unknown provider");
+		expect(rig.service.brokerLoginTerminal(providerId)).toBeNull();
 	});
 
 	test("the omp process for credential work gets the broker's URL and token in its environment", async () => {
@@ -842,6 +863,21 @@ describe("logging out", () => {
 		expect(rig.processes[0]!.logoutCalls).toEqual([{ providerId: "anthropic", credentialId: 1 }]);
 		expect(accountLabels(b)).toEqual([]);
 		expect(b.latest("auth.accounts").providers?.find(p => p.id === "anthropic")?.authenticated).toBe(false);
+	});
+
+	test("a provider sign-out failure reports partial success after refreshing accounts and usage", async () => {
+		const rig = makeRig();
+		rig.world.signedIn("anthropic");
+		rig.world.logoutResult = { signOutError: "sensitive provider response" };
+		const a = new Browser(rig);
+		await openAccounts(rig, a);
+		await until(() => a.latest("auth.usage").generatedAt === 5);
+		rig.world.usage = { generatedAt: 6, reports: [] };
+		await expect(a.send({ t: "auth.logout", providerId: "anthropic", credentialId: 1 })).rejects.toThrow(
+			/^Credential removed from the broker, but provider sign-out failed\. Revoke access at the provider\.$/,
+		);
+		expect(accountLabels(a)).toEqual([]);
+		expect(a.latest("auth.usage").generatedAt).toBe(6);
 	});
 
 	test("an account reached through an alias is removed once, as the provider it is listed under", async () => {
