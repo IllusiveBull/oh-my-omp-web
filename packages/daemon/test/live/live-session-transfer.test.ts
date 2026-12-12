@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import {
 	markSessionMoved,
@@ -19,14 +19,12 @@ import { makeSandbox, requireOmp } from "./live-env";
 // Live contract for what the daemon's session layer (src/handoff-session.ts) depends on in `omp session pack|unpack|moved`
 // and in `omp --mode rpc-ui --fork`: lease refusals, archive layout, where unpack lands,
 // what it writes into the header and transcript, and what a fork inherits. Real omp, isolated by PI_CODING_AGENT_DIR, a fake
-// API key and a local fake Anthropic server; nothing is read from or written to ~/.omp (even the ownership leases are
-// redirected into the sandbox through PI_TEST_SESSION_OWNERS_DIR).
+// API key and a local fake Anthropic server. The shared omp daemon runs inside the sandbox too.
 
 const sandbox = makeSandbox("omp-web-live-transfer-");
 const MODEL = "anthropic/claude-opus-5-5";
 const PROMPT = "remember the word pelican";
 const agentDir = join(sandbox.root, "agent");
-const ownersDir = join(sandbox.root, "owners");
 const dirB = join(sandbox.root, "project-b");
 const dirC = join(sandbox.root, "project-c");
 const forkSessions = join(sandbox.root, "sessions-fork");
@@ -85,14 +83,14 @@ const proxy = Bun.listen({
 		},
 	},
 });
-const installedOmp =
-	process.platform === "win32" ? join(process.env.USERPROFILE!, ".bun", "bin", "omp.exe") : undefined;
+const installedOmp = Bun.env.OMP_BIN ?? Bun.which("omp");
 
 const saved: Record<string, string | undefined> = {};
 const overrides: Record<string, string> = {
 	// OmpRpcSource and the session wrappers spawn omp with the daemon's own environment, so isolate by overriding it.
 	PI_CODING_AGENT_DIR: agentDir,
-	PI_TEST_SESSION_OWNERS_DIR: ownersDir,
+	OMP_DAEMON_DIR: join(sandbox.root, "daemon"),
+	OMP_DAEMON_IDLE_GRACE_MS: "1000",
 	ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`,
 	ANTHROPIC_API_KEY: "sk-ant-fake-live-contract",
 	HOME: sandbox.root,
@@ -162,6 +160,7 @@ beforeAll(async () => {
 	for (const key of [
 		"PI_PROFILE",
 		"OMP_PROFILE",
+		"OMP_DAEMON_TCP",
 		"PI_CONFIG_FILES",
 		"OMP_AUTH_BROKER_URL",
 		"OMP_AUTH_BROKER_TOKEN",
@@ -174,9 +173,6 @@ beforeAll(async () => {
 	}
 	mkdirSync(overrides.APPDATA!, { recursive: true });
 	mkdirSync(overrides.LOCALAPPDATA!, { recursive: true });
-	// omp insists on a private lease directory it owns.
-	mkdirSync(ownersDir, { recursive: true, mode: 0o700 });
-	chmodSync(ownersDir, 0o700);
 	for (const dir of [dirB, dirC, forkSessions, sameMachineSessions]) mkdirSync(dir, { recursive: true });
 	ompPath = (await requireOmp()).path;
 	run = { ompPath, timeoutMs: 60_000 };
@@ -263,7 +259,7 @@ describe("omp session transfer (live)", () => {
 		// Stopping appends to the journal (omp's exit record), so the history to compare is measured after it.
 		world.srcEntries = (await sessionBodyFingerprint(world.srcFile)).entries;
 		const before = fileHash(world.srcFile);
-		// The lease is released by the kernel when the process exits; poll the real condition (the refusal going away)
+		// The daemon releases the lease on disconnect; poll the real condition (the refusal going away)
 		// instead of guessing a delay. A timer is unavoidable here: nothing signals the release to another process.
 		let result: { missingBlobs: number } | undefined;
 		for (let attempt = 0; attempt < 50 && !result; attempt++) {

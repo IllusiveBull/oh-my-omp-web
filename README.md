@@ -172,7 +172,7 @@ When you bind outside loopback, the token must be at least 32 characters (the ge
 
 #### 7. Run in the background
 
-- **macOS (`launchd`) / Linux (`systemd --user`):** Run `bun packages/daemon/src/index.ts` from the repo directory. Use the user's normal `HOME` and a `PATH` that has `bun`, `omp`, and `git`. Set `Restart=on-failure`. Use the same `HOME` and `PI_CONFIG_DIR` as your terminal `omp`, or session lease detection won't work.
+- **macOS (`launchd`) / Linux (`systemd --user`):** Run `bun packages/daemon/src/index.ts` from the repo directory. Use the user's normal `HOME` and a `PATH` that has `bun`, `omp`, and `git`. Set `Restart=on-failure`.
 - **Windows (Task Scheduler sign-in task):**
   Use the PowerShell installer in the repo. It creates a task for the current user that runs while you are signed in and uses a Job Object to clean up child processes:
   ```powershell
@@ -216,6 +216,8 @@ bun run start
 3. Click the project selector in the sidebar, add a directory, then click **New session**. Git is optional. For a Git checkout, the project root is the worktree's top level.
 
 Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. You can take over an idle session after confirmation. If its working directory is outside all projects, confirming also registers that directory as a project.
+
+Since `omp` 19.5, session ownership depends on the shared `omp` daemon, not lock files. Use the same `omp` version and daemon endpoint for the Web service and terminal on each machine. Check `HOME`, `PI_CONFIG_DIR`, Linux `XDG_STATE_HOME` and any `OMP_DAEMON_DIR` or `OMP_DAEMON_TCP` overrides. Close old sessions before upgrading: offline processes or processes using a different daemon may appear idle.
 
 ---
 

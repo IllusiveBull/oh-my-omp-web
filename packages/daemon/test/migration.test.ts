@@ -92,6 +92,14 @@ describe("readCredentialRows", () => {
 });
 
 describe("detectMigration", () => {
+	test("device-bound credentials cannot migrate to the broker", async () => {
+		const local = await makeDb([{ provider: "google-ai-ultra", kind: "oauth", email: "me@example.invalid" }]);
+		const result = detectMigration({ localDb: local, brokerDb: await makeDb([]), cli: CLI });
+		expect(result.state).toBe("none");
+		expect(result.entries).toEqual([]);
+		expect(result.command).not.toContain("--include-oauth");
+	});
+
 	test("local credentials the broker lacks are listed by provider, type and identity: OAuth needs --include-oauth, and nothing secret is in the answer", async () => {
 		const local = await makeDb([
 			{ provider: "anthropic", kind: "oauth", email: "me@example.invalid" },

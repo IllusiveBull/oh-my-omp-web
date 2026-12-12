@@ -161,7 +161,7 @@ for await (const line of console) {
 			break;
 		case "logout":
 			log(`logout ${message.providerId} ${message.credentialId}`);
-			respond(message.id, "logout", {});
+			respond(message.id, "logout", { signOutError: process.env.FAKE_SIGN_OUT_ERROR });
 			break;
 		case "login":
 			void login(message.id, String(message.providerId));

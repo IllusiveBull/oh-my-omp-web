@@ -7,8 +7,8 @@ import {
 } from "@omp-web/protocol";
 import type { Conversation } from "./session-index";
 
-/** Ids of the sessions whose recorded prompts match a query, best first (omp's `HistoryStorage.matchingSessionIds`). */
-export type HistoryMatcher = (query: string) => string[];
+/** IDs of the visible sessions whose recorded prompts match a query, newest match first. */
+export type HistoryMatcher = (query: string, sessionIds: ReadonlySet<string>) => string[];
 
 /**
  * omp's prompt history (`history.db` in its agent directory), opened on the first search that asks for it. It reaches
@@ -17,7 +17,7 @@ export type HistoryMatcher = (query: string) => string[];
  */
 export function promptHistoryMatcher(): HistoryMatcher {
 	let history: HistoryStorage | null | undefined;
-	return query => {
+	return (query, sessionIds) => {
 		if (history === undefined) {
 			try {
 				history = HistoryStorage.open();
@@ -26,7 +26,7 @@ export function promptHistoryMatcher(): HistoryMatcher {
 				history = null;
 			}
 		}
-		return history ? history.matchingSessionIds(query) : [];
+		return history ? [...history.matchingSessionExcerpts(query, undefined, sessionIds).keys()] : [];
 	};
 }
 
@@ -54,6 +54,12 @@ export async function searchConversations(
 		searchText: c.searchText,
 	}));
 	const ranked = await rankSessionSearchMatchesAsync(entries, trimmed, entry => entry.searchText);
-	const historyIds = history && trimmed.length >= HISTORY_MERGE_MIN_QUERY ? history(trimmed) : [];
+	if (!history || trimmed.length < HISTORY_MERGE_MIN_QUERY) return ranked.map(entry => entry.id);
+	const sessionIds = new Set<string>();
+	for (const conversation of conversations) {
+		if (conversation.backend === "antigravity") continue;
+		for (const id of conversation.memberIds) sessionIds.add(id);
+	}
+	const historyIds = history(trimmed, sessionIds);
 	return mergeSessionRanking(entries, ranked, historyIds).map(entry => entry.id);
 }

@@ -9,11 +9,9 @@ const healthy: LeaseFacts = {
 	platform: "darwin",
 	home: "/Users/me",
 	accountHome: "/Users/me",
-	ownersDir: "/Users/me/.omp/run/session-owners",
-	ownersDirExists: true,
+	daemonDir: "/Users/me/.omp/run/daemon",
 	configRoot: "/Users/me/.omp",
 	sessionsDir: "/Users/me/.omp/agent/sessions",
-	sessionsDirExists: true,
 	sessionsDirUid: 501,
 	uid: 501,
 	env: {},
@@ -24,7 +22,7 @@ describe("lease environment check", () => {
 		expect(checkLeaseEnvironment(healthy)).toEqual([]);
 	});
 
-	test("warns when the daemon's HOME is not the account's home (a TUI from a login shell would use another lease directory)", () => {
+	test("warns when the daemon's HOME differs from a login shell's home", () => {
 		const warnings = checkLeaseEnvironment({ ...healthy, home: "/tmp/sandbox-home" });
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain("/tmp/sandbox-home");
@@ -37,7 +35,7 @@ describe("lease environment check", () => {
 			platform: "win32",
 			home: "C:\\Users\\Me",
 			accountHome: "C:\\Users\\Me",
-			ownersDir: "C:\\Users\\Me\\.omp\\run\\session-owners",
+			daemonDir: "C:\\Users\\Me\\.omp\\run\\daemon",
 			configRoot: "C:\\Users\\Me\\.omp",
 			sessionsDir: "C:\\Users\\Me\\.omp\\agent\\sessions",
 			sessionsDirUid: undefined,
@@ -56,7 +54,7 @@ describe("lease environment check", () => {
 		});
 
 		// What a scheduled task gives the daemon: USERPROFILE, no HOME. omp and os.homedir() follow USERPROFILE on Windows and
-		// ignore HOME, so a missing or odd HOME must not warn, and the lease directory must still be the user's own.
+		// ignore HOME, so a missing or odd HOME must not warn, and the default daemon directory must still be the user's own.
 		test.skipIf(process.platform !== "win32")(
 			"real process with HOME unset (or nonsense) and USERPROFILE set: no home warning",
 			() => {
@@ -67,7 +65,7 @@ describe("lease environment check", () => {
 							"-e",
 							'import { collectLeaseFacts, checkLeaseEnvironment } from "' +
 								import.meta.dir.replaceAll("\\", "/") +
-								'/../src/lease"; const f = collectLeaseFacts(); console.log(JSON.stringify({ w: checkLeaseEnvironment(f).filter(x => x.startsWith("HOME is")), owners: f.ownersDir, home: f.home }));',
+								'/../src/lease"; const f = collectLeaseFacts(); console.log(JSON.stringify({ w: checkLeaseEnvironment(f).filter(x => x.startsWith("HOME is")), dir: f.daemonDir }));',
 						],
 						{ env, stdout: "pipe", stderr: "pipe" },
 					);
@@ -77,12 +75,12 @@ describe("lease environment check", () => {
 				const base = { ...Bun.env } as Record<string, string | undefined>;
 				const unset = JSON.parse(probe({ ...base, HOME: undefined })[0]!);
 				expect(unset.w).toEqual([]);
-				expect(win32.normalize(unset.owners).toLowerCase()).toContain(
+				expect(win32.normalize(unset.dir).toLowerCase()).toContain(
 					win32.normalize(Bun.env.USERPROFILE!).toLowerCase(),
 				);
 				const odd = JSON.parse(probe({ ...base, HOME: "/c/not/a/home" })[0]!);
 				expect(odd.w).toEqual([]);
-				expect(odd.owners).toBe(unset.owners);
+				expect(odd.dir).toBe(unset.dir);
 			},
 		);
 	});
@@ -102,12 +100,11 @@ describe("lease environment check", () => {
 		).toEqual([]);
 	});
 
-	test("only warns about a missing lease directory on platforms using flock files", () => {
-		expect(checkLeaseEnvironment({ ...healthy, ownersDirExists: false }).join("\n")).toContain("does not");
-		expect(checkLeaseEnvironment({ ...healthy, ownersDirExists: false, sessionsDirExists: false })).toEqual([]);
-		for (const platform of ["linux", "win32"] as const) {
-			expect(checkLeaseEnvironment({ ...healthy, platform, ownersDirExists: false })).toEqual([]);
-		}
+	test("warns about explicit daemon endpoints instead of inferring ownership from lock files", () => {
+		const dir = checkLeaseEnvironment({ ...healthy, env: { ompDaemonDir: "/other" } });
+		expect(dir.join("\n")).toContain("OMP_DAEMON_DIR");
+		const tcp = checkLeaseEnvironment({ ...healthy, env: { ompDaemonTcp: "127.0.0.1:1234" } });
+		expect(tcp.join("\n")).toContain("OMP_DAEMON_TCP");
 	});
 
 	test("warns on Linux XDG_STATE_HOME", () => {

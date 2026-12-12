@@ -1,12 +1,8 @@
 // Upstream's native-addon loader deliberately ignores the prebuilt `@oh-my-pi/pi-natives-<platform>`
 // leaf package when pi-natives is loaded from a workspace checkout (its `isWorkspaceLoad` branch in
-// packages/natives/native/loader-state.js) and expects a locally built `native/pi_natives.<tag>*.node`.
-// We do not build Rust, so link the prebuilt addon(s) (installed via root optionalDependencies) into
+// packages/natives/native/loader-state.js) and expects a locally built `native/pi_natives.<tag>.node`.
+// We do not build Rust, so link the prebuilt addon (installed via root optionalDependencies) into
 // that directory. `*.node` is gitignored upstream, so the submodule worktree stays clean.
-//
-// The leaf package ships every file the loader may ask for on that platform: arm64 and darwin have one
-// `pi_natives.<tag>.node`, x64 has `pi_natives.<tag>-baseline.node` and/or `-modern.node` (the loader
-// picks by AVX2 and falls back modern -> baseline -> default), so link all `pi_natives.<tag>*.node`.
 //
 // Link strategy, first that works: symlink (macOS/Linux, Windows with Developer Mode or elevation) ->
 // hardlink (Windows without symlink privilege, same volume; the file is gitignored and read-only to us)
@@ -18,7 +14,6 @@ import {
 	linkSync,
 	lstatSync,
 	mkdirSync,
-	readdirSync,
 	readFileSync,
 	readlinkSync,
 	rmSync,
@@ -97,19 +92,13 @@ if (import.meta.main) {
 	const root = join(import.meta.dir, "..");
 	const tag = `${process.platform}-${process.arch}`;
 	const leaf = join(root, "node_modules/@oh-my-pi", `pi-natives-${tag}`);
-	const addons = existsSync(leaf)
-		? readdirSync(leaf).filter(name => name.startsWith(`pi_natives.${tag}`) && name.endsWith(".node"))
-		: [];
-	if (addons.length === 0) {
-		console.error(
-			`link-natives: no pi_natives.${tag}*.node in ${leaf} (no prebuilt addon for ${tag}); run bun install`,
-		);
+	const file = `pi_natives.${tag}.node`;
+	const source = join(leaf, file);
+	if (!existsSync(source)) {
+		console.error(`link-natives: no ${file} in ${leaf} (no prebuilt addon for ${tag}); run bun install`);
 		process.exit(1);
 	}
-	for (const file of addons) {
-		const source = join(leaf, file);
-		const target = join(root, "vendor/oh-my-pi/packages/natives/native", file);
-		const kind = linkAddon(source, target);
-		console.log(`link-natives: ${relative(root, target)} -> ${relative(root, source)} (${kind})`);
-	}
+	const target = join(root, "vendor/oh-my-pi/packages/natives/native", file);
+	const kind = linkAddon(source, target);
+	console.log(`link-natives: ${relative(root, target)} -> ${relative(root, source)} (${kind})`);
 }

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { providerDeviceBound } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { MigrationWire } from "@omp-web/protocol";
 import { brokerMigrateCommand, type CliContext } from "./login-kinds";
 
@@ -77,6 +78,7 @@ export function detectMigration(options: {
 	const local = options.rows?.local ?? (same ? [] : readCredentialRows(localDb));
 	const broker = options.rows?.broker ?? (same ? [] : readCredentialRows(brokerDb));
 	const missing = local.filter(row => {
+		if (providerDeviceBound(row.provider)) return false;
 		if (row.type === "api_key") return !broker.some(b => b.provider === row.provider && b.type === "api_key");
 		return !broker.some(
 			b => b.provider === row.provider && b.type === "oauth" && b.identity !== null && b.identity === row.identity,

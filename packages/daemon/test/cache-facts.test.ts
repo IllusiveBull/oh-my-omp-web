@@ -322,6 +322,7 @@ describe("readAccountHashes", () => {
 		try {
 			expect(db.query(ACCOUNT_IDENTITY_QUERY).columnNames).toEqual([
 				"provider",
+				"sealed",
 				"accountId",
 				"email",
 				"orgId",
@@ -335,6 +336,35 @@ describe("readAccountHashes", () => {
 		} finally {
 			db.close();
 		}
+	});
+
+	test("an encrypted active OAuth row makes even a mixed list unknown; keys and disabled rows do not", async () => {
+		const path = await makeAgentDb();
+		const rw = new Database(path);
+		try {
+			rw.run(
+				"UPDATE auth_credentials SET data = 'ciphertext', salt = 'salt' WHERE credential_type = 'api_key' OR disabled_cause IS NOT NULL",
+			);
+			expect(readAccountHashes(path).hashes).toHaveLength(2);
+			rw.run(
+				"UPDATE auth_credentials SET data = 'ciphertext', salt = 'salt' WHERE id = (SELECT min(id) FROM auth_credentials)",
+			);
+			expect(readAccountHashes(path)).toEqual({
+				via: "unavailable",
+				hashes: [],
+				reason: "OAuth account identities are encrypted by omp",
+			});
+		} finally {
+			rw.close();
+		}
+	});
+
+	test("pre-encryption databases still supply account pins", async () => {
+		const path = await makeAgentDb();
+		const rw = new Database(path);
+		rw.run("ALTER TABLE auth_credentials DROP COLUMN salt");
+		rw.close();
+		expect(readAccountHashes(path).hashes).toHaveLength(2);
 	});
 
 	test("one corrupt `data` row does not take the others down", async () => {

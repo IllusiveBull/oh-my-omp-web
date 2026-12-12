@@ -101,6 +101,11 @@ describe("OmpAuthProcess (the real tap, frame decoder and request mapping, again
 		expect(logLines(file)).toContain("logout anthropic 7");
 	});
 
+	test("keeps a provider revocation failure in the successful logout RPC response", async () => {
+		const p = await start(newLog(), { FAKE_SIGN_OUT_ERROR: "provider unavailable" });
+		expect(await p.logout("anthropic", 7)).toEqual({ signOutError: "provider unavailable" });
+	});
+
 	test("starts with a placeholder model in its own agent directory (omp will not start without a model, and a fresh broker offers none)", async () => {
 		const file = newLog();
 		await start(file, { PI_PROFILE: "work" });

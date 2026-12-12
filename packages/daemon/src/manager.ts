@@ -357,7 +357,9 @@ export class SessionManager {
 		const before = JSON.stringify(this.list());
 		const ompConversations = await scanConversations(this.options.sessionDir);
 		try {
-			this.#held = (await this.#probe(ompConversations.flatMap(c => c.memberIds))).held;
+			const { held, unknown } = await this.#probe(ompConversations.flatMap(c => c.memberIds));
+			this.#held = held;
+			for (const id of unknown) this.#held.add(id);
 			this.#probeFailure = "";
 		} catch (error) {
 			// Keep the previous answer; a failed probe is never read as "free" by resume (it probes again and refuses).
@@ -530,15 +532,7 @@ export class SessionManager {
 				conversation.memberIds,
 			);
 		}
-		let report: LeaseReport;
-		try {
-			report = await this.#probe(conversation.memberIds);
-		} catch (error) {
-			throw new Error(
-				`cannot tell whether another omp process owns this session: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-		if (conversation.memberIds.some(memberId => report.held.has(memberId))) {
+		if (await this.leaseHeld(conversation.memberIds)) {
 			throw new SessionActionError(
 				"This session is open in another omp process (its ownership lease is held), so it stays read-only here until that process exits.",
 				"held",
@@ -607,7 +601,11 @@ export class SessionManager {
 		}
 		const rename =
 			this.options.renameStored ?? ((path, name, cwd) => OmpSessionManager.renameSessionTitle(path, name, { cwd }));
-		if ((await rename(conversation.path, title, conversation.cwd)) === null) {
+		// The installed CLI may still use pre-19.5 file leases that the vendored session manager cannot see.
+		if (
+			(await this.leaseHeld(conversation.memberIds)) ||
+			(await rename(conversation.path, title, conversation.cwd)) === null
+		) {
 			throw new SessionActionError(
 				"The session is in use by another omp process or no longer available, so it cannot be renamed.",
 				"held",
@@ -758,7 +756,7 @@ export class SessionManager {
 	async restoreHosted(file: string, cwd: string): Promise<HostedSession> {
 		await this.refresh();
 		const conversation = this.conversationOfFile(file);
-		if (conversation && (await this.#probe(conversation.memberIds)).held.size > 0) {
+		if (conversation && (await this.leaseHeld(conversation.memberIds))) {
 			throw new SessionActionError(
 				"Another omp process holds this session now, so it was not hosted again.",
 				"held",
@@ -769,7 +767,18 @@ export class SessionManager {
 
 	/** Whether another omp process holds the lease of any of `ids`. Throws when the probe fails (never read as free). */
 	async leaseHeld(ids: readonly string[]): Promise<boolean> {
-		return (await this.#probe(ids)).held.size > 0;
+		let report: LeaseReport;
+		try {
+			report = await this.#probe(ids);
+		} catch (error) {
+			throw new Error(
+				`cannot tell whether another omp process owns this session: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		if (report.unknown.size > 0) {
+			throw new Error("cannot tell whether another omp process owns this session: omp reported unknown ownership");
+		}
+		return report.held.size > 0;
 	}
 
 	/**
@@ -823,21 +832,11 @@ export class SessionManager {
 		}
 		if (!hosted && !conversation) throw new Error(`unknown session: ${id}`);
 		const isAntigravity = hosted?.backend === "antigravity" || conversation?.backend === "antigravity";
-		if (!hosted && conversation && !isAntigravity) {
-			let report: LeaseReport;
-			try {
-				report = await this.#probe(conversation.memberIds);
-			} catch (error) {
-				throw new Error(
-					`cannot tell whether another omp process owns this session: ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
-			if (conversation.memberIds.some(memberId => report.held.has(memberId))) {
-				throw new SessionActionError(
-					"This session is open in another omp process (its ownership lease is held), so it cannot be deleted until that process exits.",
-					"held",
-				);
-			}
+		if (!hosted && conversation && !isAntigravity && (await this.leaseHeld(conversation.memberIds))) {
+			throw new SessionActionError(
+				"This session is open in another omp process (its ownership lease is held), so it cannot be deleted until that process exits.",
+				"held",
+			);
 		}
 		const ids = new Set<string>([
 			id,

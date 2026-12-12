@@ -165,12 +165,11 @@ export function hashAccountIdentities(rows: AccountIdentityRow[]): { provider: s
 }
 
 /**
- * The only query run on omp's credential database. An OAuth credential is stored as `{access, refresh, expires, email?,
- * accountId?, orgId?, projectId?, …}` JSON in `data` (upstream `serializeCredential`), so the four identity fields are
- * read with `json_extract` and the column itself never appears outside of it: the tokens are computed by SQLite and
- * dropped there, they never reach this process. `json_valid` keeps one corrupt row from failing the whole query.
+ * Only SQLite sees `data`: project the four pin fields from plaintext OAuth JSON, skipping corrupt rows.
+ * Auth schema v9 added a non-null salt for encrypted rows. Their identity_key lacks the full pin tuple,
+ * so signal an incomplete account list rather than guessing a hash or trying to open the OS vault.
  */
-export const ACCOUNT_IDENTITY_QUERY = `SELECT provider,
+const identityQuery = (sealed: string): string => `SELECT provider, ${sealed} AS sealed,
 	CASE WHEN json_valid(data) THEN json_extract(data, '$.accountId') END AS accountId,
 	CASE WHEN json_valid(data) THEN json_extract(data, '$.email') END AS email,
 	CASE WHEN json_valid(data) THEN json_extract(data, '$.orgId') END AS orgId,
@@ -178,6 +177,8 @@ export const ACCOUNT_IDENTITY_QUERY = `SELECT provider,
 FROM auth_credentials
 WHERE credential_type = 'oauth' AND disabled_cause IS NULL
 ORDER BY id ASC`;
+export const ACCOUNT_IDENTITY_QUERY = identityQuery("salt IS NOT NULL");
+const LEGACY_IDENTITY_QUERY = identityQuery("0");
 
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
@@ -192,8 +193,12 @@ export function readAccountHashes(agentDbPath: string): SessionFacts["accounts"]
 	try {
 		db = new Database(agentDbPath, { readonly: true });
 		const rows: AccountIdentityRow[] = [];
-		for (const row of db.query(ACCOUNT_IDENTITY_QUERY).all()) {
+		const hasSalt = db.query("SELECT 1 FROM pragma_table_info('auth_credentials') WHERE name = 'salt'").get();
+		for (const row of db.query(hasSalt ? ACCOUNT_IDENTITY_QUERY : LEGACY_IDENTITY_QUERY).all()) {
 			if (!isRecord(row) || typeof row.provider !== "string") continue;
+			if (row.sealed) {
+				return { via: "unavailable", hashes: [], reason: "OAuth account identities are encrypted by omp" };
+			}
 			rows.push({
 				provider: row.provider,
 				accountId: stringOrNull(row.accountId),
