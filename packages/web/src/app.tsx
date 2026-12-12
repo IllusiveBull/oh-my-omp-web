@@ -24,6 +24,7 @@ import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
 import {
+	isDirectoryRoot,
 	loadSelection,
 	newSessionTarget,
 	resolveSelection,
@@ -218,6 +219,8 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					? { machine: context.machine, root: context.worktree, path: "" }
 					: null))
 			: null;
+	const filesInfo = filesRef ? daemon.machines.find(m => m.id === filesRef.machine) : contextMachine;
+	const directory = isDirectoryRoot(filesInfo, filesRef?.root ?? context.worktree);
 	const filesBlocked = "Pick a project and worktree in the sidebar.";
 	const hasSelected = selected !== null;
 	const hasWorktree = Boolean(context.machine && context.worktree);
@@ -231,8 +234,9 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 			next.files = filesBlocked;
 			next.changes = filesBlocked;
 		}
+		if (directory) next.changes = "Open a Git repository to see changes.";
 		return next;
-	}, [hasSelected, hasWorktree]);
+	}, [hasSelected, hasWorktree, directory]);
 
 	// The session's own tabs are drawn by its view (which holds their state), through a portal into this element.
 	const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null);
@@ -244,13 +248,13 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		: context.machine && context.worktree
 			? { machine: context.machine, root: context.worktree }
 			: null;
-	const polled = useWorktreeStatus(client, changesTarget, !filesRef && contextMachine?.online !== false);
-	const worktreeStatus = filesRef
-		? reported?.machine === filesRef.machine && reported.root === filesRef.root
+	const polled = useWorktreeStatus(client, changesTarget, !filesRef && !directory && !!contextMachine?.online);
+	const worktreeStatus = directory
+		? null
+		: filesRef && reported?.machine === filesRef.machine && reported.root === filesRef.root
 			? reported.status
-			: null
-		: polled;
-	const changes = changesTarget ? changeStats(worktreeStatus) : undefined;
+			: polled;
+	const changes = changesTarget && !directory ? changeStats(worktreeStatus) : undefined;
 	const filesMachine = filesRef?.machine;
 	const filesRoot = filesRef?.root;
 	const reportStatus = useCallback(
@@ -359,13 +363,14 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 			);
 		}
 		if (!filesRef) return <div className="dock-empty">{filesBlocked}</div>;
+		if (dock.tab === "changes" && directory) return <div className="dock-empty">{blocked.changes}</div>;
 		return (
 			<Suspense fallback={<div className="dock-empty">Loading files…</div>}>
 				<FilesView
 					key={`${filesRef.machine}\0${filesRef.root}`}
 					client={client}
 					machine={filesRef.machine}
-					machineInfo={daemon.machines.find(m => m.id === filesRef.machine)}
+					machineInfo={filesInfo}
 					root={filesRef.root}
 					path={filesRef.path}
 					line={filesRef.line}

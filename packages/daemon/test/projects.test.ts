@@ -48,19 +48,32 @@ describe("registering projects", () => {
 		expect((await (await open()).add(dir)).id).toBe(roots[0]!);
 	});
 
-	test("refuses relative paths, missing paths, non-repositories and repositories without commits, with a readable reason", async () => {
+	test("refuses relative paths, missing paths and files", async () => {
 		const registry = await open();
 		await expect(registry.add("relative/dir")).rejects.toThrow("absolute");
 		await expect(registry.add(join(scratch, "nope"))).rejects.toThrow("no such directory");
+		await expect(registry.add(join(repo, ".git", "HEAD"))).rejects.toBeInstanceOf(ProjectError);
+		await expect(registry.add(join(repo, ".git"))).rejects.toThrow("git's own directory");
+		expect(await registry.list()).toEqual([]);
+	});
+
+	test("plain directories are selectable, scoped and retain their local identity across restarts", async () => {
+		const registry = await open();
 		const plain = join(scratch, "plain");
 		mkdirSync(plain);
-		await expect(registry.add(plain)).rejects.toThrow("not inside a git working tree");
+		const project = await registry.add(plain);
+		expect(project.worktrees).toEqual([{ path: plain, branch: null, main: true, directory: true }]);
+		const reopened = await ProjectRegistry.open(registryFile);
+		expect(await reopened.add(plain)).toEqual(project);
+		expect(await reopened.resolveWorktreeRoot(plain)).toBe(plain);
+		expect(await reopened.attribute(plain)).toEqual({ projectRoot: plain, worktreeRoot: plain });
+		await expect(reopened.resolveCwd(scratch)).rejects.toThrow("not inside a registered project");
 		const empty = join(scratch, "empty");
 		mkdirSync(empty);
 		await git(empty, "init", "-q");
-		await expect(registry.add(empty)).rejects.toThrow("no commits");
-		await expect(registry.add(plain)).rejects.toBeInstanceOf(ProjectError);
-		expect(await registry.list()).toEqual([]);
+		const unborn = await reopened.add(empty);
+		expect(unborn.id).not.toBe(project.id);
+		expect(await reopened.resolveCwd(empty)).toBe(empty);
 	});
 
 	test("a path under ~ is the same directory under the home directory; ~user and ~ elsewhere are left alone", () => {

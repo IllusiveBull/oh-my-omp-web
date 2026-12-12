@@ -195,7 +195,7 @@ bun run start --bind "$(tailscale ip -4)"
 3. 用了 `tailscale serve` 的话，`https://<machine>.<tailnet>.ts.net/` 能打开，WebSocket 能连上。
 4. `env` 节点的日志显示已通过认证连上网关，侧边栏里这台机器显示在线。
 5. 所有密钥文件（`token`、`machine-keys.json`、`credential`、`vapid.json`）只有属主能读（`600` 或受限的 Windows ACL）。
-6. 告诉用户：打开网页，粘贴 `<config dir>/token` 里的 token 登录，然后在侧边栏的项目菜单里添加至少一个 Git 仓库。`omp-web` 只在已添加的项目目录和它们的 git worktree 里启动会话和终端。
+6. 告诉用户：打开网页，粘贴 `<config dir>/token` 里的 token 登录，然后在侧边栏的项目菜单里添加一个项目目录。`omp-web` 只在已添加的项目目录和它们的 Git worktree 里启动会话和终端。
 
 ---
 
@@ -213,9 +213,9 @@ bun run start
 
 1. 复制第一次启动时打印的 **gateway token**。它也保存在 `~/.config/omp-web/token`（Windows 是 `%APPDATA%\omp-web\token`）。
 2. 浏览器打开 [http://127.0.0.1:7777](http://127.0.0.1:7777)，粘贴 token 登录。
-3. 在侧边栏的项目菜单里添加一个 Git 仓库，点 **New session**。
+3. 在侧边栏的项目菜单里添加一个目录，点 **New session**。目录不必是 Git 仓库。如果选择 Git 工作区内的目录，项目根目录为该工作区的顶层目录。
 
-在终端里用 `omp` 开的会话也会显示在这里。终端还占着的会话只能只读查看，空闲的会话确认后可以接管。
+在终端里用 `omp` 开的会话也会显示在这里。终端还占着的会话只能只读查看，空闲的会话确认后可以接管。如果会话的工作目录不在任何已添加的项目内，确认接管时也会将该目录添加为项目。
 
 ---
 
@@ -312,7 +312,7 @@ bun run start machine remove <machine-id>
 
 **默认的安全设置：**
 - 每个 HTTP 路由和 WebSocket 都要求 HttpOnly 会话 Cookie，Cookie 根据 `<config dir>/token` 校验。
-- 会话、文件浏览和终端只能在已添加的 Git 项目目录和它们的 worktree 里使用。`.git`、路径穿越、指向项目外的符号链接都会被拒绝。
+- 会话、文件浏览和终端只能在已添加的项目目录和它们的 worktree 里使用。`.git`、路径穿越、指向项目外的符号链接都会被拒绝。
 - 终端在每台机器上都**默认关闭**。打开后，创建、连接、结束终端都会记日志。
 - 密钥文件的权限太宽（POSIX 权限或 Windows ACL）时，守护进程不会启动。
 

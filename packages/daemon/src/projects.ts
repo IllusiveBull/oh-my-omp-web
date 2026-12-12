@@ -10,8 +10,14 @@ export function expandHome(path: string, home: string = homedir()): string {
 	return path;
 }
 
-/** A refusal the user can act on (bad path, not a repository, outside every registered project). */
+/** A refusal the user can act on (bad path, outside every registered project). */
 export class ProjectError extends Error {}
+
+export class UnregisteredDirectory extends ProjectError {
+	constructor(readonly path: string) {
+		super(`${path} is not inside a registered project root or worktree; register the project on this machine first`);
+	}
+}
 
 async function git(cwd: string, args: string[]): Promise<string> {
 	let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
@@ -35,18 +41,9 @@ async function git(cwd: string, args: string[]): Promise<string> {
 }
 
 /** Hash of the repository's first root commit; with several roots (merged histories) the smallest hash, so every clone agrees. */
-async function rootCommit(root: string): Promise<string> {
-	let out: string;
-	try {
-		out = await git(root, ["rev-list", "--max-parents=0", "HEAD"]);
-	} catch {
-		throw new ProjectError(
-			"the repository has no commits yet; make one first (the project is identified by its first commit)",
-		);
-	}
-	const roots = out.split("\n").filter(Boolean).toSorted();
-	if (roots.length === 0) throw new ProjectError("the repository has no root commit");
-	return roots[0]!;
+async function rootCommit(root: string): Promise<string | undefined> {
+	const out = await git(root, ["rev-list", "--max-parents=0", "HEAD"]).catch(() => "");
+	return out.split("\n").filter(Boolean).sort()[0];
 }
 
 /** `git worktree list --porcelain`, without bare and prunable (directory gone) entries. */
@@ -75,6 +72,7 @@ interface StoredProject {
 	root: string;
 	id: string;
 	name: string;
+	directory?: boolean;
 }
 
 interface Scanned {
@@ -149,7 +147,7 @@ export class ProjectRegistry {
 		this.#notify();
 	}
 
-	/** Registers the repository containing `path` (an absolute directory, or one under `~`). Idempotent. */
+	/** Registers a directory, using the worktree top level when available. */
 	async add(input: string): Promise<ProjectInfo> {
 		const path = expandHome(input.trim());
 		if (!isAbsolute(path)) throw new ProjectError("the project path must be absolute (or start with ~)");
@@ -157,23 +155,32 @@ export class ProjectRegistry {
 			throw new ProjectError(`no such directory: ${path}`);
 		});
 		if (!(await stat(real)).isDirectory()) throw new ProjectError(`not a directory: ${path}`);
-		let top: string;
+		return this.#register(real, false);
+	}
+
+	async #register(real: string, exact: boolean): Promise<ProjectInfo> {
+		if (real.split(sep).some(part => fold(part) === ".git")) {
+			throw new ProjectError("git's own directory cannot be registered as a project");
+		}
+		const top = await git(real, ["rev-parse", "--show-toplevel"]).catch(() => null);
+		const repo = top && (await realpath(top.trim()));
+		// A takeover must not authorize a parent directory the user didn't confirm.
+		const root = repo && (!exact || fold(repo) === fold(real)) ? repo : real;
+		const directory = root !== repo;
+		const existing = this.#stored.find(p => fold(p.root) === fold(root));
+		if (existing) return (await this.#scanOne(existing)).info;
+		const commit = directory ? undefined : await rootCommit(root);
+		const project = { root, id: commit ?? `local:${crypto.randomUUID()}`, name: basename(root) || root, directory };
+		this.#stored.push(project);
 		try {
-			top = (await git(real, ["rev-parse", "--show-toplevel"])).trim();
-		} catch {
-			throw new ProjectError(`${path} is not inside a git working tree`);
-		}
-		const root = await realpath(top);
-		const existing = this.#stored.find(p => p.root === root);
-		if (!existing) {
-			this.#stored.push({ root, id: await rootCommit(root), name: basename(root) });
 			await this.#save();
-			this.#scan = null;
-			this.#notify();
+		} catch (error) {
+			this.#stored = this.#stored.filter(p => p !== project);
+			throw error;
 		}
-		const project = (await this.list()).find(p => p.root === root);
-		if (!project) throw new ProjectError(`${root} could not be listed after registering`);
-		return project;
+		this.#scan = null;
+		this.#notify();
+		return (await this.#scanOne(project)).info;
 	}
 
 	async remove(root: string): Promise<void> {
@@ -187,17 +194,20 @@ export class ProjectRegistry {
 
 	/**
 	 * The canonical form of `cwd` when it is a registered project root or lies inside one of its worktrees; throws a
-	 * {@link ProjectError} otherwise. Looks at the worktrees as they are now, so a worktree created a second ago counts.
+	 * {@link ProjectError} otherwise, unless the user confirmed registration during takeover.
 	 */
-	async resolveCwd(cwd: string): Promise<string> {
+	async resolveCwd(cwd: string, confirmedTakeover = false): Promise<string> {
+		if (!isAbsolute(cwd)) throw new ProjectError("cwd must be absolute");
 		const real = await realpath(cwd).catch(() => {
 			throw new ProjectError(`cwd does not exist: ${cwd}`);
 		});
+		// Registered roots need no Git lookup. Only external worktrees require a live scan.
+		if (this.#stored.some(project => isInside(project.root, real))) return real;
 		const scan = await this.#scanAll();
 		if (!scan.some(s => s.roots.some(root => isInside(root, real)))) {
-			throw new ProjectError(
-				`${cwd} is not inside a registered project root or worktree; register the project on this machine first`,
-			);
+			if (!(await stat(real)).isDirectory()) throw new ProjectError(`not a directory: ${cwd}`);
+			if (!confirmedTakeover) throw new UnregisteredDirectory(real);
+			await this.#register(real, true);
 		}
 		return real;
 	}
@@ -248,6 +258,11 @@ export class ProjectRegistry {
 	}
 
 	async #scanOne(project: StoredProject): Promise<Scanned> {
+		if (project.directory) {
+			const { id, name, root } = project;
+			const worktrees = [{ path: root, main: true, branch: null, directory: true }];
+			return { info: { id, name, root, worktrees }, roots: [root] };
+		}
 		let worktrees: WorktreeInfo[] = [];
 		try {
 			worktrees = parseWorktrees(await git(project.root, ["worktree", "list", "--porcelain"]));

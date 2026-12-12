@@ -1,15 +1,15 @@
 import type { GatewaySessionInfo, MachineSummary } from "@omp-web/protocol";
-import { FolderGit2, GitBranch, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Folder, FolderGit2, GitBranch, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { ackedProject } from "../lib/ack";
 import {
-	basename,
 	displayPath,
 	findProject,
 	type Selection,
 	selectProject,
 	unregisteredDirs,
 	worktreeLabel,
+	worktreeName,
 } from "../lib/environment";
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
@@ -31,7 +31,7 @@ interface PanelProps {
 
 /**
  * The project menu (the sidebar's focus, and a new session's status line): pick a registered project, register a
- * repository (by path, or the directory of a session outside every project), refresh the worktree lists, or forget the
+ * directory (by path, or the directory of a session outside every project), refresh the worktree lists, or forget the
  * chosen project.
  */
 export function ProjectPanel({
@@ -66,7 +66,7 @@ export function ProjectPanel({
 		return { data: ack.data };
 	};
 
-	/** Registers the repository containing `dir` and picks it; true when it did. */
+	/** Registers `dir` or its containing repository and picks it; true when it did. */
 	const add = async (dir: string): Promise<boolean> => {
 		setBusy(true);
 		const ack = await act({ t: "project.add", path: dir });
@@ -144,7 +144,7 @@ export function ProjectPanel({
 					name="project-path"
 					value={path}
 					onChange={e => setPath(e.target.value)}
-					placeholder="Add project: ~/path/to/repo"
+					placeholder="Add project: ~/path/to/folder"
 					aria-label="Project path"
 					autoComplete="off"
 					disabled={!canEdit}
@@ -230,6 +230,7 @@ export function ProjectPicker({
 	disabled,
 }: PickerProps): ReactNode {
 	const project = findProject(machine, target.project);
+	const ProjectIcon = project?.worktrees[0]?.directory ? Folder : FolderGit2;
 	const isSwitching = switching !== undefined && switching !== null;
 	return (
 		<ChipMenu
@@ -246,7 +247,7 @@ export function ProjectPicker({
 					</>
 				) : (
 					<>
-						<FolderGit2 size={14} aria-hidden="true" />{" "}
+						<ProjectIcon size={14} aria-hidden="true" />{" "}
 						{project?.name ?? (allProjects ? "All projects" : "Pick a project")}
 					</>
 				)
@@ -280,10 +281,12 @@ export function WorktreePicker({
 }: Pick<PickerProps, "machine" | "target" | "onSelection" | "placement" | "switching" | "disabled">): ReactNode {
 	const project = findProject(machine, target.project);
 	const worktree = project?.worktrees.find(w => w.path === target.worktree);
+	const LocationIcon = worktree?.directory ? Folder : GitBranch;
+	const title = worktree?.directory ? "Project directory" : "Worktree and branch";
 	const isSwitching = switching !== undefined && switching !== null;
 	return (
 		<ChipMenu
-			title={isSwitching ? (switching ? `Switching to ${switching}…` : "Switching…") : "Worktree and branch"}
+			title={isSwitching ? (switching ? `Switching to ${switching}…` : "Switching…") : title}
 			buttonClass={isSwitching ? "chip chip--button status-chip--switching" : undefined}
 			ariaBusy={isSwitching}
 			disabled={disabled || isSwitching || !project}
@@ -296,14 +299,14 @@ export function WorktreePicker({
 					</>
 				) : (
 					<>
-						<GitBranch size={14} aria-hidden="true" />{" "}
-						{worktree ? (worktree.branch ?? `${basename(worktree.path)} (detached)`) : "Pick a worktree"}
+						<LocationIcon size={14} aria-hidden="true" />{" "}
+						{worktree ? worktreeName(worktree) : "Pick a worktree"}
 					</>
 				)
 			}
 		>
 			{close => (
-				<div className="chip-list" role="listbox" aria-label="Worktrees">
+				<div className="chip-list" role="listbox" aria-label={worktree?.directory ? "Directory" : "Worktrees"}>
 					{project?.worktrees.map(w => (
 						<button
 							key={w.path}

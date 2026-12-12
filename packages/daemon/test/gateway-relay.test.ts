@@ -182,11 +182,11 @@ describe("gateway relay of the session protocol", () => {
 describe("gateway relay of sessions on disk", () => {
 	const T0 = Date.parse("2026-11-01T10:00:00.000Z");
 	/** A session a TUI wrote, with the id the fake omp will report when resumed. */
-	const seed = (id = "sess-1") =>
+	const seed = (id = "sess-1", cwd = repo) =>
 		writeSessionFile(h.sessionDir, {
 			id,
 			created: new Date(T0).toISOString(),
-			cwd: repo,
+			cwd,
 			title: "From the TUI",
 			entries: turns("t", ["question", "answer"], T0 + 1000),
 		});
@@ -210,6 +210,21 @@ describe("gateway relay of sessions on disk", () => {
 		const resume = await a.call({ t: "session.resume", sessionId: "sess-1", confirm: true });
 		expect(resume).toMatchObject({ ok: false, code: "held" });
 		expect(h.sources).toHaveLength(0);
+	});
+
+	test("takeover registers a plain directory only after confirmation and a free lease", async () => {
+		const cwd = dirname(repo);
+		seed("sess-1", cwd);
+		const a = await connect();
+		await a.call({ t: "sessions.list" });
+		const resume = { t: "session.resume", sessionId: "sess-1" } as const;
+		expect(await a.call(resume)).toMatchObject({ code: "confirm_takeover", error: expect.stringContaining(cwd) });
+		heldIds.add("sess-1");
+		expect(await a.call({ ...resume, confirm: true })).toMatchObject({ code: "held" });
+		expect((await a.call({ t: "session.create", cwd })).ok).toBe(false);
+		heldIds.clear();
+		expect(await a.call({ ...resume, confirm: true })).toMatchObject({ ok: true });
+		await a.waitFor(m => m.t === "sessions" && m.sessions.some(s => s.access === "hosted" && s.projectRoot === cwd));
 	});
 
 	test("taking over asks for confirmation first; afterwards everybody viewing the stored session is moved to the hosted one", async () => {

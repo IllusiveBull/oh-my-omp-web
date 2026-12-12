@@ -16,6 +16,11 @@ export function findProject(machine: MachineSummary | undefined, root: string): 
 	return machine?.projects.find(p => p.root === root);
 }
 
+/** Plain directories are registered as a single root, but have no Git status or diffs. */
+export function isDirectoryRoot(machine: MachineSummary | undefined, root: string): boolean {
+	return findProject(machine, root)?.worktrees[0]?.directory === true;
+}
+
 /** A machine with a single project is that project; otherwise nothing is preselected. */
 export function defaultProject(machine: MachineSummary | undefined): string {
 	return machine?.projects.length === 1 ? machine.projects[0]!.root : "";
@@ -33,7 +38,7 @@ export function selectProject(machineId: string, project: ProjectInfo | null): S
 
 /**
  * The user switched to `machine` from `from` (the selection's machine as known now): "all projects" stays all projects;
- * the same repository (a project's `id` is its root commit, equal across clones) stays selected there, on the worktree
+ * the same repository (identified across clones by its root commit) stays selected there, on the worktree
  * of the same branch, else the main one. A project the new machine lacks starts from the machine's defaults.
  */
 export function selectMachine(
@@ -162,11 +167,16 @@ function pathHint(path: string): string {
 	return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : path;
 }
 
+export function worktreeName(worktree: WorktreeInfo): string {
+	if (worktree.directory) return "Directory";
+	return worktree.branch ?? `${basename(worktree.path)} (detached)`;
+}
+
 /** `branch (main) — …/parent/dir`; a detached HEAD shows the directory name instead of a branch. */
 export function worktreeLabel(worktree: WorktreeInfo, machine?: Pick<MachineSummary, "platform" | "home">): string {
-	const name = worktree.branch ?? `${basename(worktree.path)} (detached)`;
+	const name = worktreeName(worktree);
 	const path = displayPath(worktree.path, machine);
-	return `${name}${worktree.main ? " (main)" : ""} — ${path.startsWith("~") ? path : pathHint(path)}`;
+	return `${name}${worktree.main && !worktree.directory ? " (main)" : ""} — ${path.startsWith("~") ? path : pathHint(path)}`;
 }
 
 const STORAGE_KEY = "omp-web.selection";

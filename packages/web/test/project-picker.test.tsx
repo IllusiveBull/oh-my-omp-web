@@ -114,7 +114,7 @@ describe("ProjectPanel adding a project", () => {
 
 	test("a refusal is shown and nothing is selected; an ack without a project is reported too", async () => {
 		const client = new RecordingClient("ws://x/ws");
-		client.error = "not a git repository";
+		client.error = "directory not found";
 		const picked: Selection[] = [];
 		let closed = 0;
 		const view = await dom.mount(
@@ -123,7 +123,7 @@ describe("ProjectPanel adding a project", () => {
 		await view.type("input[name=project-path]", "/tmp/nope");
 		await submit(view);
 		await view.until(() => view.query(".form-error") !== null);
-		expect(view.query(".form-error")?.textContent).toBe("not a git repository");
+		expect(view.query(".form-error")?.textContent).toBe("directory not found");
 		client.error = null;
 		await submit(view);
 		await view.until(() => view.query(".form-error")?.textContent?.includes("did not report") === true);
@@ -308,6 +308,22 @@ describe("ProjectPicker and WorktreePicker chips", () => {
 			<WorktreePicker machine={home} target={{ ...onApp, worktree: "/wt/x" }} onSelection={noop} />,
 		);
 		expect(view.query(".chip--button[title='Worktree and branch']")?.textContent).toContain("x");
+		await view.unmount();
+	});
+
+	test("a plain project shows its directory instead of a detached branch", async () => {
+		const root = "/p/notes";
+		const notes = project(root, [worktree(root, { main: true, branch: null, directory: true })]);
+		const view = await dom.mount(
+			<WorktreePicker
+				machine={{ ...home, projects: [notes] }}
+				target={{ machine: "home", project: root, worktree: root }}
+				onSelection={noop}
+			/>,
+		);
+		expect(view.query(".chip--button[title='Project directory']")?.textContent).toContain("Directory");
+		await view.click(".chip--button[title='Project directory']");
+		expect(view.query(".chip-option")?.textContent).toBe("Directory — /p/notes");
 		await view.unmount();
 	});
 
