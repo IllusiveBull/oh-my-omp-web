@@ -10,6 +10,7 @@ import type {
 	SessionInfo,
 	UiRequest,
 } from "@omp-web/protocol";
+import { resolveLocalPath } from "./antigravity-read";
 import type { EnvBroker } from "./env-broker";
 import type { ClientHost, EnvClientOptions } from "./env-client";
 import { EnvEndpoint } from "./env-endpoint";
@@ -145,11 +146,9 @@ export class EnvHost implements ClientHost {
 				throw error;
 			}
 		},
-		locateUrl: async (sessionId, url) => {
-			const session = this.manager.list().find(s => s.id === sessionId || s.aliases.includes(sessionId));
-			if (!session) throw new FileError("not_found", `no session ${sessionId} on this machine`);
-			return locateOmpUrl(url, session);
-		},
+		locateUrl: async (sessionId, url) => locateOmpUrl(url, this.#sessionInfo(sessionId)),
+		// Paths an assistant message embeds as images resolve as the session's tools resolve them.
+		resolveSessionPath: async (sessionId, src) => resolveLocalPath(src, this.#sessionInfo(sessionId).cwd),
 	});
 
 	/** Persistent shells (`term.*`); disabled unless the operator turned them on for this machine. */
@@ -186,6 +185,13 @@ export class EnvHost implements ClientHost {
 			}),
 			...(options.broker ? [options.broker.onChange(() => this.#pushBroker())] : []),
 		];
+	}
+
+	/** The session `sessionId` (or an alias of it) names on this machine; a {@link FileError} when there is none. */
+	#sessionInfo(sessionId: string): SessionInfo {
+		const session = this.manager.list().find(s => s.id === sessionId || s.aliases.includes(sessionId));
+		if (!session) throw new FileError("not_found", `no session ${sessionId} on this machine`);
+		return session;
 	}
 
 	/** Virtual clients across all links: somebody is looking, so the session store is worth rescanning often. */

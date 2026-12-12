@@ -10,6 +10,7 @@ import {
 	type FileDiff,
 	type FileDiffMode,
 	type FileEntry,
+	type FileImageBytes,
 	type FileListing,
 	type FileLocation,
 	type FilesErrorCode,
@@ -186,6 +187,11 @@ export function decodeBytes(data: unknown): FileBytes | null {
 		eof: data.eof === true,
 		data: data.data,
 	};
+}
+
+export function decodeImageBytes(data: unknown): FileImageBytes | null {
+	const bytes = decodeBytes(data);
+	return bytes && isRec(data) && typeof data.mime === "string" ? { ...bytes, mime: data.mime } : null;
 }
 
 const STATUS_KINDS: Record<string, true> = { changed: true, renamed: true, untracked: true, unmerged: true };

@@ -18,6 +18,7 @@ import {
 	type FileDiff,
 	type FileDiffMode,
 	type FileEntry,
+	type FileImageBytes,
 	type FileListing,
 	type FileLocation,
 	type FilesClientMessage,
@@ -31,6 +32,7 @@ import {
 	checkDirectory,
 	classifyLink,
 	kindOf,
+	type OpenedFile,
 	openRegularFile,
 	parseRelPath,
 	resolveInside,
@@ -48,6 +50,11 @@ export interface FileServiceOptions {
 	 * {@link FileError}. Absent: `files.locate` is refused.
 	 */
 	locateUrl?(sessionId: string, url: string): Promise<string>;
+	/**
+	 * The absolute path `src` (a path an assistant message names) stands for in session `sessionId`; throws a
+	 * {@link FileError}. Absent: `files.image` is refused.
+	 */
+	resolveSessionPath?(sessionId: string, src: string): Promise<string>;
 	hooks?: PathHooks;
 }
 
@@ -90,6 +97,25 @@ function withCounts(entry: GitStatusEntry, counts: LineCountsByPath): GitStatusE
 	return { ...entry, ...(staged ? { staged } : {}), ...(unstaged ? { unstaged } : {}) };
 }
 
+/** Up to `length` bytes from `offset` of `file`, which must be a raster image within the preview cap. */
+async function imageSlice(file: OpenedFile, offset: number, length: number): Promise<FileImageBytes> {
+	const kind = sniff(await readHead(file.handle, file.size));
+	if (kind.kind !== "image") throw new FileError("forbidden", "only image previews are served as raw bytes");
+	if (file.size > FILE_IMAGE_MAX_BYTES) throw new FileError("too_large", "the image is too large to preview");
+	const want = Math.max(0, Math.min(length, FILE_CHUNK_BYTES, file.size - offset));
+	const buf = Buffer.allocUnsafe(want);
+	const { bytesRead } = want === 0 ? { bytesRead: 0 } : await file.handle.read(buf, 0, want, offset);
+	return {
+		offset,
+		length: bytesRead,
+		size: file.size,
+		mtimeMs: file.mtimeMs,
+		eof: offset + bytesRead >= file.size,
+		data: buf.subarray(0, bytesRead).toString("base64"),
+		mime: kind.mime,
+	};
+}
+
 export class FileService {
 	/** Canonical directories that `files.locate` answered with: the request names them exactly as they were returned. */
 	readonly #granted = new Set<string>();
@@ -99,6 +125,8 @@ export class FileService {
 	/** Answers one validated `files.*` request with the ack's data. Throws {@link FileError} for refusals. */
 	async handle(message: FilesClientMessage): Promise<unknown> {
 		if (message.t === "files.locate") return this.locate(message.sessionId, message.url);
+		if (message.t === "files.image")
+			return this.image(message.sessionId, message.src, message.offset, message.length);
 		const root = this.#granted.has(message.root) ? message.root : await this.options.resolveRoot(message.root);
 		switch (message.t) {
 			case "files.list":
@@ -130,6 +158,22 @@ export class FileService {
 		this.#granted.add(root);
 		if (this.#granted.size > GRANT_LIMIT) this.#granted.delete(this.#granted.values().next().value!);
 		return { root, path: dir ? "" : basename(real) };
+	}
+
+	/** A slice of the local image `src` names for session `sessionId`; its directory is not granted. */
+	async image(sessionId: string, src: string, offset: number, length: number): Promise<FileImageBytes> {
+		if (!this.options.resolveSessionPath)
+			throw new FileError("forbidden", "this machine does not serve message images");
+		const path = await this.options.resolveSessionPath(sessionId, src);
+		const real = await realpath(path).catch(() => {
+			throw new FileError("not_found", `${src} has no file on this machine`);
+		});
+		const file = await openRegularFile(dirname(real), [basename(real)], this.options.hooks);
+		try {
+			return await imageSlice(file, offset, length);
+		} finally {
+			await file.handle.close().catch(() => {});
+		}
 	}
 
 	/** Which of `paths` (relative to `root`) git ignores; null when git could not say. An omp URL's directory has no rules. */
@@ -254,21 +298,7 @@ export class FileService {
 	async bytes(root: string, path: string, offset: number, length: number): Promise<FileBytes> {
 		const file = await openRegularFile(root, parseRelPath(path), this.options.hooks);
 		try {
-			if (sniff(await readHead(file.handle, file.size)).kind !== "image") {
-				throw new FileError("forbidden", "only image previews are served as raw bytes");
-			}
-			if (file.size > FILE_IMAGE_MAX_BYTES) throw new FileError("too_large", "the image is too large to preview");
-			const want = Math.max(0, Math.min(length, FILE_CHUNK_BYTES, file.size - offset));
-			const buf = Buffer.allocUnsafe(want);
-			const { bytesRead } = want === 0 ? { bytesRead: 0 } : await file.handle.read(buf, 0, want, offset);
-			return {
-				offset,
-				length: bytesRead,
-				size: file.size,
-				mtimeMs: file.mtimeMs,
-				eof: offset + bytesRead >= file.size,
-				data: buf.subarray(0, bytesRead).toString("base64"),
-			};
+			return await imageSlice(file, offset, length);
 		} finally {
 			await file.handle.close().catch(() => {});
 		}

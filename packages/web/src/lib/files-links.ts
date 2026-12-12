@@ -234,6 +234,24 @@ export function linkPathCandidate(href: string): { text: string; line?: number }
 	return line > 0 && Number.isSafeInteger(line) ? { text, line } : { text };
 }
 
+/**
+ * The file an `<img src>` of rendered Markdown names (`shot.png`, `C:/tmp/a.png`, `/abs/b.png`, `file:///c.png`):
+ * percent-decoded (marked encodes a Windows path's backslashes as `%5C`), `file:` URLs as they are (the daemon reads
+ * them). Null for URLs the browser loads itself (`https:`, `data:`, `blob:`, `//host/…`).
+ */
+export function imageSrcPath(src: string): string | null {
+	const trimmed = src.trim();
+	if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith("//")) return null;
+	if (/^file:/i.test(trimmed)) return trimmed;
+	let path: string;
+	try {
+		path = decodeURI(trimmed);
+	} catch {
+		path = trimmed;
+	}
+	return isWindowsPath(path) || !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) ? path : null;
+}
+
 /** `local://x.md`, `agent://Id`, `artifact://3:12-40`, then an optional read selector (`:12`, `:12-40`, `:raw`, …). */
 const OMP_URL = /^([A-Za-z][A-Za-z0-9+.-]+):\/\/([^\s:]*)(?::(\S*))?$/;
 

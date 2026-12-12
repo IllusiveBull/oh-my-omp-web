@@ -2,6 +2,7 @@
  * Image preview: the file's bytes arrive in chunks (`files.bytes`), a few requests at a time, and are assembled into
  * one Blob. All chunks must describe the same file state, otherwise the preview is abandoned.
  */
+import { FILE_CHUNK_BYTES } from "@omp-web/protocol";
 import { decodeBase64, type FilesFailureCode, planChunks, PREVIEW_MIMES } from "./files";
 import type { FilesApi } from "./files-data";
 
@@ -74,4 +75,28 @@ export async function fetchImage(
 	if (shared.failure !== null) return shared.failure;
 	if (cancelled()) return { ok: false, cancelled: true };
 	return { ok: true, blob: new Blob(parts, { type: mime }) };
+}
+
+/**
+ * The local image `src` that an assistant message of session `sessionId` embeds. Its size and type are unknown until
+ * the first chunk arrives; that chunk is then reused as the first part of the image.
+ */
+export async function fetchMessageImage(
+	api: Pick<FilesApi, "image">,
+	sessionId: string,
+	src: string,
+	cancelled: () => boolean,
+): Promise<ImageLoad> {
+	const first = await api.image(sessionId, src, 0, FILE_CHUNK_BYTES);
+	if (cancelled()) return { ok: false, cancelled: true };
+	if (!first.ok) {
+		return first.failure.code === "aborted"
+			? { ok: false, cancelled: true }
+			: { ok: false, message: first.failure.message, code: first.failure.code };
+	}
+	const bytes: Pick<FilesApi, "bytes"> = {
+		bytes: (_path, offset, length) =>
+			offset === 0 ? Promise.resolve(first) : api.image(sessionId, src, offset, length),
+	};
+	return fetchImage(bytes, src, first.data.size, first.data.mime, cancelled);
 }

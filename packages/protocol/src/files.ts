@@ -54,7 +54,13 @@ export type FilesClientMessage =
 	 * {@link LOCATABLE_URL_SCHEMES}) as the session `sessionId` would resolve it. The daemon lets the file's directory be
 	 * browsed like a worktree from then on. Acks a {@link FileLocation}.
 	 */
-	| { t: "files.locate"; reqId: string; sessionId: string; url: string };
+	| { t: "files.locate"; reqId: string; sessionId: string; url: string }
+	/**
+	 * A byte range (at most {@link FILE_CHUNK_BYTES}) of a local image an assistant message embeds (`![](shot.png)`),
+	 * `src` resolved as session `sessionId`'s tools resolve a path: against its cwd, `~`, `file:` URLs. Only raster
+	 * images are served, nothing else of the file's directory. Acks a {@link FileImageBytes}.
+	 */
+	| { t: "files.image"; reqId: string; sessionId: string; src: string; offset: number; length: number };
 
 /**
  * omp URL schemes whose resources are files on the session's machine, so the Files view can show them. Not here:
@@ -191,6 +197,11 @@ export interface FileBytes {
 	data: string;
 }
 
+/** A slice of a `files.image` image: {@link FileBytes} and the image type the daemon sniffed. */
+export interface FileImageBytes extends FileBytes {
+	mime: string;
+}
+
 /** One line of `git status --porcelain=v2`. `x` is the index side, `y` the working-tree side (`.` = unchanged). */
 export interface GitStatusEntry {
 	path: string;
@@ -290,6 +301,19 @@ export function parseFilesMessage(raw: Rec): FilesClientMessage {
 		const url = pathString(raw, "url");
 		if (sessionId === "" || url === "") throw new Error(`files.locate: "sessionId" and "url" must not be empty`);
 		return { t: "files.locate", reqId, sessionId, url };
+	}
+	if (raw.t === "files.image") {
+		const sessionId = str(raw, "sessionId");
+		const src = pathString(raw, "src");
+		if (sessionId === "" || src === "") throw new Error(`files.image: "sessionId" and "src" must not be empty`);
+		return {
+			t: "files.image",
+			reqId,
+			sessionId,
+			src,
+			offset: int(raw, "offset", 0, Number.MAX_SAFE_INTEGER),
+			length: int(raw, "length", 1, FILE_CHUNK_BYTES),
+		};
 	}
 	const root = pathString(raw, "root");
 	if (root === "") throw new Error(`${String(raw.t)}: "root" must not be empty`);

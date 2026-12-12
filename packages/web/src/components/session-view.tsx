@@ -51,6 +51,7 @@ import { BtwPanel } from "./btw-panel";
 import { Composer } from "./composer";
 import { ExtensionWidgets } from "./extension-widgets";
 import { useToolPathLinks } from "./files/tool-links";
+import { useMarkdownImages } from "./markdown-images";
 import { QueueList } from "./queue-list";
 import { ReplicaBanner } from "./replica-banner";
 import { SessionHeader } from "./session-header";
@@ -243,6 +244,7 @@ export function SessionView({
 	);
 	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
 	useToolPathLinks(transcriptRef, toolLinks);
+	useMarkdownImages(transcriptRef, client, machine, sessionId);
 	useTranscriptTimes(transcriptRef, shownEntries);
 	// Entries read from before the tail are not news: count everything the transcript has, read or not.
 	const tail = useTranscriptTail(transcriptRef, omitted + view.entries.length + (view.stream ? 1 : 0));
