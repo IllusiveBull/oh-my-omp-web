@@ -458,6 +458,7 @@ export class EnvClient {
 			case "files.status":
 			case "files.diff":
 			case "files.locate":
+			case "files.image":
 				return await this.#files(msg);
 		}
 	}

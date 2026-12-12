@@ -10,6 +10,7 @@ import type {
 	FileContent,
 	FileDiff,
 	FileDiffMode,
+	FileImageBytes,
 	FileListing,
 	FileLocation,
 	GitStatus,
@@ -19,6 +20,7 @@ import {
 	decodeBytes,
 	decodeContent,
 	decodeDiff,
+	decodeImageBytes,
 	decodeListing,
 	decodeLocation,
 	decodeStatus,
@@ -144,6 +146,11 @@ export class FilesApi {
 	/** Where an omp URL's file lives on the machine, as session `sessionId` resolves it (no root needed). */
 	locate(sessionId: string, url: string): Promise<FilesResult<FileLocation>> {
 		return this.#call({ t: "files.locate", sessionId, url }, decodeLocation);
+	}
+
+	/** A slice of the local image `src` an assistant message of session `sessionId` embeds (no root needed). */
+	image(sessionId: string, src: string, offset: number, length: number): Promise<FilesResult<FileImageBytes>> {
+		return this.#call({ t: "files.image", sessionId, src, offset, length }, decodeImageBytes);
 	}
 
 	async #call<T>(request: ClientRequest, decode: (data: unknown) => T | null): Promise<FilesResult<T>> {

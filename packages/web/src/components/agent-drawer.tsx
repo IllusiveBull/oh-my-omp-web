@@ -19,6 +19,7 @@ import { agentRunMs } from "../lib/subagents";
 import { formatElapsed } from "../lib/time";
 import { useNow } from "../lib/use-now";
 import type { DaemonClient } from "../store/daemon-client";
+import { useMarkdownImages } from "./markdown-images";
 import { useTranscriptTail } from "./transcript-follow";
 import { useTranscriptTimes } from "./transcript-times";
 import { IconButton } from "./ui/icon-button";
@@ -55,6 +56,7 @@ export function AgentDrawer({ client, machine, sessionId, subagent, onClose }: P
 	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
 	useTranscriptTimes(body, shownEntries);
 	useTranscriptTail(body);
+	useMarkdownImages(body, client, machine, sessionId);
 	const now = useNow(agent.status === "running");
 
 	useEffect(() => {
