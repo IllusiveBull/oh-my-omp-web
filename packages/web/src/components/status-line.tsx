@@ -31,6 +31,8 @@ interface Props {
 	thinkingLevels: readonly string[];
 	/** Switches this session to a role (`/switch @role`). Absent: read-only. */
 	onUseRole?(role: string): void;
+	/** The role last picked in this session: names the chip when several roles share the session's model. */
+	pickedRole?: string;
 	/** Opens the model hub. Absent: read-only. */
 	onOpenModels?(): void;
 	/** Opens omp's `/context` report. Absent: read-only. */
@@ -78,14 +80,16 @@ export function splitSelector(selector: string, levels: readonly string[]): { mo
 }
 
 /**
- * The cycle role the session is on: its model is the role's model; when several roles share it, the one whose thinking
- * level matches too.
+ * The cycle role the session is on: its model is the role's model; when several roles share it, the ones whose thinking
+ * level matches too; among roles still tied (same selector), `preferred` (the role picked last), else `default`, else
+ * the first in cycle order. omp's `/switch @role` does not record the role, so the session state cannot tell them apart.
  */
 export function activeRole(
 	roles: ModelRolesWire,
 	model: string | undefined,
 	thinkingLevel: string | undefined,
 	levels: readonly string[],
+	preferred?: string,
 ): string | undefined {
 	if (!model) return undefined;
 	const candidates = roles.cycle.flatMap(id => {
@@ -93,7 +97,9 @@ export function activeRole(
 		const parsed = selector ? splitSelector(selector, levels) : undefined;
 		return parsed?.model === model ? [{ id, level: parsed.level }] : [];
 	});
-	return (candidates.find(c => c.level === thinkingLevel) ?? candidates[0])?.id;
+	const levelMatches = candidates.filter(c => c.level === thinkingLevel);
+	const pool = levelMatches.length > 0 ? levelMatches : candidates;
+	return (pool.find(c => c.id === preferred) ?? pool.find(c => c.id === "default") ?? pool[0])?.id;
 }
 
 /**
@@ -419,6 +425,7 @@ export function StatusLine({
 	roles,
 	thinkingLevels,
 	onUseRole,
+	pickedRole,
 	onOpenModels,
 	onOpenContext,
 	location,
@@ -431,7 +438,9 @@ export function StatusLine({
 	const lastMs = runMs ?? status.lastRunMs;
 	const git = status.git;
 	const billing = billingSummary(status);
-	const current = roles ? activeRole(roles, status.model, status.thinkingLevel, thinkingLevels) : undefined;
+	const current = roles
+		? activeRole(roles, status.model, status.thinkingLevel, thinkingLevels, pickedRole)
+		: undefined;
 	const level = status.thinkingLevel;
 	const levelToken = level ? thinkingToken(level) : undefined;
 	const levelColor = levelToken ? { color: ompText(levelToken) } : undefined;

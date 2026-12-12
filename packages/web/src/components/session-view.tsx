@@ -495,7 +495,16 @@ export function SessionView({
 		setModelsOpen(false);
 		loadRoles();
 	}, [loadRoles]);
-	const switchRole = useCallback((role: string): void => void runCommand(`/switch @${role}`), [runCommand]);
+	// The role picked last, per session: roles sharing a selector are otherwise indistinguishable in the session state.
+	const [picked, setPicked] = useState<{ sessionId: string; role: string } | null>(null);
+	const pickedRole = picked?.sessionId === sessionId ? picked.role : undefined;
+	const switchRole = useCallback(
+		(role: string): void => {
+			setPicked({ sessionId, role });
+			void runCommand(`/switch @${role}`);
+		},
+		[runCommand, sessionId],
+	);
 	const withImages = useCallback((images: ImageWire[] | undefined) => (images ? { images } : {}), []);
 	const sendPrompt = useCallback(
 		(message: string, images?: ImageWire[]) =>
@@ -814,6 +823,7 @@ export function SessionView({
 							roles={caps.roles ? roles : null}
 							thinkingLevels={effortLevels}
 							onUseRole={readOnly || !caps.roles ? undefined : switchRole}
+							pickedRole={pickedRole}
 							onOpenModels={readOnly || !caps.roles ? undefined : openModels}
 							onOpenContext={readOnly || !caps.context ? undefined : openContext}
 							onGoal={

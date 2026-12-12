@@ -30,6 +30,22 @@ describe("status line roles", () => {
 		expect(activeRole(ROLES, "bedrock/sonnet", "off", LEVELS)).toBe("smol");
 		expect(activeRole(ROLES, "other/x", "high", LEVELS)).toBeUndefined();
 	});
+
+	test("roles sharing a selector: the one picked last, else default, not the first in cycle order", () => {
+		const same: ModelRolesWire = {
+			roles: [
+				{ id: "default", name: "Default", selector: "a/opus:medium" },
+				{ id: "smol", name: "Fast", selector: "a/opus:medium" },
+				{ id: "slow", name: "Thinking", selector: "a/opus:high" },
+			],
+			cycle: ["smol", "default", "slow"],
+		};
+		expect(activeRole(same, "a/opus", "medium", LEVELS)).toBe("default");
+		expect(activeRole(same, "a/opus", "medium", LEVELS, "smol")).toBe("smol");
+		expect(activeRole(same, "a/opus", "medium", LEVELS, "default")).toBe("default");
+		// A pick that no longer matches the level gives way to the role that does.
+		expect(activeRole(same, "a/opus", "high", LEVELS, "smol")).toBe("slow");
+	});
 });
 
 let dom: FakeDom;
