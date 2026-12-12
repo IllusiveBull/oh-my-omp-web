@@ -195,7 +195,7 @@ When you bind outside loopback, the token must be at least 32 characters (the ge
 3. With `tailscale serve`, `https://<machine>.<tailnet>.ts.net/` loads and the WebSocket connects.
 4. For `env` machines, the log shows an authenticated connection and the machine shows as online in the sidebar.
 5. All secret files (`token`, `machine-keys.json`, `credential`, `vapid.json`) are owner-only (`600` or a restricted Windows ACL).
-6. Tell the user to open the URL, paste the token from `<config dir>/token`, and add at least one Git repository from the project menu in the sidebar. `omp-web` only starts sessions and terminals inside registered project roots and their git worktrees.
+6. Tell the user to open the URL, paste the token from `<config dir>/token`, and add a project directory from the sidebar. `omp-web` only starts sessions and terminals inside registered project roots and their Git worktrees.
 
 ---
 
@@ -213,9 +213,9 @@ bun run start
 
 1. Copy the **gateway token** printed on first start. It is also saved in `~/.config/omp-web/token` (`%APPDATA%\omp-web\token` on Windows).
 2. Open [http://127.0.0.1:7777](http://127.0.0.1:7777) and paste the token.
-3. Click the project selector in the sidebar, add a Git repository, then click **New session**.
+3. Click the project selector in the sidebar, add a directory, then click **New session**. Git is optional. For a Git checkout, the project root is the worktree's top level.
 
-Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. Idle ones you can take over after a confirmation.
+Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. You can take over an idle session after confirmation. If its working directory is outside all projects, confirming also registers that directory as a project.
 
 ---
 
@@ -312,7 +312,7 @@ bun run start machine remove <machine-id>
 
 **Security defaults:**
 - Every HTTP route and WebSocket needs an HttpOnly session cookie, checked against `<config dir>/token`.
-- Sessions, file browsing, and terminals only work inside registered Git project roots and their worktrees. `.git`, path traversal, and symlinks that point outside the tree are refused.
+- Sessions, file browsing, and terminals only work inside registered project roots and their worktrees. `.git`, path traversal, and symlinks that point outside the tree are refused.
 - Terminals are **off by default** on every machine, and their use is logged.
 - If a secret file has loose POSIX permissions or a loose Windows ACL, the daemon refuses to start.
 

@@ -1,7 +1,7 @@
 import type { FileDiffMode, GitStatus, MachineSummary } from "@omp-web/protocol";
 import { RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { displayPath } from "../../lib/environment";
+import { displayPath, isDirectoryRoot } from "../../lib/environment";
 import { type ChangeItem, changeStats, describeBranch, loadShowIgnored, saveShowIgnored } from "../../lib/files";
 import { FilesApi, type FilesTransport } from "../../lib/files-data";
 import { rootsOfMachine } from "../../lib/files-links";
@@ -61,9 +61,11 @@ export function FilesView({
 	onTab,
 	onStatus,
 }: Props): ReactNode {
+	const directory = isDirectoryRoot(machineInfo, root);
+	const git = machineInfo !== undefined && !directory;
 	const store = useMemo(
-		() => new FilesStore(new FilesApi(client, machine, root), loadShowIgnored(browserStorage())),
-		[client, machine, root],
+		() => new FilesStore(new FilesApi(client, machine, root), loadShowIgnored(browserStorage()), git),
+		[client, machine, root, git],
 	);
 	const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
 	const online = machineInfo?.online !== false;
@@ -156,7 +158,7 @@ export function FilesView({
 				</div>
 			)}
 			<div className="files-body">
-				<nav className="files-side" aria-label="Worktree">
+				<nav className="files-side" aria-label={directory ? "Directory" : "Worktree"}>
 					<div className="files-tabs" role="tablist">
 						<button
 							type="button"
@@ -173,6 +175,8 @@ export function FilesView({
 							role="tab"
 							className={`files-tab${tab === "changes" ? " files-tab--on" : ""}`}
 							data-tab="changes"
+							disabled={directory}
+							title={directory ? "Open a Git repository to see changes." : undefined}
 							aria-selected={tab === "changes"}
 							onClick={() => onTab("changes")}
 						>

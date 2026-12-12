@@ -211,6 +211,16 @@ describe("switchAvailability", () => {
 		).toBe(true);
 	});
 
+	test("directories and repositories without a commit cannot switch environments", () => {
+		const root = registered.projectRoot;
+		const directory = project(root, [worktree(root, { directory: true, main: true, branch: null })]);
+		for (const source of [directory, { ...project(root), id: "local:unborn" }]) {
+			const action = switchAvailability(idle, [], { ...online, projects: [source] });
+			expect(action.ok).toBe(false);
+			expect(action.reason).toContain("Git repository");
+		}
+	});
+
 	test("everything else is disabled with a reason", () => {
 		const reason = (
 			info: Parameters<typeof switchAvailability>[0],

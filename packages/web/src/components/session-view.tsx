@@ -29,7 +29,7 @@ import {
 import { createPortal } from "react-dom";
 import { ackedSessionId } from "../lib/ack";
 import { stripAnsi } from "../lib/ansi";
-import { basename, findProject, type Selection, withWorktree } from "../lib/environment";
+import { basename, findProject, type Selection, withWorktree, worktreeName } from "../lib/environment";
 import { appendDraft } from "../lib/attention";
 import { backgroundCalls } from "../lib/background-calls";
 import { presentEntries } from "../lib/custom-messages";
@@ -437,7 +437,7 @@ export function SessionView({
 			setSwitching({ generation, kind: "project", name });
 		} else {
 			const wt = findProject(machineInfo, target.project)?.worktrees.find(w => w.path === target.worktree);
-			const name = wt ? (wt.branch ?? `${basename(wt.path)} (detached)`) : basename(target.worktree);
+			const name = wt ? worktreeName(wt) : basename(target.worktree);
 			setSwitching({ generation, kind: "worktree", name });
 		}
 		const model =

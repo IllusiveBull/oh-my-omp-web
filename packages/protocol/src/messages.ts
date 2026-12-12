@@ -225,20 +225,22 @@ export interface ReplicaInfo {
 
 export interface WorktreeInfo {
 	path: string;
-	/** Branch name, or null for a detached HEAD. */
+	/** Plain project directory, selectable like a worktree but without Git operations. */
+	directory?: boolean;
+	/** Branch name, or null for a detached HEAD or plain directory. */
 	branch: string | null;
 	/** True for the repository's main worktree. */
 	main: boolean;
 }
 
-/** A registered project root on one machine. Identity across machines is the first root commit. */
+/** A registered project root on one machine. */
 export interface ProjectInfo {
-	/** Hash of the repository's first root commit (smallest hash when there are several roots). */
+	/** Smallest root commit hash across clones, or a persisted local ID without Git history. */
 	id: string;
 	name: string;
 	/** Canonical (symlink-resolved) root path. */
 	root: string;
-	/** `git worktree list` at the time the daemon last looked. */
+	/** Git worktrees or the single directory of a plain project. */
 	worktrees: WorktreeInfo[];
 }
 
@@ -735,6 +737,7 @@ export type ClientMessage =
 	/**
 	 * Takes over a stored session: starts `omp --resume` on it. Refused while another omp process holds its lease
 	 * (`code: "held"`) and, for sessions this daemon did not create, until `confirm` is true (`code: "confirm_takeover"`).
+	 * Confirming also registers the recorded directory if it is outside all projects.
 	 * Acks `{ sessionId }`, the id to subscribe with.
 	 */
 	| { t: "session.resume"; reqId: string; sessionId: string; confirm?: boolean }
@@ -832,8 +835,8 @@ export type ClientMessage =
 	 */
 	| { t: "session.history"; reqId: string; sessionId: string; beforeId: string }
 	/**
-	 * Registers a git repository as a project on the machine: `path` is resolved (symlinks) and must be a directory inside
-	 * a git worktree with at least one commit; the project root is that worktree's top level. Acks a {@link ProjectInfo}.
+	 * Registers a directory on the machine. Git worktrees use their top level; other directories use their
+	 * canonical path. Acks a {@link ProjectInfo}.
 	 */
 	| { t: "project.add"; reqId: string; path: string }
 	/** Forgets a registered project root (sessions on disk stay). Acks nothing. */

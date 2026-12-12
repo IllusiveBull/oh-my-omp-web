@@ -277,7 +277,7 @@ async function run(args: string[]): Promise<void> {
 		},
 		sessionDir: config.sessionDir,
 		historyMatcher: promptHistoryMatcher(),
-		resolveCwd: cwd => projects.resolveCwd(cwd),
+		resolveCwd: projects.resolveCwd.bind(projects),
 		owned: FileOwnedSessions.open(join(config.stateDir, "owned-sessions.json")),
 		childEnv: () => broker.childEnv(),
 		explainSpawnError: error => broker.explainSpawnError(error),

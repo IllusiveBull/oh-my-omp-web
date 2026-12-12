@@ -33,6 +33,7 @@ import { ompConfigRunner, ompModelRoles, type ModelRoleStore } from "./model-rol
 import { ompTheme } from "./omp-theme";
 import { MemoryOwnedSessions, type OwnedSessions } from "./owned";
 import { OmpRpcSource } from "./omp-source";
+import { UnregisteredDirectory } from "./projects";
 import type { RpcSource } from "./rpc-source";
 import { HostedSession } from "./session";
 import type { SessionHandle } from "./session-channel";
@@ -108,7 +109,7 @@ export interface ManagerOptions {
 	 * Decides where an omp process may be started: resolves a requested cwd to the canonical directory the child runs in,
 	 * or throws when it is not allowed (see `ProjectRegistry.resolveCwd`). Applies to create, resume and fork.
 	 */
-	resolveCwd: (cwd: string) => Promise<string>;
+	resolveCwd: (cwd: string, confirmedTakeover?: boolean) => Promise<string>;
 	/** The set of sessions this daemon owns (default: in memory; the daemon passes one that survives restarts). */
 	owned?: OwnedSessions;
 	/** Environment added to every omp child (read at spawn time): the credential broker's URL and token. */
@@ -543,13 +544,23 @@ export class SessionManager {
 				"held",
 			);
 		}
+		let cwd: string;
+		try {
+			cwd = await this.options.resolveCwd(conversation.cwd, confirm);
+		} catch (error) {
+			if (!(error instanceof UnregisteredDirectory) || confirm) throw error;
+			throw new SessionActionError(
+				`Taking over will register "${error.path}" as a project, enabling file browsing, sessions and terminals there. Continuing in an idle terminal may split the conversation. Register and take over?`,
+				"confirm_takeover",
+			);
+		}
 		if (!confirm && !conversation.memberIds.some(memberId => this.#owned.has(memberId))) {
 			throw new SessionActionError(
 				"This session was not created by omp-web. If it is open and idle in a terminal, that terminal and omp-web would each continue it on their next message, splitting the conversation into two files. Confirm to take it over.",
 				"confirm_takeover",
 			);
 		}
-		return this.#spawn({ cwd: conversation.cwd, resume: conversation.path }, conversation.memberIds);
+		return this.#spawn({ cwd, resume: conversation.path }, conversation.memberIds, true);
 	}
 
 	/** Copies a session into a new hosted session (`omp --fork`). The source is only read, so a held one can be forked. */

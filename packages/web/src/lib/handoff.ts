@@ -15,7 +15,7 @@ import {
 	type TargetChoice,
 	type ThreadHop,
 } from "@omp-web/protocol";
-import { basename } from "./environment";
+import { basename, findProject } from "./environment";
 import type { SessionRef } from "./route";
 
 // ---------------------------------------------------------------------------
@@ -59,12 +59,12 @@ const no = (reason: string): SwitchAvailability => ({ ok: false, reason });
 
 /**
  * Whether "Switch environment" can be offered for a session: it must be a hosted-idle or stored-free session of a
- * registered project, whose machine is reachable, that is neither being moved nor already moved.
+ * registered Git project with a commit, whose machine is reachable, that is neither being moved nor already moved.
  */
 export function switchAvailability(
 	info: GatewaySessionInfo | undefined,
 	handoffs: readonly HandoffWire[],
-	machine: Pick<MachineSummary, "name" | "online"> | undefined,
+	machine: MachineSummary | undefined,
 ): SwitchAvailability {
 	if (!info) return no("The session is not listed yet");
 	if (info.backend === "antigravity") return no("Environment switching is not supported for Antigravity sessions");
@@ -74,6 +74,10 @@ export function switchAvailability(
 	if (machine && !machine.online) return no(`${machine.name} is offline`);
 	if (info.projectRoot === undefined || info.worktreeRoot === undefined) {
 		return no("The session is not in a registered project: register the project first");
+	}
+	const project = findProject(machine, info.projectRoot);
+	if (project?.worktrees[0]?.directory || project?.id.startsWith("local:")) {
+		return no("Switching environments requires a Git repository with at least one commit");
 	}
 	if (info.access === "held") return no("Open in another omp process: close it there first");
 	if (info.access === "free") return AVAILABLE;

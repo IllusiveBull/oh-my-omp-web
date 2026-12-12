@@ -140,7 +140,7 @@ export class Harness {
 		const manager = new SessionManager({
 			ompPath: "unused",
 			sessionDir,
-			resolveCwd: cwd => projects.resolveCwd(cwd),
+			resolveCwd: projects.resolveCwd.bind(projects),
 			probeLeases: async ids => ({
 				held: new Set(ids.filter(id => options.heldIds?.has(id))),
 				unknown: new Set(),

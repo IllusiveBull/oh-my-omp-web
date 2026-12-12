@@ -95,6 +95,7 @@ const NO_FILE: FileState = {
 
 export class FilesStore {
 	readonly #api: FilesApi;
+	readonly #git: boolean;
 	#snapshot: FilesSnapshot;
 	readonly #listeners = new Set<() => void>();
 	#online = true;
@@ -115,8 +116,9 @@ export class FilesStore {
 	#diffGen = 0;
 	#route: FilesRoute | null = null;
 
-	constructor(api: FilesApi, showIgnored: boolean) {
+	constructor(api: FilesApi, showIgnored: boolean, git = true) {
 		this.#api = api;
+		this.#git = git;
 		this.#snapshot = {
 			showIgnored,
 			offline: false,
@@ -219,7 +221,7 @@ export class FilesStore {
 			this.#clearTimers();
 			return;
 		}
-		this.#statusTimer ??= setInterval(() => void this.pollStatus(), STATUS_POLL_MS);
+		if (this.#git) this.#statusTimer ??= setInterval(() => void this.pollStatus(), STATUS_POLL_MS);
 		this.#dirsTimer ??= setInterval(() => void this.pollDirs(), DIRS_POLL_MS);
 	}
 
@@ -314,6 +316,7 @@ export class FilesStore {
 	// Status
 
 	refreshStatus(): Promise<void> {
+		if (!this.#git) return Promise.resolve();
 		if (this.#statusFlight) return this.#statusFlight;
 		this.#set({ status: { ...this.#snapshot.status, loading: true } });
 		const flight = (async () => {
@@ -354,7 +357,7 @@ export class FilesStore {
 		const previous = this.#route;
 		this.#route = route;
 		const file = this.#snapshot.file;
-		const mode: ViewMode = route.diff ?? "source";
+		const mode: ViewMode = this.#git ? (route.diff ?? "source") : "source";
 		if (route.path === "") {
 			this.#fileGen++;
 			this.#diffGen++;

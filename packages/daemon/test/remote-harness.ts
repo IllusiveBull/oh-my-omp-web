@@ -58,7 +58,7 @@ export async function startRemote(h: Harness, repo: string, options: RemoteOptio
 	const manager = new SessionManager({
 		ompPath: "unused",
 		sessionDir,
-		resolveCwd: cwd => projects.resolveCwd(cwd),
+		resolveCwd: projects.resolveCwd.bind(projects),
 		probeLeases: async () => ({ held: new Set(), unknown: new Set() }),
 		createSource: async () => {
 			const source = new FakeSource([], `remote-sess-${sources.length + 1}`);

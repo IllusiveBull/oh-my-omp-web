@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -164,8 +164,10 @@ describe("projects and the cwd restriction, end to end through the gateway", () 
 		mkdirSync(sub);
 		expect((await client.call({ t: "session.create", cwd: sub })).ok).toBe(true);
 
-		// register the other directory as a project (it must be a repository), then it is allowed
-		expect(await client.call({ t: "project.add", path: outside })).toMatchObject({ ok: false });
+		const plain = realpathSync(outside);
+		expect(await client.call({ t: "project.add", path: outside })).toMatchObject({ ok: true, data: { root: plain } });
+		expect((await client.call({ t: "session.create", cwd: outside })).ok).toBe(true);
+		expect((await client.call({ t: "project.remove", root: plain })).ok).toBe(true);
 		const elsewhere = await makeRepo();
 		try {
 			const added = await client.call({ t: "project.add", path: elsewhere });

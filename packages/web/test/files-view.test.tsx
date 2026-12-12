@@ -4,7 +4,7 @@ import { FilesView, type FilesTab } from "../src/components/files/files-view";
 import type { FilesRef } from "../src/lib/route";
 import { type FakeDom, installFakeDom } from "./fake-dom";
 import { dir, type FakeFiles, file, sampleTree, settle } from "./files-fake";
-import { machineSummary } from "./fixtures";
+import { machineSummary, project, worktree } from "./fixtures";
 
 let dom: FakeDom;
 beforeAll(async () => {
@@ -60,6 +60,19 @@ describe("FilesView", () => {
 		expect(rows.map(r => r.getAttribute("data-path"))).toEqual(["src", "README.md"]);
 		expect(rows[0]?.getAttribute("data-kind")).toBe("dir");
 		expect(rows[0]?.getAttribute("data-expanded")).toBe("false");
+		await mounted.unmount();
+	});
+
+	test("a plain directory browses and refreshes files without requesting Git status or diffs", async () => {
+		const fake = sampleTree();
+		const folder = project("/r", [worktree("/r", { branch: null, main: true, directory: true })]);
+		const machine = { ...home, projects: [folder] };
+		const mounted = await dom.mount(view(fake, { machine, path: "src/a.ts", diff: "staged" }));
+		await mounted.until(() => mounted.query(".files-line") !== null);
+		expect(mounted.query("button.files-tab[data-tab=changes]")?.disabled).toBe(true);
+		await mounted.click("button[name=refresh]");
+		expect(fake.of("files.status")).toHaveLength(0);
+		expect(fake.of("files.diff")).toHaveLength(0);
 		await mounted.unmount();
 	});
 
