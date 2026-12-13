@@ -903,8 +903,6 @@ ol.uireq-text {
 @media (max-width: 720px) {
 	.session-meta {
 		min-width: 0;
-		/* The dock toolbar beside the title is taller than the headline on touch screens: keep the chips off it. */
-		margin-top: 8px;
 	}
 	.session-meta .chip,
 	.session-meta .chip-menu > button {
@@ -1167,7 +1165,8 @@ ol.uireq-text {
 .composer-images {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px;
+	/* Rows clear the remove button that overhangs each image's top corner. */
+	gap: 12px 8px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -1594,11 +1593,20 @@ button.tr-think-head {
 	.tv-card .tv-head {
 		min-height: 32px;
 	}
+	.composer-images {
+		row-gap: 16px;
+		/* The larger remove button overhangs 12px: keep it inside the composer's padding and scroll clip. */
+		padding-top: 4px;
+	}
 	.composer-image-remove {
 		top: -12px;
 		right: -12px;
 		width: 32px;
 		height: 32px;
+	}
+	/* Wrapped rows of tappable pills need more than the desktop's 4px between them. */
+	.status-line {
+		row-gap: 8px;
 	}
 	.composer-image-remove::after {
 		content: "";
