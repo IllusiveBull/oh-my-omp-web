@@ -232,7 +232,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: 6px 4px;
 }
 .notif-tests-label {
 	margin-right: 4px;

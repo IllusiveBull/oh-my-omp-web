@@ -601,6 +601,10 @@
 .session-back {
 	display: none;
 }
+/* The headline holds 34–40px pills; the chip row below needs air, not the headline's 32px min-height. */
+.session-head .session-meta {
+	margin-top: 6px;
+}
 
 /* ── Dock toolbar and dock ── */
 
@@ -875,7 +879,7 @@
 	}
 	.session-headline {
 		flex-wrap: wrap;
-		row-gap: 0;
+		row-gap: 4px;
 	}
 	.session-tools {
 		order: 1;
@@ -889,8 +893,7 @@
 		display: none;
 	}
 	.session-head .session-meta {
-		row-gap: 4px;
-		margin-top: 2px;
+		row-gap: 6px;
 	}
 	.session-head .btn--small {
 		min-height: 36px;
