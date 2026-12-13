@@ -305,3 +305,44 @@ export function editedLines(entries: readonly unknown[], ctx: ToolPathContext): 
 	}
 	return lines;
 }
+
+/**
+ * The files one successful tool result says it changed, in order: an edit's `path` or `perFileResults`, a write's
+ * `resolvedPath`, and any tool's `changes` (the files a bash run or eval cell changed, drawn as edit/write cards).
+ * Other tools' `path` fields (a read's `resolvedPath`, ast_edit's paths relative to its search base) are not changes.
+ */
+function changedPaths(toolName: unknown, details: Record<string, unknown>): string[] {
+	const paths: string[] = [];
+	if (toolName === "edit") {
+		if (typeof details.path === "string") paths.push(details.path);
+		if (Array.isArray(details.perFileResults)) {
+			for (const file of details.perFileResults)
+				if (isRecord(file) && file.isError !== true && typeof file.path === "string") paths.push(file.path);
+		}
+	} else if (toolName === "write") {
+		if (typeof details.resolvedPath === "string" && details.touchesNoFiles !== true) paths.push(details.resolvedPath);
+	}
+	if (Array.isArray(details.changes)) {
+		for (const change of details.changes)
+			if (isRecord(change) && isRecord(change.args) && typeof change.args.path === "string")
+				paths.push(change.args.path);
+	}
+	return paths;
+}
+
+/**
+ * The last file the newest file-changing tool result in `entries` changed (as the tool printed it: absolute, or
+ * relative to the session's cwd); null when no result changed a file. Where the agent works now, which is not the
+ * session's cwd when it moved to another worktree.
+ */
+export function latestChangedPath(entries: readonly unknown[]): string | null {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const { role, isError, toolName, details } = entry.message;
+		if (role !== "toolResult" || isError === true || !isRecord(details)) continue;
+		const paths = changedPaths(toolName, details);
+		if (paths.length > 0) return paths[paths.length - 1]!;
+	}
+	return null;
+}

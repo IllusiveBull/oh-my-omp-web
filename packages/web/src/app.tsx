@@ -24,6 +24,7 @@ import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
 import {
+	findProject,
 	isDirectoryRoot,
 	loadSelection,
 	newSessionTarget,
@@ -203,11 +204,36 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	const info = selected ? daemon.sessions[selected.machine]?.find(s => s.id === selected.id) : undefined;
 	useCloseSeenNotifications(info?.threadId);
 
+	// The root of the file the open session changed last (its view reports it), tagged with the session it belongs to.
+	const [workRoot, setWorkRoot] = useState<{ machine: string; id: string; root: string | null } | null>(null);
+	const selectedMachineId = selected?.machine;
+	const selectedId = selected?.id;
+	const reportWorkRoot = useCallback(
+		(root: string | null): void => {
+			if (selectedMachineId !== undefined && selectedId !== undefined)
+				setWorkRoot({ machine: selectedMachineId, id: selectedId, root });
+		},
+		[selectedMachineId, selectedId],
+	);
 	// What the dock works on: the open session's machine and worktree (when the session is in a registered one), else
-	// the environment selector's.
+	// the environment selector's. The worktree is the one of the session's project where it changed a file last (an
+	// agent that made a worktree and works there), else the session's own.
+	const workProject =
+		selected && info?.projectRoot && workRoot?.machine === selected.machine && workRoot.id === selected.id
+			? findProject(
+					daemon.machines.find(m => m.id === selected.machine),
+					info.projectRoot,
+				)
+			: undefined;
+	const followed =
+		workProject && workRoot?.root
+			? workRoot.root === workProject.root
+				? workProject.root
+				: workProject.worktrees.find(w => w.path === workRoot.root)?.path
+			: undefined;
 	const context: Selection =
 		selected && info?.projectRoot && info.worktreeRoot
-			? { machine: selected.machine, project: info.projectRoot, worktree: info.worktreeRoot }
+			? { machine: selected.machine, project: info.projectRoot, worktree: followed ?? info.worktreeRoot }
 			: selected
 				? { ...selection, machine: selected.machine }
 				: selection;
@@ -453,6 +479,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 								: null
 						}
 						toolbar={toolbar}
+						onWorkRoot={reportWorkRoot}
 					/>
 				) : (
 					<>
