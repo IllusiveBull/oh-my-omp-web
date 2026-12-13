@@ -155,7 +155,9 @@ export function ProjectPanel({
 			</form>
 			{project && armed === project.root ? (
 				<span className="env-confirm" role="group" aria-label={`Confirm removing ${project.name}`}>
-					<span className="env-confirm-label" title={project.name}>Remove {project.name}?</span>
+					<span className="env-confirm-label" title={project.name}>
+						Remove {project.name}?
+					</span>
 					<button
 						type="button"
 						className="btn btn--small btn--danger env-confirm-yes"
@@ -243,12 +245,14 @@ export function ProjectPicker({
 				isSwitching ? (
 					<>
 						<LoaderCircle aria-hidden="true" />
-						{switching ? `switching to ${switching}…` : "switching…"}
+						<span className="chip-label">{switching ? `switching to ${switching}…` : "switching…"}</span>
 					</>
 				) : (
 					<>
-						<ProjectIcon size={14} aria-hidden="true" />{" "}
-						{project?.name ?? (allProjects ? "All projects" : "Pick a project")}
+						<ProjectIcon size={14} aria-hidden="true" />
+						<span className="chip-label">
+							{project?.name ?? (allProjects ? "All projects" : "Pick a project")}
+						</span>
 					</>
 				)
 			}
@@ -295,12 +299,12 @@ export function WorktreePicker({
 				isSwitching ? (
 					<>
 						<LoaderCircle aria-hidden="true" />
-						{switching ? `switching to ${switching}…` : "switching…"}
+						<span className="chip-label">{switching ? `switching to ${switching}…` : "switching…"}</span>
 					</>
 				) : (
 					<>
-						<LocationIcon size={14} aria-hidden="true" />{" "}
-						{worktree ? worktreeName(worktree) : "Pick a worktree"}
+						<LocationIcon size={14} aria-hidden="true" />
+						<span className="chip-label">{worktree ? worktreeName(worktree) : "Pick a worktree"}</span>
 					</>
 				)
 			}
