@@ -68,8 +68,8 @@ export function DockToolbar({
 						label={title}
 						className={`dock-tab${tab === "files" ? " files-entry" : ""}${diff ? " dock-tab--diff" : ""}`}
 						data-tab={tab}
-						aria-pressed={open === tab}
-						disabled={why !== undefined && open !== tab}
+						aria-pressed={open === tab || (tab === "files" && open === "artifacts")}
+						disabled={why !== undefined && open !== tab && !(tab === "files" && open === "artifacts")}
 						onClick={() => onToggle(tab)}
 					>
 						{badge > 0 && (
@@ -123,7 +123,7 @@ interface DockProps {
  * resize; the width is remembered per browser. On a phone it covers the screen.
  */
 export function Dock({ tab, onClose, children }: DockProps): ReactNode {
-	const label = ITEMS.find(i => i.tab === tab)!.label;
+	const label = ITEMS.find(i => i.tab === tab)?.label ?? "Artifacts";
 	const [width, setWidth] = useState(storedWidth);
 	const dragCleanup = useRef<(() => void) | null>(null);
 

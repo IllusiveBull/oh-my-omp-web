@@ -2,7 +2,14 @@ import type { FileDiffMode, GitStatus, MachineSummary } from "@omp-web/protocol"
 import { RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { displayPath, isDirectoryRoot } from "../../lib/environment";
-import { type ChangeItem, changeStats, describeBranch, loadShowIgnored, saveShowIgnored } from "../../lib/files";
+import {
+	type ChangeItem,
+	type ChangeStats,
+	changeStats,
+	describeBranch,
+	loadShowIgnored,
+	saveShowIgnored,
+} from "../../lib/files";
 import { FilesApi, type FilesTransport } from "../../lib/files-data";
 import { rootsOfMachine } from "../../lib/files-links";
 import { FilesStore, type ViewMode } from "../../lib/files-store";
@@ -19,22 +26,34 @@ interface Props {
 	/** The machine's id and its entry in the gateway's list (undefined until the first `machines` frame). */
 	machine: string;
 	machineInfo: MachineSummary | undefined;
-	/** A registered worktree root of that machine. */
+	/** A registered worktree root of that machine, or a session's artifacts root ("" while locating / none yet). */
 	root: string;
-	/** What the route selects: a file or directory of the worktree ("" = nothing), the line to show, the diff mode. */
+	/** What the route selects: a file or directory of the root ("" = nothing), the line to show, the diff mode. */
 	path: string;
 	line?: number;
 	diff?: FileDiffMode;
 	/** Changes the route; `replace` rewrites the current history entry (tabs) instead of adding one (opening a file). */
 	onNavigate(ref: FilesRef, how: "push" | "replace"): void;
-	/** Which list is shown beside the viewer: the directory tree or the git changes (the dock's Files/Changes tab). */
+	/** Which list is shown beside the viewer: the directory tree, git changes, or session artifacts. */
 	tab: FilesTab;
 	onTab(tab: FilesTab): void;
 	/** Each git status the view loads (null until the first), for the dock toolbar's Changes button. */
 	onStatus?(status: GitStatus | null): void;
+	/** Why the Files tab cannot be opened (e.g. no worktree selected while viewing session artifacts). */
+	filesDisabled?: string;
+	/** Override why the Changes tab cannot be opened (e.g. plain directory while viewing session artifacts). */
+	changesDisabled?: string;
+	/** Why the Artifacts tab cannot be opened (e.g. no session open). */
+	artifactsDisabled?: string;
+	/** Worktree change stats to show on the Changes tab while browsing Artifacts (where git status is not polled). */
+	changesSummary?: ChangeStats;
+	/** Shown in the side pane when `root` is empty (e.g. locating or no artifacts in this session yet). */
+	emptyState?: { loading?: boolean; message: string };
+	/** Called by Refresh when `root` is empty so the caller can re-probe the directory. */
+	onRefreshEmpty?(): void;
 }
 
-export type FilesTab = "tree" | "changes";
+export type FilesTab = "tree" | "changes" | "artifacts";
 
 function browserStorage(): Storage | null {
 	try {
@@ -45,9 +64,10 @@ function browserStorage(): Storage | null {
 }
 
 /**
- * Read-only browsing of one worktree: the directory tree and the git changes beside a viewer for the selected file
- * (source, images, diffs). Narrow screens show the tree or the viewer, one at a time. Loading, polling and caching are
- * the {@link FilesStore}'s; this component wires it to the route and the layout.
+ * Read-only browsing of one worktree or a session's artifacts directory: the directory tree, git changes, and session
+ * artifacts beside a viewer for the selected file (source, Markdown/HTML preview, images, diffs). Narrow screens show
+ * the tree or the viewer, one at a time. Loading, polling and caching are the {@link FilesStore}'s; this component
+ * wires it to the route and the layout.
  */
 export function FilesView({
 	client,
@@ -61,9 +81,17 @@ export function FilesView({
 	tab,
 	onTab,
 	onStatus,
+	filesDisabled,
+	changesDisabled,
+	artifactsDisabled,
+	changesSummary,
+	emptyState,
+	onRefreshEmpty,
 }: Props): ReactNode {
+	const isArtifact = tab === "artifacts";
+	const hasRoot = root !== "";
 	const directory = isDirectoryRoot(machineInfo, root);
-	const git = machineInfo !== undefined && !directory;
+	const git = hasRoot && !isArtifact && machineInfo !== undefined && !directory;
 	const store = useMemo(
 		() => new FilesStore(new FilesApi(client, machine, root), loadShowIgnored(browserStorage()), git),
 		[client, machine, root, git],
@@ -77,10 +105,14 @@ export function FilesView({
 	// Order matters: the machine's state is recorded before loading starts, and the route is applied last.
 	useEffect(() => store.setMachine(online, linkId), [store, online, linkId]);
 	useEffect(() => {
+		if (!hasRoot) return;
 		store.start();
 		return () => store.stop();
-	}, [store]);
-	useEffect(() => store.select({ path, line: line ?? null, diff: diff ?? null }), [store, path, line, diff]);
+	}, [store, hasRoot]);
+	useEffect(() => {
+		if (!hasRoot) return;
+		store.select({ path, line: line ?? null, diff: diff ?? null });
+	}, [store, hasRoot, path, line, diff]);
 	useEffect(() => setScreen(path === "" ? "list" : "viewer"), [path]);
 	const openedKind = snapshot.file.content?.kind;
 	useEffect(() => {
@@ -108,14 +140,22 @@ export function FilesView({
 	const changeMode = (mode: ViewMode): void => navigate(path, "replace", mode === "source" ? {} : { diff: mode });
 
 	const status = snapshot.status;
-	const branch = status.data ? describeBranch(status.data.branch) : "";
+	const branch = !isArtifact && status.data ? describeBranch(status.data.branch) : "";
 	const hasData = snapshot.dirs.get("")?.listing != null;
-	const changes = changeStats(status.data);
-	useEffect(() => onStatus?.(status.data), [onStatus, status.data]);
+	const changes = isArtifact ? (changesSummary ?? changeStats(null)) : changeStats(status.data);
+	useEffect(() => {
+		if (!isArtifact) onStatus?.(status.data);
+	}, [isArtifact, onStatus, status.data]);
 	// A directory an omp URL led to (`local://`, `agent://`, …) is not a git worktree: no point saying git failed there.
-	const worktree = rootsOfMachine(machineInfo).includes(root);
+	const worktree = hasRoot && !isArtifact && rootsOfMachine(machineInfo).includes(root);
 	// The project this worktree belongs to: with more than one worktree, the header switches between them.
-	const project = machineInfo?.projects.find(p => p.root === root || p.worktrees.some(w => w.path === root));
+	const project =
+		hasRoot && !isArtifact
+			? machineInfo?.projects.find(p => p.root === root || p.worktrees.some(w => w.path === root))
+			: undefined;
+	const changesWhy =
+		changesDisabled ?? (directory && !isArtifact ? "Open a Git repository to see changes." : undefined);
+	const rootLabel = hasRoot ? displayPath(root, machineInfo) : "Session artifacts";
 
 	return (
 		<div className="files" data-machine={machine} data-root={root} data-screen={screen} data-tab={tab}>
@@ -130,8 +170,8 @@ export function FilesView({
 							}}
 						/>
 					)}
-					<span className="files-root" title={displayPath(root, machineInfo)}>
-						{displayPath(root, machineInfo)}
+					<span className="files-root" title={rootLabel}>
+						{rootLabel}
 					</span>
 					{branch && (
 						<span className="files-branch" title={`Branch: ${branch}`}>
@@ -141,25 +181,30 @@ export function FilesView({
 					<span className="files-machine">{machineName}</span>
 				</div>
 				<div className="files-head-actions">
-					<label className="files-toggle">
-						<input
-							type="checkbox"
-							name="show-ignored"
-							checked={snapshot.showIgnored}
-							onChange={e => {
-								store.setShowIgnored(e.target.checked);
-								saveShowIgnored(browserStorage(), e.target.checked);
-							}}
-						/>{" "}
-						Show ignored
-					</label>
+					{!isArtifact && (
+						<label className="files-toggle">
+							<input
+								type="checkbox"
+								name="show-ignored"
+								checked={snapshot.showIgnored}
+								onChange={e => {
+									store.setShowIgnored(e.target.checked);
+									saveShowIgnored(browserStorage(), e.target.checked);
+								}}
+							/>{" "}
+							Show ignored
+						</label>
+					)}
 					<IconButton
 						icon={RefreshCw}
 						label="Refresh"
 						className="files-refresh"
 						name="refresh"
-						data-busy={status.loading ? "true" : undefined}
-						onClick={() => store.refresh()}
+						data-busy={status.loading || emptyState?.loading ? "true" : undefined}
+						onClick={() => {
+							if (hasRoot) store.refresh();
+							else onRefreshEmpty?.();
+						}}
 					/>
 				</div>
 			</header>
@@ -170,13 +215,15 @@ export function FilesView({
 				</div>
 			)}
 			<div className="files-body">
-				<nav className="files-side" aria-label={directory ? "Directory" : "Worktree"}>
+				<nav className="files-side" aria-label={isArtifact ? "Artifacts" : directory ? "Directory" : "Worktree"}>
 					<div className="files-tabs" role="tablist">
 						<button
 							type="button"
 							role="tab"
 							className={`files-tab${tab === "tree" ? " files-tab--on" : ""}`}
 							data-tab="tree"
+							disabled={filesDisabled !== undefined && tab !== "tree"}
+							title={filesDisabled}
 							aria-selected={tab === "tree"}
 							onClick={() => onTab("tree")}
 						>
@@ -187,13 +234,25 @@ export function FilesView({
 							role="tab"
 							className={`files-tab${tab === "changes" ? " files-tab--on" : ""}`}
 							data-tab="changes"
-							disabled={directory}
-							title={directory ? "Open a Git repository to see changes." : undefined}
+							disabled={changesWhy !== undefined && tab !== "changes"}
+							title={changesWhy}
 							aria-selected={tab === "changes"}
 							onClick={() => onTab("changes")}
 						>
 							Changes
 							{changes.files > 0 && <DiffStat stats={changes} />}
+						</button>
+						<button
+							type="button"
+							role="tab"
+							className={`files-tab${tab === "artifacts" ? " files-tab--on" : ""}`}
+							data-tab="artifacts"
+							disabled={artifactsDisabled !== undefined && tab !== "artifacts"}
+							title={artifactsDisabled}
+							aria-selected={tab === "artifacts"}
+							onClick={() => onTab("artifacts")}
+						>
+							Artifacts
 						</button>
 					</div>
 					{status.error && status.error.code !== "offline" && worktree && (
@@ -207,18 +266,22 @@ export function FilesView({
 						</div>
 					)}
 					<div className="files-side-body">
-						{tab === "tree" ? (
+						{!hasRoot ? (
+							<div className="files-note" role="status">
+								{emptyState?.message ?? "No artifacts in this session yet."}
+							</div>
+						) : tab === "changes" ? (
+							<ChangesList
+								status={status}
+								selected={{ path: path === "" ? null : path, mode: diff ?? null }}
+								onOpen={openChange}
+							/>
+						) : (
 							<FileTree
 								snapshot={snapshot}
 								selected={path === "" ? null : path}
 								onToggle={p => store.toggleDir(p)}
 								onOpen={openFile}
-							/>
-						) : (
-							<ChangesList
-								status={status}
-								selected={{ path: path === "" ? null : path, mode: diff ?? null }}
-								onOpen={openChange}
 							/>
 						)}
 					</div>

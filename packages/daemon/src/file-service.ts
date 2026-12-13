@@ -46,10 +46,10 @@ export interface FileServiceOptions {
 	/** The canonical root for a worktree root named by a request; throws a {@link FileError} (`not_registered`) otherwise. */
 	resolveRoot(root: string): Promise<string>;
 	/**
-	 * The absolute path behind an omp URL as session `sessionId` resolves it (see `omp-urls.ts`); throws a
-	 * {@link FileError}. Absent: `files.locate` is refused.
+	 * The absolute path (or explicit `{ root, path }`) behind an omp URL as session `sessionId` resolves it (see
+	 * `omp-urls.ts`); throws a {@link FileError}. Absent: `files.locate` is refused.
 	 */
-	locateUrl?(sessionId: string, url: string): Promise<string>;
+	locateUrl?(sessionId: string, url: string): Promise<string | FileLocation>;
 	/**
 	 * The absolute path `src` (a path an assistant message names) stands for in session `sessionId`; throws a
 	 * {@link FileError}. Absent: `files.image` is refused.
@@ -149,6 +149,23 @@ export class FileService {
 	async locate(sessionId: string, url: string): Promise<FileLocation> {
 		if (!this.options.locateUrl) throw new FileError("forbidden", "this machine does not open omp URLs");
 		const located = await this.options.locateUrl(sessionId, url);
+		if (typeof located !== "string") {
+			const realRoot = await realpath(located.root).catch(() => {
+				throw new FileError("not_found", `${url} has no file on this machine yet`);
+			});
+			if (!(await stat(realRoot)).isDirectory()) {
+				throw new FileError("not_found", `${url} has no file on this machine yet`);
+			}
+			let relPath = "";
+			if (located.path !== "") {
+				const resolved = await resolveInside(realRoot, parseRelPath(located.path));
+				relPath = resolved.rel.join("/");
+			}
+			this.#granted.delete(realRoot);
+			this.#granted.add(realRoot);
+			if (this.#granted.size > GRANT_LIMIT) this.#granted.delete(this.#granted.values().next().value!);
+			return { root: realRoot, path: relPath };
+		}
 		const real = await realpath(located).catch(() => {
 			throw new FileError("not_found", `${url} has no file on this machine yet`);
 		});

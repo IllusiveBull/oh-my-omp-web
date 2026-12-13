@@ -19,6 +19,7 @@
  */
 import { formatDuration } from "@oh-my-pi/pi-utils/format";
 import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import { rewriteFileLinks } from "./files-links";
 
 type CustomEntry = Extract<SessionEntry, { type: "custom_message" }>;
 type MessageEntry = Extract<SessionEntry, { type: "message" }>;
@@ -69,20 +70,38 @@ function presented(entry: SessionEntry): readonly SessionEntry[] | null {
 	let shown = cache.get(entry);
 	if (shown !== undefined) return shown;
 	if (entry.type === "custom_message" && entry.display) shown = present(entry);
-	else if (entry.type === "message" && entry.message.role === "assistant") shown = [trimThinking(entry)];
+	else if (entry.type === "message" && entry.message.role === "assistant") shown = [presentAssistant(entry)];
 	else return null;
 	cache.set(entry, shown);
 	return shown;
 }
 
-function trimThinking(entry: MessageEntry): MessageEntry {
+/** Rewrites an assistant message for transcript rendering: trims thinking blank lines and preserves `file://` links. */
+export function presentAssistantMessage(message: AssistantMessage): AssistantMessage {
+	let changed = false;
+	const content = message.content.map(block => {
+		if (block.type === "thinking") {
+			const trimmed = block.thinking.trim();
+			if (trimmed !== block.thinking) {
+				changed = true;
+				return { ...block, thinking: trimmed };
+			}
+		} else if (block.type === "text") {
+			const rewritten = rewriteFileLinks(block.text);
+			if (rewritten !== block.text) {
+				changed = true;
+				return { ...block, text: rewritten };
+			}
+		}
+		return block;
+	});
+	return changed ? { ...message, content } : message;
+}
+
+function presentAssistant(entry: MessageEntry): MessageEntry {
 	const message = entry.message as AssistantMessage;
-	if (!message.content.some(block => block.type === "thinking" && block.thinking !== block.thinking.trim()))
-		return entry;
-	const content = message.content.map(block =>
-		block.type === "thinking" ? { ...block, thinking: block.thinking.trim() } : block,
-	);
-	return { ...entry, message: { ...message, content } };
+	const next = presentAssistantMessage(message);
+	return next === message ? entry : { ...entry, message: next };
 }
 
 function present(entry: CustomEntry): readonly SessionEntry[] {

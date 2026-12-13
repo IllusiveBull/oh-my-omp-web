@@ -38,6 +38,22 @@ describe("DockToolbar", () => {
 		expect(clean.query("[data-tab=changes] .diffstat")).toBeNull();
 		await clean.unmount();
 	});
+
+	test("artifacts dock tab highlights the Files toolbar button and titles the dock Artifacts", async () => {
+		const toolbar = await dom.mount(<DockToolbar open="artifacts" onToggle={() => {}} />);
+		expect(toolbar.query("[data-tab=files]")?.getAttribute("aria-pressed")).toBe("true");
+		await toolbar.unmount();
+
+		const origWidth = window.innerWidth;
+		Object.assign(window, { innerWidth: 1400 });
+		try {
+			const dock = await dom.mount(<Dock tab="artifacts" onClose={() => {}} />);
+			expect(dock.query(".dock-title")?.textContent).toBe("Artifacts");
+			await dock.unmount();
+		} finally {
+			Object.assign(window, { innerWidth: origWidth });
+		}
+	});
 });
 
 describe("Dock", () => {

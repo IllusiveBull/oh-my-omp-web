@@ -352,4 +352,52 @@ describe("tool card path links", () => {
 		expect(fakeLocation.hash).toBe("");
 		await view.unmount();
 	});
+
+	test("Markdown links and tool paths inside artifactsRoot locate via local:// and open the Artifacts tab", async () => {
+		fakeLocation.hash = "";
+		const asked: string[] = [];
+		const brain = "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\sess1";
+		const context: ToolLinkContext = {
+			...ctx,
+			artifactsRoot: brain,
+			locate: async url => {
+				asked.push(url);
+				return url === "local://survivors-mode-spec.md"
+					? { root: brain, path: "survivors-mode-spec.md" }
+					: { error: `${url} not found` };
+			},
+		};
+		const toggled: string[] = [];
+		const view = await dom.mount(
+			<Host context={context} toggled={toggled}>
+				<a href="/C:/Users/me/.gemini/antigravity-cli/brain/sess1/survivors-mode-spec.md#L15" id="md-artifact">
+					survivors-mode-spec.md
+				</a>
+				<button type="button" className="tv-head" onClick={() => toggled.push("art-card")}>
+					<span className="tv-path" id="card-artifact">
+						C:/Users/me/.gemini/antigravity-cli/brain/sess1/survivors-mode-spec.md
+					</span>
+				</button>
+			</Host>,
+		);
+		await view.until(() => view.query("[id=card-artifact]")?.getAttribute("data-openable") === "true");
+
+		await view.click("[id=md-artifact]");
+		await view.until(() => parseRoute(fakeLocation.hash).dock?.tab === "artifacts");
+		expect(parseRoute(fakeLocation.hash).dock).toEqual({
+			tab: "artifacts",
+			ref: { machine: "home", root: brain, path: "survivors-mode-spec.md", line: 15 },
+		});
+
+		fakeLocation.hash = "";
+		await view.click("[id=card-artifact]");
+		await view.until(() => parseRoute(fakeLocation.hash).dock?.tab === "artifacts");
+		expect(parseRoute(fakeLocation.hash).dock).toEqual({
+			tab: "artifacts",
+			ref: { machine: "home", root: brain, path: "survivors-mode-spec.md" },
+		});
+		expect(toggled).toEqual([]);
+		expect(asked).toEqual(["local://survivors-mode-spec.md", "local://survivors-mode-spec.md"]);
+		await view.unmount();
+	});
 });

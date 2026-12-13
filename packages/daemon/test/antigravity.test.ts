@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,7 +33,10 @@ import {
 } from "../src/antigravity-sessions";
 import { parseFileConfig, resolveConfig } from "../src/config";
 import { GatewayStore } from "../src/db";
+import { FileError } from "../src/file-path";
+import { FileService } from "../src/file-service";
 import { SessionActionError, SessionManager } from "../src/manager";
+import { locateOmpUrl, sessionArtifactsDir } from "../src/omp-urls";
 import { HostedSession } from "../src/session";
 import { StoredSession } from "../src/stored-session";
 
@@ -183,6 +195,55 @@ async function handlePrompt(id: number, params: any) {
 				usage: { inputTokens: 200, cachedReadTokens: 50, outputTokens: 30, thoughtTokens: 0, totalTokens: 230 },
 			},
 		});
+		return;
+	}
+
+	if (text === "SEARCH_TOOLS") {
+		sendUpdate({
+			sessionUpdate: "tool_call",
+			toolCallId: "tc-web-1",
+			title: '"\\"pokebonk\\" multiplayer level up" on Web',
+			kind: "search",
+			rawInput: { query: '"pokebonk" multiplayer level up' },
+			status: "in_progress",
+		});
+		sendUpdate({
+			sessionUpdate: "tool_call_update",
+			toolCallId: "tc-web-1",
+			status: "completed",
+			content: [{ type: "content", content: { type: "text", text: "Search results" } }],
+		});
+		// Web search where rawInput omits query and only title carries it.
+		sendUpdate({
+			sessionUpdate: "tool_call",
+			toolCallId: "tc-web-title-only",
+			title: '"pokebonk patch notes" on Web',
+			kind: "search",
+			status: "completed",
+			content: [{ type: "content", content: { type: "text", text: "Patch notes" } }],
+		});
+		// Local grep_search with Antigravity capitalized Query / SearchPath args.
+		sendUpdate({
+			sessionUpdate: "tool_call",
+			toolCallId: "tc-grep-1",
+			title: "Search foo",
+			kind: "search",
+			rawInput: { Query: "foo", SearchPath: "/C:/repo/src" },
+			status: "completed",
+			content: [{ type: "content", content: { type: "text", text: "src/a.ts:1:foo" } }],
+		});
+		// Local find_by_name with SearchDirectory.
+		sendUpdate({
+			sessionUpdate: "tool_call",
+			toolCallId: "tc-glob-1",
+			title: "Find files",
+			kind: "search",
+			rawInput: { SearchDirectory: "/C:/repo/src", Pattern: "*.ts" },
+			status: "completed",
+			content: [{ type: "content", content: { type: "text", text: "src/a.ts" } }],
+		});
+		sendUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Searched." } });
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 		return;
 	}
 
@@ -1683,6 +1744,156 @@ describe("Antigravity config, binary locator and GatewayStore persistence", () =
 			expect(machines[0]?.antigravity).toEqual({ available: true, version: "1.2.3" });
 		} finally {
 			store.close();
+		}
+	});
+});
+
+describe("Antigravity search tool mapping and session artifacts", () => {
+	test("ACP search_web maps to web_search (not grep) while grep_search and find_by_name normalize their args", async () => {
+		const dir = tempDir("agy-search-acp-");
+		writeFakeAgy(dir);
+		const source = new AntigravityAcpSource({
+			binaryPath: process.execPath,
+			args: [join(dir, "fake-agy.ts"), "acp"],
+			cwd: dir,
+		});
+		await source.start();
+		try {
+			const done = new Promise<void>(resolve => {
+				source.onPromptResult(() => resolve());
+			});
+			await source.prompt("SEARCH_TOOLS");
+			await done;
+			const { entries } = await source.getEntries();
+			const calls = entries
+				.filter(e => e.type === "message" && e.message.role === "assistant")
+				.flatMap(e => (e.type === "message" && e.message.role === "assistant" ? e.message.content : []))
+				.filter(b => b.type === "toolCall");
+			expect(calls.map(c => ({ id: c.id, name: c.name, args: c.arguments }))).toEqual([
+				{
+					id: "tc-web-1",
+					name: "web_search",
+					args: { query: '"pokebonk" multiplayer level up' },
+				},
+				{
+					id: "tc-web-title-only",
+					name: "web_search",
+					args: { query: "pokebonk patch notes" },
+				},
+				{
+					id: "tc-grep-1",
+					name: "grep",
+					args: { Query: "foo", SearchPath: "/C:/repo/src", pattern: "foo", path: "C:/repo/src" },
+				},
+				{
+					id: "tc-glob-1",
+					name: "glob",
+					args: { SearchDirectory: "/C:/repo/src", Pattern: "*.ts", path: "C:/repo/src" },
+				},
+			]);
+		} finally {
+			await source.stop();
+		}
+	});
+
+	test("transcript parsing maps search_web to web_search and normalizes grep_search/find_by_name args", () => {
+		const jsonl = [
+			JSON.stringify({
+				step_index: 1,
+				type: "PLANNER_RESPONSE",
+				status: "DONE",
+				tool_calls: [
+					{ id: "c1", name: "search_web", args: { query: '"pokebonk" coop' } },
+					{ id: "c2", name: "grep_search", args: { Query: '"level_up"', SearchPath: '"/C:/repo/src"' } },
+					{ id: "c3", name: "find_by_name", args: { SearchDirectory: '"/C:/repo/crates"', Pattern: '"*.rs"' } },
+				],
+			}),
+		].join("\n");
+		const parsed = parseAntigravityTranscript(jsonl);
+		const assistant = parsed.entries.find(e => e.type === "message" && e.message.role === "assistant");
+		expect(assistant?.type).toBe("message");
+		const calls =
+			assistant?.type === "message" && assistant.message.role === "assistant"
+				? assistant.message.content.filter(b => b.type === "toolCall")
+				: [];
+		expect(calls.map(c => ({ id: c.id, name: c.name, args: c.arguments }))).toEqual([
+			{ id: "c1", name: "web_search", args: { query: '"pokebonk" coop' } },
+			{
+				id: "c2",
+				name: "grep",
+				args: { Query: "level_up", SearchPath: "/C:/repo/src", pattern: "level_up", path: "C:/repo/src" },
+			},
+			{
+				id: "c3",
+				name: "glob",
+				args: { SearchDirectory: "/C:/repo/crates", Pattern: "*.rs", path: "C:/repo/crates" },
+			},
+		]);
+	});
+
+	test("locateOmpUrl and FileService grant an Antigravity session's own brain directory and block traversal/escapes", async () => {
+		const dir = tempDir("agy-artifacts-");
+		const brainRoot = join(dir, "brain");
+		const sessionDir = join(brainRoot, "sess-art-1");
+		const outside = join(dir, "secret.txt");
+		mkdirSync(join(sessionDir, "scratch"), { recursive: true });
+		writeFileSync(join(sessionDir, "survivors-mode-spec.md"), "# Survivors Spec\n");
+		writeFileSync(join(sessionDir, "scratch", "notes.md"), "nested note\n");
+		writeFileSync(outside, "top secret\n");
+
+		const session = {
+			backend: "antigravity" as const,
+			cwd: join(dir, "repo"),
+			sessionId: "sess-art-1",
+		};
+		const opts = { antigravityBrainDirs: [brainRoot] };
+		expect(sessionArtifactsDir(session, opts)).toBe(sessionDir);
+		expect(sessionArtifactsDir({ ...session, sessionId: "fresh-sess" }, opts)).toBe(join(brainRoot, "fresh-sess"));
+
+		const service = new FileService({
+			resolveRoot: async root => {
+				throw new FileError("not_registered", `${root} is not registered`);
+			},
+			locateUrl: async (_id, url) => locateOmpUrl(url, session, opts),
+		});
+
+		const realSessionDir = realpathSync(sessionDir);
+		expect(await service.locate("sess-art-1", "local://")).toEqual({ root: realSessionDir, path: "" });
+		expect(await service.locate("sess-art-1", "local://survivors-mode-spec.md")).toEqual({
+			root: realSessionDir,
+			path: "survivors-mode-spec.md",
+		});
+		expect(await service.locate("sess-art-1", "local://scratch/notes.md")).toEqual({
+			root: realSessionDir,
+			path: "scratch/notes.md",
+		});
+		const read = await service.read(realSessionDir, "survivors-mode-spec.md", 1, 50);
+		expect(read.kind).toBe("text");
+		if (read.kind === "text") expect(read.text).toBe("# Survivors Spec\n");
+
+		// Path traversal is refused.
+		await expect(service.locate("sess-art-1", "local://../../secret.txt")).rejects.toMatchObject({
+			code: "bad_path",
+		});
+		// Unknown scheme on Antigravity is refused.
+		await expect(service.locate("sess-art-1", "skill://foo")).rejects.toMatchObject({ code: "not_found" });
+		// Missing brain directory reports not_found.
+		await expect(locateOmpUrl("local://", { ...session, sessionId: "missing-sess" }, opts)).rejects.toMatchObject({
+			code: "not_found",
+		});
+
+		// A symlink escaping the brain directory is refused (when the OS allows symlinks).
+		let linked = false;
+		try {
+			symlinkSync(outside, join(sessionDir, "escape.txt"));
+			linked = true;
+		} catch {
+			// Windows without Developer Mode may refuse symlink creation.
+		}
+		if (linked) {
+			await expect(service.locate("sess-art-1", "local://escape.txt")).rejects.toMatchObject({
+				code: "outside_root",
+			});
 		}
 	});
 });

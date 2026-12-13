@@ -2,6 +2,7 @@ import { Markdown, StreamingMarkdown } from "@oh-my-pi/collab-web/src/components
 import type { BtwRecordWire, BtwTurnWire } from "@omp-web/protocol";
 import { CornerDownRight, Square, X } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
+import { rewriteFileLinks } from "../lib/files-links";
 import type { DaemonClient } from "../store/daemon-client";
 import { IconButton } from "./ui/icon-button";
 
@@ -25,12 +26,13 @@ const STATUS_LABEL: Record<BtwTurnWire["status"], string | null> = {
 
 function Turn({ turn }: { turn: BtwTurnWire }): ReactNode {
 	const label = STATUS_LABEL[turn.status];
+	const answer = turn.answer !== "" ? rewriteFileLinks(turn.answer) : "";
 	return (
 		<div className="btw-turn" data-status={turn.status}>
 			<div className="btw-question">{turn.question}</div>
-			{turn.answer !== "" && (
+			{answer !== "" && (
 				<div className="btw-answer tr-md">
-					{turn.status === "running" ? <StreamingMarkdown text={turn.answer} /> : <Markdown text={turn.answer} />}
+					{turn.status === "running" ? <StreamingMarkdown text={answer} /> : <Markdown text={answer} />}
 				</div>
 			)}
 			{label && <div className={`btw-status btw-status--${turn.status}`}>{turn.error ?? label}</div>}

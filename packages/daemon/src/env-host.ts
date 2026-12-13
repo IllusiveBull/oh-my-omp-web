@@ -18,7 +18,7 @@ import type { LinkEnd } from "./link-end";
 import type { SessionManager } from "./manager";
 import { FileError } from "./file-path";
 import { FileService } from "./file-service";
-import { locateOmpUrl } from "./omp-urls";
+import { locateOmpUrl, sessionArtifactsDir } from "./omp-urls";
 import { ProjectError, type Attribution, type ProjectRegistry } from "./projects";
 import { replicaFileId } from "./replica-files";
 import type { ReplicaSource } from "./replica-env";
@@ -146,7 +146,10 @@ export class EnvHost implements ClientHost {
 				throw error;
 			}
 		},
-		locateUrl: async (sessionId, url) => locateOmpUrl(url, this.#sessionInfo(sessionId)),
+		locateUrl: async (sessionId, url) =>
+			locateOmpUrl(url, this.#sessionInfo(sessionId), {
+				antigravitySessionDir: this.manager.antigravitySessionDir,
+			}),
 		// Paths an assistant message embeds as images resolve as the session's tools resolve them.
 		resolveSessionPath: async (sessionId, src) => resolveLocalPath(src, this.#sessionInfo(sessionId).cwd),
 	});
@@ -350,9 +353,15 @@ export class EnvHost implements ClientHost {
 
 	async #sessionsFrame(): Promise<string> {
 		const sessions: SessionInfo[] = [];
+		const locateOptions = { antigravitySessionDir: this.manager.antigravitySessionDir };
 		for (const info of this.manager.list()) {
 			const where = await this.#attribute(info.cwd);
-			sessions.push(where ? { ...info, ...where } : info);
+			const artifactsDir = sessionArtifactsDir(info, locateOptions);
+			sessions.push({
+				...info,
+				...where,
+				...(artifactsDir ? { artifactsDir } : {}),
+			});
 		}
 		return JSON.stringify({ t: "sessions", sessions });
 	}

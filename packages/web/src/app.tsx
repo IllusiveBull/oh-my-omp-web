@@ -45,6 +45,7 @@ import {
 	type TerminalRef,
 } from "./lib/route";
 import { changeStats, describeBranch } from "./lib/files";
+import { FilesApi } from "./lib/files-data";
 import { useCloseSeenNotifications } from "./lib/seen-notifications";
 import {
 	loadBackendPreference,
@@ -151,9 +152,9 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	const toggleDock = useCallback(
 		(tab: DockTab): void => {
 			const current = parseRoute(location.hash).dock;
-			if (current?.tab === tab) showDock(null);
+			if (current?.tab === tab || (tab === "files" && current?.tab === "artifacts")) showDock(null);
 			else if (tab === "agents" || tab === "btw") showDock({ tab });
-			else if (tab === "terminal") showDock({ tab, ref: null });
+			else if (tab === "terminal" || tab === "artifacts") showDock({ tab, ref: null });
 			else {
 				// Files and Changes are two lists of one worktree: switching keeps the file that is open.
 				const keep = current?.tab === "files" || current?.tab === "changes" ? current.ref : null;
@@ -238,15 +239,99 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				? { ...selection, machine: selected.machine }
 				: selection;
 	const contextMachine = daemon.machines.find(m => m.id === context.machine);
-	const filesRef: FilesRef | null =
+	// Locate the open session's artifacts directory (`local://`) when the Artifacts tab is open; re-grants after reconnect.
+	type ArtifactLocate =
+		| { key: string; status: "loading" }
+		| { key: string; status: "ready"; root: string }
+		| { key: string; status: "empty"; message: string };
+	const [artifactLocate, setArtifactLocate] = useState<ArtifactLocate | null>(null);
+	const [artifactRetry, setArtifactRetry] = useState(0);
+	const artifactReadyRef = useRef<string | null>(null);
+	const selectedMachine = selected ? daemon.machines.find(m => m.id === selected.machine) : undefined;
+	const selectedOnline = selectedMachine?.online !== false;
+	const selectedLinkId = selectedMachine?.linkId ?? 0;
+	const artifactKey = selected ? `${selected.machine}\0${selected.id}\0${selectedLinkId}` : null;
+	const isArtifactRoute = dock?.tab === "artifacts";
+	const sessionModifiedAt = info?.modifiedAt;
+	useEffect(() => {
+		if (!isArtifactRoute || !selected || artifactKey === null) return;
+		if (!selectedOnline) {
+			setArtifactLocate({
+				key: artifactKey,
+				status: "empty",
+				message: `${selectedMachine?.name ?? selected.machine} is offline.`,
+			});
+			return;
+		}
+		if (artifactReadyRef.current === artifactKey) return;
+		let cancelled = false;
+		const api = new FilesApi(client, selected.machine, "");
+		setArtifactLocate(prev =>
+			prev?.key === artifactKey && prev.status === "ready" ? prev : { key: artifactKey, status: "loading" },
+		);
+		void api.locate(selected.id, "local://").then(result => {
+			if (cancelled) return;
+			if (result.ok) {
+				artifactReadyRef.current = artifactKey;
+				setArtifactLocate({ key: artifactKey, status: "ready", root: result.data.root });
+			} else {
+				const message =
+					result.failure.code === "not_found" ? "No artifacts in this session yet." : result.failure.message;
+				setArtifactLocate({ key: artifactKey, status: "empty", message });
+			}
+		});
+		return () => {
+			cancelled = true;
+			api.close();
+		};
+	}, [
+		isArtifactRoute,
+		selected,
+		selectedOnline,
+		selectedMachine?.name,
+		artifactKey,
+		artifactRetry,
+		sessionModifiedAt,
+		client,
+	]);
+
+	const currentArtifact = artifactKey !== null && artifactLocate?.key === artifactKey ? artifactLocate : null;
+	const artifactRoot =
+		isArtifactRoute && selected
+			? currentArtifact?.status === "ready"
+				? currentArtifact.root
+				: dock.ref && dock.ref.machine === selected.machine
+					? dock.ref.root
+					: ""
+			: "";
+	const worktreeFilesRef: FilesRef | null =
 		dock && (dock.tab === "files" || dock.tab === "changes")
 			? (dock.ref ??
 				(context.machine && context.worktree
 					? { machine: context.machine, root: context.worktree, path: "" }
 					: null))
 			: null;
+	const artifactFilesRef: FilesRef | null =
+		isArtifactRoute && selected
+			? {
+					machine: selected.machine,
+					root: artifactRoot,
+					path: dock.ref && dock.ref.root === artifactRoot ? dock.ref.path : "",
+					...(dock.ref && dock.ref.root === artifactRoot && dock.ref.line !== undefined
+						? { line: dock.ref.line }
+						: {}),
+				}
+			: null;
+	const sameDir = (a: string | undefined, b: string | undefined): boolean =>
+		Boolean(a && b && a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase());
+	const viewingArtifacts =
+		isArtifactRoute || (Boolean(worktreeFilesRef) && sameDir(worktreeFilesRef?.root, info?.artifactsDir));
+	const filesRef: FilesRef | null = isArtifactRoute ? artifactFilesRef : worktreeFilesRef;
 	const filesInfo = filesRef ? daemon.machines.find(m => m.id === filesRef.machine) : contextMachine;
-	const directory = isDirectoryRoot(filesInfo, filesRef?.root ?? context.worktree);
+	const contextDirectory = isDirectoryRoot(contextMachine, context.worktree);
+	const directory = viewingArtifacts
+		? contextDirectory
+		: isDirectoryRoot(filesInfo, filesRef?.root ?? context.worktree);
 	const filesBlocked = "Pick a project and worktree in the sidebar.";
 	const hasSelected = selected !== null;
 	const hasWorktree = Boolean(context.machine && context.worktree);
@@ -269,20 +354,28 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	// The Changes button's worktree: the Files view's while it is open (it reports each status it loads), else the
 	// context's, polled here.
 	const [reported, setReported] = useState<{ machine: string; root: string; status: GitStatus | null } | null>(null);
-	const changesTarget = filesRef
-		? { machine: filesRef.machine, root: filesRef.root }
-		: context.machine && context.worktree
-			? { machine: context.machine, root: context.worktree }
-			: null;
-	const polled = useWorktreeStatus(client, changesTarget, !filesRef && !directory && !!contextMachine?.online);
+	const changesTarget =
+		worktreeFilesRef && !viewingArtifacts
+			? { machine: worktreeFilesRef.machine, root: worktreeFilesRef.root }
+			: context.machine && context.worktree
+				? { machine: context.machine, root: context.worktree }
+				: null;
+	const polled = useWorktreeStatus(
+		client,
+		changesTarget,
+		(!worktreeFilesRef || viewingArtifacts) && !directory && !!contextMachine?.online,
+	);
 	const worktreeStatus = directory
 		? null
-		: filesRef && reported?.machine === filesRef.machine && reported.root === filesRef.root
+		: worktreeFilesRef &&
+			  !viewingArtifacts &&
+			  reported?.machine === worktreeFilesRef.machine &&
+			  reported.root === worktreeFilesRef.root
 			? reported.status
 			: polled;
 	const changes = changesTarget && !directory ? changeStats(worktreeStatus) : undefined;
-	const filesMachine = filesRef?.machine;
-	const filesRoot = filesRef?.root;
+	const filesMachine = worktreeFilesRef?.machine;
+	const filesRoot = worktreeFilesRef?.root;
 	const reportStatus = useCallback(
 		(status: GitStatus | null): void => {
 			if (filesMachine !== undefined && filesRoot !== undefined) {
@@ -388,12 +481,13 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				<div className="dock-empty">Pick a machine in the sidebar.</div>
 			);
 		}
+		if (isArtifactRoute && !selected) return <div className="dock-empty">Open a session to see its artifacts.</div>;
 		if (!filesRef) return <div className="dock-empty">{filesBlocked}</div>;
 		if (dock.tab === "changes" && directory) return <div className="dock-empty">{blocked.changes}</div>;
 		return (
 			<Suspense fallback={<div className="dock-empty">Loading files…</div>}>
 				<FilesView
-					key={`${filesRef.machine}\0${filesRef.root}`}
+					key={`${filesRef.machine}\0${filesRef.root || "artifacts-empty"}`}
 					client={client}
 					machine={filesRef.machine}
 					machineInfo={filesInfo}
@@ -401,11 +495,31 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					path={filesRef.path}
 					line={filesRef.line}
 					diff={filesRef.diff}
-					tab={dock.tab === "changes" ? "changes" : "tree"}
-					onTab={tab => showDock({ tab: tab === "changes" ? "changes" : "files", ref: filesRef }, "replace")}
+					tab={viewingArtifacts ? "artifacts" : dock.tab === "changes" ? "changes" : "tree"}
+					onTab={tab => {
+						if (tab === "artifacts") showDock({ tab: "artifacts", ref: null }, "replace");
+						else if (tab === "changes")
+							showDock({ tab: "changes", ref: viewingArtifacts ? null : worktreeFilesRef }, "replace");
+						else showDock({ tab: "files", ref: viewingArtifacts ? null : worktreeFilesRef }, "replace");
+					}}
 					onStatus={reportStatus}
+					filesDisabled={hasWorktree ? undefined : filesBlocked}
+					changesDisabled={
+						!hasWorktree ? filesBlocked : contextDirectory ? "Open a Git repository to see changes." : undefined
+					}
+					artifactsDisabled={hasSelected ? undefined : "Open a session to see its artifacts."}
+					changesSummary={viewingArtifacts ? changes : undefined}
+					emptyState={
+						isArtifactRoute && artifactRoot === ""
+							? currentArtifact?.status === "empty"
+								? { message: currentArtifact.message }
+								: { loading: true, message: "Loading session artifacts…" }
+							: undefined
+					}
+					onRefreshEmpty={isArtifactRoute ? () => setArtifactRetry(n => n + 1) : undefined}
 					onNavigate={(ref, how) => {
-						const tab = parseRoute(location.hash).dock?.tab === "changes" ? "changes" : "files";
+						const currentTab = parseRoute(location.hash).dock?.tab;
+						const tab = currentTab === "changes" ? "changes" : currentTab === "artifacts" ? "artifacts" : "files";
 						showDock({ tab, ref }, how);
 					}}
 				/>

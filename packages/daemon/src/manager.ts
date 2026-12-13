@@ -187,6 +187,11 @@ export class SessionManager {
 		});
 	}
 
+	/** Configured Antigravity brain root (`--antigravity-session-dir`), when overridden. */
+	get antigravitySessionDir(): string | undefined {
+		return this.options.antigravity?.sessionDir;
+	}
+
 	/** Queries ACP authentication methods advertised by this machine's Antigravity CLI. */
 	antigravityAuthStatus(): Promise<AntigravityAuthStatusAck> {
 		const agy = this.options.antigravity;
