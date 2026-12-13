@@ -303,6 +303,8 @@ function normalizeTranscriptToolName(rawName: string): string {
 			return "grep";
 		case "find_by_name":
 			return "glob";
+		case "search_web":
+			return "web_search";
 		default:
 			return rawName;
 	}
@@ -311,9 +313,9 @@ function normalizeTranscriptToolName(rawName: string): string {
 /**
  * Antigravity's on-disk `transcript.jsonl` stores `tool_calls[].args` values as JSON-encoded strings
  * (e.g. `{ Path: "\"/repo/file.ts\"", StartLine: "1" }`). Unwrap quoted strings and normalize common
- * fields (`path`, `offset`, `limit`, `command`) for collab-web's tool renderers.
+ * fields (`path`, `offset`, `limit`, `command`, `query`, `pattern`) for collab-web's tool renderers.
  */
-function normalizeTranscriptToolArgs(rawArgs: unknown): Record<string, unknown> {
+function normalizeTranscriptToolArgs(rawArgs: unknown, toolName?: string): Record<string, unknown> {
 	if (!isRecord(rawArgs)) return rawArgs !== undefined ? { value: rawArgs } : {};
 	const args: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(rawArgs)) {
@@ -331,7 +333,14 @@ function normalizeTranscriptToolArgs(rawArgs: unknown): Record<string, unknown> 
 		args[key] = value;
 	}
 	if (typeof args.path !== "string" || args.path.length === 0) {
-		const resolved = pathFromInput(args);
+		const resolved =
+			pathFromInput(args) ??
+			(toolName === "grep" && typeof args.SearchPath === "string" && args.SearchPath.length > 0
+				? args.SearchPath
+				: undefined) ??
+			(toolName === "glob" && typeof args.SearchDirectory === "string" && args.SearchDirectory.length > 0
+				? args.SearchDirectory
+				: undefined);
 		if (resolved) args.path = resolved;
 	}
 	if (typeof args.path === "string" && args.path.length > 0) {
@@ -339,6 +348,18 @@ function normalizeTranscriptToolArgs(rawArgs: unknown): Record<string, unknown> 
 	}
 	if (typeof args.command !== "string" && typeof args.CommandLine === "string" && args.CommandLine.length > 0) {
 		args.command = args.CommandLine;
+	}
+	if (toolName === "web_search" && (typeof args.query !== "string" || args.query.length === 0)) {
+		if (typeof args.Query === "string" && args.Query.length > 0) args.query = args.Query;
+	}
+	if (toolName === "grep" && (typeof args.pattern !== "string" || args.pattern.length === 0)) {
+		for (const key of ["Query", "query", "Pattern"]) {
+			const value = args[key];
+			if (typeof value === "string" && value.length > 0) {
+				args.pattern = value;
+				break;
+			}
+		}
 	}
 	const { startLine, endLine } = extractReadLineRange(args);
 	if (args.offset === undefined && startLine !== undefined) args.offset = startLine;
@@ -485,7 +506,7 @@ export function parseAntigravityTranscript(
 							: "tool";
 				const name = normalizeTranscriptToolName(rawName);
 				const rawArgs = rawCall.arguments ?? rawCall.args ?? rawCall.input;
-				const args = normalizeTranscriptToolArgs(rawArgs);
+				const args = normalizeTranscriptToolArgs(rawArgs, name);
 				blocks.push({ type: "toolCall", id: callId, name, arguments: args });
 				if ("result" in rawCall || "output" in rawCall || "error" in rawCall) {
 					const outText = formatToolOutput(rawCall.error ?? rawCall.result ?? rawCall.output);

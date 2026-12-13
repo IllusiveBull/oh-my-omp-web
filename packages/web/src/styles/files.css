@@ -119,12 +119,14 @@
 /* Body: tree column and viewer */
 .files-body {
 	display: grid;
-	grid-template-columns: minmax(160px, min(40%, 260px)) minmax(0, 1fr);
+	grid-template-columns: minmax(200px, min(40%, 280px)) minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
 	flex: 1;
 	min-height: 0;
 }
 .files-side {
+	container-type: inline-size;
+	container-name: files-side;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
@@ -137,7 +139,7 @@
 	min-height: 0;
 	min-width: 0;
 }
-/* Tree / Changes: a segmented control, a pill track holding pill segments. */
+/* Files / Changes / Artifacts: a three-segment pill control. */
 .files-tabs {
 	display: flex;
 	flex: none;
@@ -150,31 +152,57 @@
 }
 .files-tab {
 	display: inline-flex;
-	flex: 1;
+	flex: 1 1 0;
+	min-width: 0;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
+	gap: 5px;
 	min-height: 28px;
-	padding: 0 10px;
+	padding: 0 8px;
 	background: none;
 	border: 0;
 	border-radius: 999px;
 	color: var(--fg-muted);
 	font-size: var(--fs-md);
 	font-weight: 500;
+	white-space: nowrap;
 	cursor: pointer;
 	transition:
 		color 120ms,
 		background-color 120ms;
 }
-.files-tab:hover {
+.files-tab:hover:not(:disabled) {
 	color: var(--fg);
+}
+.files-tab:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
 }
 .files-tab--on,
 .files-tab--on:hover {
 	background: var(--bg-raised);
 	box-shadow: 0 0 0 1px var(--border-strong);
 	color: var(--fg);
+}
+.files-tab-dot {
+	display: inline-block;
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+/* In a narrow sidebar column, keep the Changes tab's file count badge and hide the wide +/- lines & squares. */
+@container files-side (max-width: 360px) {
+	.files-tab {
+		padding: 0 6px;
+		font-size: var(--fs-sm);
+	}
+	.files-tab .diffstat-added,
+	.files-tab .diffstat-removed,
+	.files-tab .diffstat-blocks {
+		display: none;
+	}
 }
 .files-count {
 	display: inline-block;

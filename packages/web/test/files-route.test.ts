@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { FileDiffMode } from "@omp-web/protocol";
-import { filesHash, isAccountsHash, isFilesHash, parseFilesHash, parseSessionHash } from "../src/lib/route";
+import {
+	filesHash,
+	isAccountsHash,
+	isFilesHash,
+	parseFilesHash,
+	parseRoute,
+	parseSessionHash,
+	routeHash,
+} from "../src/lib/route";
 
 describe("Files route", () => {
 	test("a worktree root is one encoded segment, the path one segment per level", () => {
@@ -72,5 +80,19 @@ describe("Files route", () => {
 		expect(parseSessionHash(hash)).toBeNull();
 		expect(isFilesHash("#/accounts")).toBe(false);
 		expect(isFilesHash("#/m/m/s/1")).toBe(false);
+	});
+
+	test("artifacts dock routes round-trip with and without a file ref", () => {
+		const bare = {
+			main: { kind: "session" as const, ref: { machine: "m", id: "s1" } },
+			dock: { tab: "artifacts" as const, ref: null },
+		};
+		expect(parseRoute(routeHash(bare))).toEqual(bare);
+
+		const withFile = {
+			main: { kind: "session" as const, ref: { machine: "m", id: "s1" } },
+			dock: { tab: "artifacts" as const, ref: { machine: "m", root: "/brain/s1", path: "spec.md", line: 10 } },
+		};
+		expect(parseRoute(routeHash(withFile))).toEqual(withFile);
 	});
 });

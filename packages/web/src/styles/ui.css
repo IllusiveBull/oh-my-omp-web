@@ -197,6 +197,11 @@
 	border-radius: 50%;
 	box-shadow: 0 0 0 2px var(--panel);
 	background: var(--fg-faint);
+	pointer-events: none;
+}
+.dock-dot {
+	box-shadow: 0 0 0 2px var(--bg-inset);
+	background: var(--accent);
 }
 /* A count in the corner of an icon button (sub-agents, terminals); `data-live` while something behind it runs. */
 .icon-btn-badge {

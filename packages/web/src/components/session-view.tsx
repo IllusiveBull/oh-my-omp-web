@@ -32,10 +32,17 @@ import { stripAnsi } from "../lib/ansi";
 import { basename, findProject, type Selection, withWorktree, worktreeName } from "../lib/environment";
 import { appendDraft } from "../lib/attention";
 import { backgroundCalls } from "../lib/background-calls";
-import { presentEntries } from "../lib/custom-messages";
+import { presentAssistantMessage, presentEntries } from "../lib/custom-messages";
 import type { DraftAttachments } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
-import { editKey, editedLines, latestChangedPath, resolveToolPath, rootsOfMachine } from "../lib/files-links";
+import {
+	editKey,
+	editedLines,
+	latestArtifactMark,
+	latestChangedPath,
+	resolveToolPath,
+	rootsOfMachine,
+} from "../lib/files-links";
 import { type AgentCounts, countRunningAgents } from "../lib/subagents";
 import { switchAvailability, visibleHandoff } from "../lib/handoff";
 import { loadPermissionModePreference, savePermissionModePreference } from "../lib/new-session";
@@ -104,6 +111,8 @@ interface Props {
 	 * or when that file lies in none. The dock follows it, so a session that moved to a worktree shows that worktree.
 	 */
 	onWorkRoot?(root: string | null): void;
+	/** Stable marker of the newest artifact written in this session (null when none), for the Files/Artifacts dot. */
+	onArtifactMark?(mark: string | null): void;
 	/** The machine's listed sessions (the project menu offers the directories of those outside every project). */
 	machineSessions: readonly GatewaySessionInfo[];
 	/** An explicit sidebar choice for this session; only a fresh, writable session follows it. */
@@ -147,6 +156,7 @@ export function SessionView({
 	onRelocate,
 	relocationTarget,
 	onWorkRoot,
+	onArtifactMark,
 }: Props): ReactNode {
 	const store = client.store(machine, sessionId);
 	useEffect(() => {
@@ -236,6 +246,11 @@ export function SessionView({
 		[changedPath, toolPaths],
 	);
 	useEffect(() => onWorkRoot?.(workRoot), [onWorkRoot, workRoot]);
+	const artifactMark = useMemo(
+		() => latestArtifactMark(view.entries, info?.artifactsDir),
+		[view.entries, info?.artifactsDir],
+	);
+	useEffect(() => onArtifactMark?.(artifactMark), [onArtifactMark, artifactMark]);
 	// A worktree the agent created mid-session is unknown until the machine lists `git worktree list` again: a change
 	// outside every root, or in a project root (a worktree nested in it), asks once per directory.
 	const rescanned = useRef(new Set<string>());
@@ -251,14 +266,15 @@ export function SessionView({
 		() => ({
 			machine,
 			...toolPaths,
+			artifactsRoot: info?.artifactsDir,
 			editedLine: (root: string, path: string) => edited.current.get(editKey(root, path)),
-			// omp's own URLs (`local://`, `agent://`, …): the session's machine finds the file as the session would.
+			// omp's own URLs (`local://`, `agent://`, …) and session artifacts: the machine finds the file as the session would.
 			locate: async (url: string) => {
 				const result = await new FilesApi(client, machine, "").locate(sessionId, url);
 				return result.ok ? result.data : { error: result.failure.message };
 			},
 		}),
-		[machine, toolPaths, client, sessionId],
+		[machine, toolPaths, info?.artifactsDir, client, sessionId],
 	);
 	// The gateway's phase counts omp's pending background work, which keeps a job's card running while the session idles.
 	const background = useMemo(
@@ -266,6 +282,7 @@ export function SessionView({
 		[view.entries, view.activeTools, view.working, info?.phase],
 	);
 	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
+	const shownStream = useMemo(() => (view.stream ? presentAssistantMessage(view.stream) : null), [view.stream]);
 	useToolPathLinks(transcriptRef, toolLinks);
 	useMarkdownImages(transcriptRef, client, machine, sessionId);
 	useTranscriptTimes(transcriptRef, shownEntries);
@@ -656,7 +673,7 @@ export function SessionView({
 								)}
 								<Transcript
 									entries={shownEntries}
-									stream={view.stream}
+									stream={shownStream}
 									streamDone={view.streamDone}
 									activeTools={background.activeTools}
 									working={view.working}

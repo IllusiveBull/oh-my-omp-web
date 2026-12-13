@@ -30,6 +30,8 @@ interface ToolbarProps {
 	changes?: ChangeStats;
 	/** The dock worktree's branch as the Files view names it (`main ↑1`), for the Files tooltip. */
 	branch?: string;
+	/** Whether the open session produced a new artifact the user has not viewed in Artifacts yet. */
+	artifactDot?: boolean;
 }
 
 /** The icon strip that opens the right-hand dock's tabs. */
@@ -41,6 +43,7 @@ export function DockToolbar({
 	terminals = 0,
 	changes,
 	branch,
+	artifactDot = false,
 }: ToolbarProps): ReactNode {
 	const changed = changes !== undefined && changes.files > 0;
 	return (
@@ -50,6 +53,8 @@ export function DockToolbar({
 				const diff = tab === "changes" && changed;
 				const badge = tab === "agents" ? agents.running : tab === "terminal" ? terminals : 0;
 				const live = tab === "agents" && agents.running > 0;
+				const dot = tab === "files" && artifactDot;
+				const filesHint = branch ? `${hint} (${branch})` : hint;
 				const state =
 					tab === "agents" && agents.total > 0
 						? `${agents.total} ${agents.total === 1 ? "sub-agent" : "sub-agents"}${live ? `, ${agents.running} running` : ""}`
@@ -57,8 +62,10 @@ export function DockToolbar({
 							? `${terminals} running`
 							: diff
 								? changeSummary(changes)
-								: tab === "files" && branch
-									? `${hint} (${branch})`
+								: tab === "files"
+									? dot
+										? `${filesHint} · new artifact`
+										: filesHint
 									: hint;
 				const title = why ?? `${label}: ${state}`;
 				return (
@@ -68,10 +75,11 @@ export function DockToolbar({
 						label={title}
 						className={`dock-tab${tab === "files" ? " files-entry" : ""}${diff ? " dock-tab--diff" : ""}`}
 						data-tab={tab}
-						aria-pressed={open === tab}
-						disabled={why !== undefined && open !== tab}
+						aria-pressed={open === tab || (tab === "files" && open === "artifacts")}
+						disabled={why !== undefined && open !== tab && !(tab === "files" && open === "artifacts")}
 						onClick={() => onToggle(tab)}
 					>
+						{dot && <span className="icon-btn-dot dock-dot" aria-hidden="true" />}
 						{badge > 0 && (
 							<span className="icon-btn-badge" data-live={live ? "true" : undefined} aria-hidden="true">
 								{badge > 99 ? "99+" : badge}
@@ -123,7 +131,7 @@ interface DockProps {
  * resize; the width is remembered per browser. On a phone it covers the screen.
  */
 export function Dock({ tab, onClose, children }: DockProps): ReactNode {
-	const label = ITEMS.find(i => i.tab === tab)!.label;
+	const label = ITEMS.find(i => i.tab === tab)?.label ?? "Artifacts";
 	const [width, setWidth] = useState(storedWidth);
 	const dragCleanup = useRef<(() => void) | null>(null);
 

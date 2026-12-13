@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
+	artifactUrlForPath,
 	editKey,
 	editedLines,
+	latestArtifactMark,
 	latestChangedPath,
 	ompUrlCandidate,
 	pathCandidate,
+	resolveArtifactPath,
 	resolveToolPath,
+	rewriteFileLinks,
 	rootsOfMachine,
 	tokenAt,
 } from "../src/lib/files-links";
@@ -213,6 +217,118 @@ describe("tokens in plain output", () => {
 			path: "packages/web/src/a.ts",
 			line: 12,
 		});
+	});
+});
+
+describe("rewriteFileLinks and resolveArtifactPath", () => {
+	test("rewrites file:// Markdown links to root-anchored paths while skipping code and images", () => {
+		const md = [
+			"See [survivors-mode-spec.md](file:///C:/Users/me/.gemini/antigravity-cli/brain/id1/survivors-mode-spec.md)",
+			"and [`app.tsx`](file:///C:/Users/me/proj/app.tsx#L10-L20)",
+			"and [doc](file://localhost/home/me/doc.md)",
+			"and [my doc](<file:///C:/my dir/doc.md>).",
+			"Image stays: ![shot](file:///C:/Users/me/shot.png)",
+			"Inline code stays: `[x](file:///C:/x.md)`",
+			"```md",
+			"[fenced](file:///C:/fenced.md)",
+			"```",
+		].join("\n");
+		expect(rewriteFileLinks(md)).toBe(
+			[
+				"See [survivors-mode-spec.md](/C:/Users/me/.gemini/antigravity-cli/brain/id1/survivors-mode-spec.md)",
+				"and [`app.tsx`](/C:/Users/me/proj/app.tsx#L10-L20)",
+				"and [doc](/home/me/doc.md)",
+				"and [my doc](</C:/my dir/doc.md>).",
+				"Image stays: ![shot](file:///C:/Users/me/shot.png)",
+				"Inline code stays: `[x](file:///C:/x.md)`",
+				"```md",
+				"[fenced](file:///C:/fenced.md)",
+				"```",
+			].join("\n"),
+		);
+	});
+
+	test("resolveArtifactPath matches absolute paths inside artifactsRoot and ignores relative/outside paths", () => {
+		const root = "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\id1";
+		expect(
+			resolveArtifactPath("/C:/Users/me/.gemini/antigravity-cli/brain/id1/survivors-mode-spec.md:12", root),
+		).toEqual({ path: "survivors-mode-spec.md", line: 12 });
+		expect(resolveArtifactPath("C:/Users/me/.gemini/antigravity-cli/brain/id1/scratch/a.md", root)).toEqual({
+			path: "scratch/a.md",
+		});
+		expect(resolveArtifactPath("src/a.ts", root)).toBeNull();
+		expect(resolveArtifactPath("C:/Windows/win.ini", root)).toBeNull();
+		expect(artifactUrlForPath("")).toBe("local://");
+		expect(artifactUrlForPath("scratch/my spec.md")).toBe("local://scratch/my%20spec.md");
+	});
+
+	test("latestArtifactMark tracks the newest successful artifact write and ignores failed or worktree writes", () => {
+		const root = "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\id1";
+		const entries = [
+			{
+				id: "e1",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [{ type: "toolCall", id: "tc-wt", name: "write", arguments: { path: "C:/repo/src/a.ts" } }],
+				},
+			},
+			{
+				id: "e2",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "tc-art-1",
+							name: "edit",
+							arguments: { path: "C:/Users/me/.gemini/antigravity-cli/brain/id1/spec.md" },
+						},
+					],
+				},
+			},
+			{
+				id: "e3",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "tc-art-fail",
+							name: "write",
+							arguments: { path: "C:/Users/me/.gemini/antigravity-cli/brain/id1/bad.md" },
+						},
+					],
+				},
+			},
+			{
+				id: "e4",
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-art-fail", toolName: "write", isError: true },
+			},
+		];
+		expect(latestArtifactMark(entries.slice(0, 1), root)).toBeNull();
+		expect(latestArtifactMark(entries, root)).toBe("e2:tc-art-1");
+		expect(
+			latestArtifactMark(
+				[
+					...entries,
+					{
+						id: "e5",
+						type: "message",
+						message: {
+							role: "assistant",
+							content: [
+								{ type: "toolCall", id: "tc-local", name: "write", arguments: { path: "local://plan.md" } },
+							],
+						},
+					},
+				],
+				undefined,
+			),
+		).toBe("e5:tc-local");
 	});
 });
 

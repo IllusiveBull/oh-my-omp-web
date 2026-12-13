@@ -111,16 +111,16 @@ export function terminalHash(ref: TerminalRef): string {
 
 /**
  * The tabs of the right-hand dock: the session's sub-agents and `/btw` side questions, a machine's terminals, a
- * worktree's changes or files.
+ * worktree's changes or files, and the open session's artifacts directory.
  */
-export const DOCK_TABS = ["agents", "btw", "terminal", "changes", "files"] as const;
+export const DOCK_TABS = ["agents", "btw", "terminal", "changes", "files", "artifacts"] as const;
 export type DockTab = (typeof DOCK_TABS)[number];
 
-/** What the dock shows. A null `ref` lets the app pick: the terminal list, or the worktree in context at its root. */
+/** What the dock shows. A null `ref` lets the app pick: the terminal list, the worktree in context, or the session's artifacts. */
 export type DockRoute =
 	| { tab: "agents" | "btw" }
 	| { tab: "terminal"; ref: TerminalRef | null }
-	| { tab: "changes" | "files"; ref: FilesRef | null };
+	| { tab: "changes" | "files" | "artifacts"; ref: FilesRef | null };
 
 /** The main view: a session, the Accounts page, or nothing chosen. */
 export type MainRoute = { kind: "session"; ref: SessionRef } | { kind: "accounts" } | null;
@@ -136,7 +136,7 @@ export interface AppRoute {
  * of either part can contain one): `#/m/a/s/42|files/m/a/f/%2Frepo/src/x.ts?line=3`, `#/accounts|terminal`, `#|agents`.
  * The dock part is its tab name followed by that tab's own hash body (`/m/…/t/…`, `/m/…/f/…`), if any.
  */
-const DOCK_PART = /^(agents|btw|terminal|changes|files)(\/.*)?$/;
+const DOCK_PART = /^(agents|btw|terminal|changes|files|artifacts)(\/.*)?$/;
 
 function parseDock(part: string): DockRoute | null {
 	const match = DOCK_PART.exec(part);

@@ -175,6 +175,8 @@ export interface SessionInfo {
 	projectRoot?: string;
 	/** The worktree of that project containing `cwd`. */
 	worktreeRoot?: string;
+	/** Session's own artifacts directory (`local://` root for omp, `<brain>/<id>` for antigravity), when known. */
+	artifactsDir?: string;
 	/** Agent backend driving this session; absent means `"omp"`. */
 	backend?: SessionBackend;
 }

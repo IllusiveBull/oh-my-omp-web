@@ -16,9 +16,11 @@
 import type { FileLocation } from "@omp-web/protocol";
 import { type RefObject, useEffect } from "react";
 import {
+	artifactUrlForPath,
 	linkPathCandidate,
 	ompUrlCandidate,
 	pathCandidate,
+	resolveArtifactPath,
 	type ResolvedToolPath,
 	resolveToolPath,
 	type ToolPathContext,
@@ -29,10 +31,12 @@ import { type FilesRef, parseRoute, routeHash } from "../../lib/route";
 export interface ToolLinkContext extends ToolPathContext {
 	/** The machine the session (and so the files) lives on. */
 	machine: string;
+	/** The session's own artifacts directory (`local://` / agy `<brain>/<id>`), when known. */
+	artifactsRoot?: string;
 	/** The line of the newest edit of a file (see `editedLines`): what an edit card's header lacks. */
 	editedLine?(root: string, path: string): number | undefined;
-	/** Opens a file; the default shows it in the dock's Files tab beside the current main view. */
-	open?(ref: FilesRef): void;
+	/** Opens a file; the default shows it in the dock's Files (or Artifacts) tab beside the current main view. */
+	open?(ref: FilesRef, tab?: "files" | "artifacts"): void;
 	/**
 	 * Where one of omp's own URLs (`local://`, `agent://`, …) lives on the machine, or why it cannot be shown. Absent:
 	 * those URLs stay inert.
@@ -41,12 +45,13 @@ export interface ToolLinkContext extends ToolPathContext {
 }
 
 /**
- * What a click landed on: a path already resolved against the worktrees, an omp URL the daemon has to locate, or a
- * Markdown link to a path outside every worktree (the browser must not follow it: it would load the web app's origin).
+ * What a click landed on: a path already resolved against the worktrees, an omp/artifact URL the daemon has to locate,
+ * or a Markdown link to a path outside every worktree (the browser must not follow it: it would load the web app's
+ * origin).
  */
 type ClickTarget =
 	| { kind: "path"; hit: ResolvedToolPath }
-	| { kind: "url"; url: string; line?: number; element: Element | null }
+	| { kind: "url"; url: string; line?: number; element: Element | null; tab: "files" | "artifacts" }
 	| { kind: "unresolved"; text: string; element: Element };
 
 const HINT = "Open in Files";
@@ -133,8 +138,8 @@ function selectionIsActive(): boolean {
 	return selection !== null && !selection.isCollapsed;
 }
 
-function openByHash(ref: FilesRef): void {
-	location.hash = routeHash({ main: parseRoute(location.hash).main, dock: { tab: "files", ref } });
+function openByHash(ref: FilesRef, tab: "files" | "artifacts" = "files"): void {
+	location.hash = routeHash({ main: parseRoute(location.hash).main, dock: { tab, ref } });
 }
 
 /**
@@ -150,6 +155,14 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 
 		const resolve = (text: string, line?: number): ResolvedToolPath | null =>
 			resolveToolPath(line === undefined ? text : `${text}:${line}`, ctx);
+		const resolveArtifact = (text: string, line?: number): { url: string; line?: number } | null => {
+			if (!locate || !ctx.artifactsRoot) return null;
+			const hit = resolveArtifactPath(line === undefined ? text : `${text}:${line}`, ctx.artifactsRoot);
+			if (!hit) return null;
+			return hit.line === undefined
+				? { url: artifactUrlForPath(hit.path) }
+				: { url: artifactUrlForPath(hit.path), line: hit.line };
+		};
 		const ompUrl = (text: string, line?: number): { url: string; line?: number } | null =>
 			locate ? ompUrlCandidate(line === undefined ? text : `${text}:${line}`) : null;
 
@@ -160,19 +173,26 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 			const linked = link && linkPathCandidate(link.getAttribute("href") ?? "");
 			if (link && linked) {
 				const hit = resolve(linked.text, linked.line);
-				return hit ? { kind: "path", hit } : { kind: "unresolved", text: linked.text, element: link };
+				if (hit) return { kind: "path", hit };
+				const artifact = resolveArtifact(linked.text, linked.line);
+				if (artifact) return { kind: "url", ...artifact, element: link, tab: "artifacts" };
+				return { kind: "unresolved", text: linked.text, element: link };
 			}
 			const span = closestWithClass(target, "tv-path", container);
 			if (span) {
 				const { text, line } = readPathElement(span);
 				const url = ompUrl(text, line);
-				if (url) return { kind: "url", ...url, element: span };
+				if (url) return { kind: "url", ...url, element: span, tab: "files" };
 				const hit = resolve(text, line ?? lineInOpenCard(span, text, container));
-				if (hit && hit.line === undefined && EDIT_TOOLS.has(toolNameOf(span, container) ?? "")) {
-					const edited = ctx.editedLine?.(hit.root, hit.path);
-					if (edited !== undefined) hit.line = edited;
+				if (hit) {
+					if (hit.line === undefined && EDIT_TOOLS.has(toolNameOf(span, container) ?? "")) {
+						const edited = ctx.editedLine?.(hit.root, hit.path);
+						if (edited !== undefined) hit.line = edited;
+					}
+					return { kind: "path", hit };
 				}
-				return hit && { kind: "path", hit };
+				const artifact = resolveArtifact(text, line ?? lineInOpenCard(span, text, container));
+				return artifact && { kind: "url", ...artifact, element: span, tab: "artifacts" };
 			}
 			if (!closestWithClass(target, "tv-pre", container) || selectionIsActive()) return null;
 			const caret = caretAt(event.clientX, event.clientY);
@@ -180,14 +200,20 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 			const token = tokenAt(caret.node.nodeValue ?? "", caret.offset);
 			if (token === null) return null;
 			const url = ompUrl(token);
-			if (url) return { kind: "url", ...url, element: null };
+			if (url) return { kind: "url", ...url, element: null, tab: "files" };
 			const candidate = pathCandidate(token);
 			const hit = candidate && resolve(candidate.text, candidate.line);
-			return hit && { kind: "path", hit };
+			if (hit) return { kind: "path", hit };
+			const artifact = candidate && resolveArtifact(candidate.text, candidate.line);
+			return artifact && { kind: "url", ...artifact, element: null, tab: "artifacts" };
 		};
 
-		const openAt = (root: string, path: string, line: number | undefined): void =>
-			open({ machine: ctx.machine, root, path, ...(line === undefined ? {} : { line }) });
+		const openAt = (
+			root: string,
+			path: string,
+			line: number | undefined,
+			tab: "files" | "artifacts" = "files",
+		): void => open({ machine: ctx.machine, root, path, ...(line === undefined ? {} : { line }) }, tab);
 
 		// Capture phase: the path sits inside the card header's <button>, whose own handler would toggle the card.
 		const onClick = (event: Event): void => {
@@ -209,7 +235,7 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 					return;
 				}
 				target.element?.removeAttribute("data-open-failed");
-				openAt(found.root, found.path, target.line);
+				openAt(found.root, found.path, target.line, target.tab);
 			});
 		};
 		container.addEventListener("click", onClick, true);
@@ -224,7 +250,7 @@ export function useToolPathLinks(ref: RefObject<HTMLElement | null>, ctx: ToolLi
 		// Affordance: mark the spans that resolve. Observed nodes are batched into one pass per animation frame.
 		const mark = (span: Element): void => {
 			const { text, line } = readPathElement(span);
-			if (ompUrl(text, line) || resolve(text, line)) {
+			if (ompUrl(text, line) || resolve(text, line) || resolveArtifact(text, line)) {
 				span.setAttribute("data-openable", "true");
 				if (!span.hasAttribute("title")) span.setAttribute("title", HINT);
 			} else unmark(span);

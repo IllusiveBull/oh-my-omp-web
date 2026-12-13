@@ -338,4 +338,57 @@ describe("FilesView", () => {
 		await settle(10);
 		expect(fake.calls).toHaveLength(after);
 	});
+
+	test("renders three tabs (Files, Changes, Artifacts); Artifacts skips git status, hides Show ignored, and supports empty refresh", async () => {
+		const fake = sampleTree();
+		const tabs: FilesTab[] = [];
+		let retried = 0;
+		const mounted = await dom.mount(
+			<FilesView
+				client={fake}
+				machine="home"
+				machineInfo={home}
+				root=""
+				path=""
+				onNavigate={() => {}}
+				tab="artifacts"
+				onTab={t => tabs.push(t)}
+				emptyState={{ message: "No artifacts in this session yet." }}
+				onRefreshEmpty={() => retried++}
+			/>,
+		);
+		expect(mounted.queryAll("button.files-tab").map(b => b.getAttribute("data-tab"))).toEqual([
+			"tree",
+			"changes",
+			"artifacts",
+		]);
+		expect(mounted.query("button.files-tab[data-tab=artifacts]")?.getAttribute("aria-selected")).toBe("true");
+		expect(mounted.query("input[name=show-ignored]")).toBeNull();
+		expect(mounted.query(".files-side-body")?.textContent).toContain("No artifacts in this session yet.");
+		expect(fake.of("files.status")).toHaveLength(0);
+		expect(fake.of("files.list")).toHaveLength(0);
+
+		await mounted.click("button[name=refresh]");
+		expect(retried).toBe(1);
+		await mounted.click("button.files-tab[data-tab=tree]");
+		expect(tabs).toEqual(["tree"]);
+		await mounted.unmount();
+
+		const withDot = await dom.mount(
+			<FilesView
+				client={fake}
+				machine="home"
+				machineInfo={home}
+				root="/r"
+				path=""
+				onNavigate={() => {}}
+				tab="tree"
+				onTab={() => {}}
+				artifactDot
+			/>,
+		);
+		expect(withDot.query("button.files-tab[data-tab=artifacts]")?.getAttribute("data-unread")).toBe("true");
+		expect(withDot.query("button.files-tab[data-tab=artifacts] .files-tab-dot")).not.toBeNull();
+		await withDot.unmount();
+	});
 });

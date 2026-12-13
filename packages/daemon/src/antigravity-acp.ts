@@ -505,8 +505,68 @@ function extractTextBlock(content: unknown): string {
 	return "";
 }
 
+function normalizeExplicitToolName(rawName: string): string {
+	switch (rawName) {
+		case "read_file":
+		case "view_file":
+			return "read";
+		case "run_command":
+			return "bash";
+		case "edit_file":
+		case "replace_file_content":
+		case "multi_replace_file_content":
+			return "edit";
+		case "write_file":
+		case "write_to_file":
+			return "write";
+		case "grep_search":
+			return "grep";
+		case "find_by_name":
+			return "glob";
+		case "search_web":
+			return "web_search";
+		default:
+			return rawName;
+	}
+}
+
+function isWebSearchTool(title: unknown, rawInput: unknown): boolean {
+	if (typeof title === "string" && /\bon\s+web\s*$/i.test(title.trim())) return true;
+	if (
+		isRecord(rawInput) &&
+		typeof rawInput.query === "string" &&
+		rawInput.pattern === undefined &&
+		rawInput.SearchPath === undefined &&
+		rawInput.path === undefined &&
+		rawInput.SearchDirectory === undefined
+	) {
+		return true;
+	}
+	return false;
+}
+
+function extractWebSearchQueryFromTitle(title: string | undefined): string | undefined {
+	if (!title) return undefined;
+	const match = /^([\s\S]+?)\s+on\s+web\s*$/i.exec(title.trim());
+	if (!match) return undefined;
+	const body = match[1]!.trim();
+	if (body.length >= 2 && body.startsWith('"') && body.endsWith('"')) {
+		try {
+			const parsed: unknown = JSON.parse(body);
+			if (typeof parsed === "string" && parsed.trim()) return parsed.trim();
+		} catch {
+			// Fall back to stripping outer quotes.
+		}
+		const stripped = body.slice(1, -1).trim();
+		return stripped || undefined;
+	}
+	return body || undefined;
+}
+
 function normalizeToolName(kind: unknown, title: unknown, rawInput: unknown): string {
-	if (isRecord(rawInput) && typeof rawInput.tool === "string" && rawInput.tool) return rawInput.tool;
+	if (isRecord(rawInput) && typeof rawInput.tool === "string" && rawInput.tool) {
+		return normalizeExplicitToolName(rawInput.tool);
+	}
 	if (typeof kind === "string" && kind) {
 		switch (kind) {
 			case "execute":
@@ -520,6 +580,8 @@ function normalizeToolName(kind: unknown, title: unknown, rawInput: unknown): st
 			case "move":
 				return "move";
 			case "search":
+				if (isWebSearchTool(title, rawInput)) return "web_search";
+				if (isRecord(rawInput) && typeof rawInput.SearchDirectory === "string") return "glob";
 				return "grep";
 			case "fetch":
 				return "fetch";
@@ -537,7 +599,12 @@ function normalizeToolTitle(title: string | undefined): string | undefined {
 	return title?.replace(/(^|\s)\/([A-Za-z]:[\\/])/g, "$1$2");
 }
 
-function normalizeArgs(rawInput: unknown, locations: unknown): Record<string, unknown> {
+function normalizeArgs(
+	rawInput: unknown,
+	locations: unknown,
+	title?: string,
+	toolName?: string,
+): Record<string, unknown> {
 	const args: Record<string, unknown> = isRecord(rawInput) ? { ...rawInput } : {};
 	if (!isRecord(rawInput) && rawInput !== undefined && rawInput !== null) args.input = rawInput;
 	const locationPath =
@@ -548,7 +615,15 @@ function normalizeArgs(rawInput: unknown, locations: unknown): Record<string, un
 			? locations[0].path
 			: undefined;
 	if (typeof args.path !== "string" || args.path.length === 0) {
-		const resolved = locationPath ?? (isRecord(rawInput) ? pathFromInput(rawInput) : undefined);
+		const resolved =
+			locationPath ??
+			(isRecord(rawInput) ? pathFromInput(rawInput) : undefined) ??
+			(toolName === "grep" && typeof args.SearchPath === "string" && args.SearchPath.length > 0
+				? args.SearchPath
+				: undefined) ??
+			(toolName === "glob" && typeof args.SearchDirectory === "string" && args.SearchDirectory.length > 0
+				? args.SearchDirectory
+				: undefined);
 		if (resolved) args.path = resolved;
 	}
 	if (typeof args.path === "string" && args.path.length > 0) {
@@ -556,6 +631,20 @@ function normalizeArgs(rawInput: unknown, locations: unknown): Record<string, un
 	}
 	if (typeof args.command !== "string" && typeof args.CommandLine === "string" && args.CommandLine.length > 0) {
 		args.command = args.CommandLine;
+	}
+	if (toolName === "web_search" && (typeof args.query !== "string" || args.query.length === 0)) {
+		const query =
+			typeof args.Query === "string" && args.Query.length > 0 ? args.Query : extractWebSearchQueryFromTitle(title);
+		if (query) args.query = query;
+	}
+	if (toolName === "grep" && (typeof args.pattern !== "string" || args.pattern.length === 0)) {
+		for (const key of ["Query", "query", "Pattern"]) {
+			const value = args[key];
+			if (typeof value === "string" && value.length > 0) {
+				args.pattern = value;
+				break;
+			}
+		}
 	}
 	const { startLine, endLine } = extractReadLineRange(args);
 	if (args.offset === undefined && startLine !== undefined) args.offset = startLine;
@@ -1423,7 +1512,7 @@ export class AntigravityAcpSource implements RpcSource {
 		const title = normalizeToolTitle(typeof update.title === "string" ? update.title : undefined);
 		const rawInput = update.rawInput ?? update.args;
 		const toolName = normalizeToolName(update.kind, title, rawInput);
-		const args = normalizeArgs(rawInput, update.locations);
+		const args = normalizeArgs(rawInput, update.locations, title, toolName);
 		const status = typeof update.status === "string" ? update.status : "pending";
 
 		const extracted = extractToolContent(update.content, update.rawOutput);
@@ -1480,12 +1569,31 @@ export class AntigravityAcpSource implements RpcSource {
 			if (!tracked) return;
 		}
 		const rawInput = update.rawInput ?? update.args;
+		const prevToolName = tracked.toolName;
 		if (typeof update.title === "string" && update.title) tracked.title = normalizeToolTitle(update.title);
-		if (rawInput !== undefined || update.locations !== undefined) {
-			tracked.args = { ...tracked.args, ...normalizeArgs(rawInput, update.locations) };
+		if (
+			(tracked.toolName === "tool" || tracked.toolName === "grep") &&
+			(typeof update.kind === "string" || typeof update.title === "string" || rawInput !== undefined)
+		) {
+			const effectiveKind =
+				typeof update.kind === "string" && update.kind
+					? update.kind
+					: tracked.toolName === "grep"
+						? "search"
+						: undefined;
+			const nextName = normalizeToolName(effectiveKind, tracked.title, rawInput ?? tracked.args);
+			if (nextName !== "tool") tracked.toolName = nextName;
 		}
-		if (typeof update.kind === "string" && update.kind && tracked.toolName === "tool") {
-			tracked.toolName = normalizeToolName(update.kind, tracked.title, rawInput);
+		if (
+			rawInput !== undefined ||
+			update.locations !== undefined ||
+			tracked.toolName !== prevToolName ||
+			typeof update.title === "string"
+		) {
+			tracked.args = {
+				...tracked.args,
+				...normalizeArgs(rawInput ?? tracked.args, update.locations, tracked.title, tracked.toolName),
+			};
 		}
 		// Keep the in-flight assistant toolCall block aligned if late updates fill in path/args/title.
 		if (this.#currentAssistant) {

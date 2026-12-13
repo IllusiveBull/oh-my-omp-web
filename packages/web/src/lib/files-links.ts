@@ -170,6 +170,195 @@ export function resolveToolPath(text: string, ctx: ToolPathContext): ResolvedToo
 	return resolved;
 }
 
+/**
+ * Resolves an absolute or `~/` path against a session's artifacts directory (`artifactsRoot`). Relative paths are never
+ * resolved against the artifacts root (they belong to the session's `cwd`, not its artifacts directory).
+ */
+export function resolveArtifactPath(
+	text: string,
+	artifactsRoot: string | undefined,
+): { path: string; line?: number } | null {
+	if (!artifactsRoot) return null;
+	const hit = resolveToolPath(text, { roots: [artifactsRoot], cwd: "", preferredRoot: artifactsRoot });
+	if (!hit) return null;
+	return hit.line === undefined ? { path: hit.path } : { path: hit.path, line: hit.line };
+}
+
+/** Encodes a root-relative artifact path into a `local://` URL for `files.locate`. */
+export function artifactUrlForPath(path: string): string {
+	if (path === "") return "local://";
+	return `local://${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+const FILE_SCHEME = /^file:\/\/(?:localhost)?(?=\/)/i;
+
+/**
+ * Rewrites Markdown link destinations using the `file://` scheme (as Antigravity emits for workspace files and session
+ * artifacts) into root-anchored paths (`[a.md](file:///C:/x/a.md)` → `[a.md](/C:/x/a.md)`) so upstream's Markdown
+ * renderer keeps them as `<a href>` tags instead of stripping `file:` as an unsafe scheme. Fenced code blocks, inline
+ * code spans, and image links (`![...](file://...)`) are left untouched.
+ */
+export function rewriteFileLinks(text: string): string {
+	if (!/file:\/\//i.test(text)) return text;
+	let out = "";
+	let i = 0;
+	let lineStart = true;
+	let fenceChar = "";
+	let fenceLen = 0;
+
+	while (i < text.length) {
+		if (lineStart) {
+			let j = i;
+			let spaces = 0;
+			while (j < text.length && text[j] === " " && spaces < 3) {
+				j++;
+				spaces++;
+			}
+			const ch = text[j];
+			if (ch === "`" || ch === "~") {
+				let k = j;
+				while (k < text.length && text[k] === ch) k++;
+				const run = k - j;
+				if (fenceLen === 0 && run >= 3) {
+					// Opening fence: backtick fences cannot contain backticks in the info string.
+					const nl = text.indexOf("\n", k);
+					const info = nl < 0 ? text.slice(k) : text.slice(k, nl);
+					if (ch === "~" || !info.includes("`")) {
+						fenceChar = ch;
+						fenceLen = run;
+						const end = nl < 0 ? text.length : nl + 1;
+						out += text.slice(i, end);
+						i = end;
+						lineStart = true;
+						continue;
+					}
+				} else if (fenceLen > 0 && ch === fenceChar && run >= fenceLen) {
+					const nl = text.indexOf("\n", k);
+					const rest = (nl < 0 ? text.slice(k) : text.slice(k, nl)).trim();
+					if (rest === "") {
+						fenceChar = "";
+						fenceLen = 0;
+						const end = nl < 0 ? text.length : nl + 1;
+						out += text.slice(i, end);
+						i = end;
+						lineStart = true;
+						continue;
+					}
+				}
+			}
+			if (fenceLen > 0) {
+				const nl = text.indexOf("\n", i);
+				const end = nl < 0 ? text.length : nl + 1;
+				out += text.slice(i, end);
+				i = end;
+				lineStart = true;
+				continue;
+			}
+		}
+
+		const ch = text[i]!;
+		if (ch === "\n") {
+			out += ch;
+			i++;
+			lineStart = true;
+			continue;
+		}
+		lineStart = false;
+
+		if (ch === "\\") {
+			out += text.slice(i, i + 2);
+			i += Math.min(2, text.length - i);
+			continue;
+		}
+
+		// Inline code span: skip until the matching run of backticks.
+		if (ch === "`") {
+			let run = 0;
+			while (i + run < text.length && text[i + run] === "`") run++;
+			let close = i + run;
+			let found = -1;
+			while (close < text.length) {
+				if (text[close] === "`") {
+					let c = 0;
+					while (close + c < text.length && text[close + c] === "`") c++;
+					if (c === run) {
+						found = close + c;
+						break;
+					}
+					close += c;
+				} else {
+					close++;
+				}
+			}
+			if (found >= 0) {
+				out += text.slice(i, found);
+				i = found;
+				continue;
+			}
+			out += text.slice(i, i + run);
+			i += run;
+			continue;
+		}
+
+		// Markdown link `[label](file:///...)` (not an image `![...]`).
+		if (ch === "[" && (i === 0 || text[i - 1] !== "!")) {
+			let p = i + 1;
+			let depth = 1;
+			let aborted = false;
+			while (p < text.length && depth > 0) {
+				const c = text[p]!;
+				if (c === "\\") {
+					p += 2;
+					continue;
+				}
+				if (c === "`") {
+					let run = 0;
+					while (p + run < text.length && text[p + run] === "`") run++;
+					let close = p + run;
+					let matched = false;
+					while (close < text.length) {
+						if (text[close] === "`") {
+							let n = 0;
+							while (close + n < text.length && text[close + n] === "`") n++;
+							if (n === run) {
+								p = close + n;
+								matched = true;
+								break;
+							}
+							close += n;
+						} else close++;
+					}
+					if (!matched) p += run;
+					continue;
+				}
+				if (c === "\n" && text[p + 1] === "\n") {
+					aborted = true;
+					break;
+				}
+				if (c === "[") depth++;
+				else if (c === "]") depth--;
+				p++;
+			}
+			if (!aborted && depth === 0 && text[p] === "(") {
+				let dest = p + 1;
+				while (dest < text.length && (text[dest] === " " || text[dest] === "\t")) dest++;
+				const angled = text[dest] === "<";
+				if (angled) dest++;
+				const match = FILE_SCHEME.exec(text.slice(dest));
+				if (match) {
+					out += text.slice(i, dest);
+					i = dest + match[0].length;
+					continue;
+				}
+			}
+		}
+
+		out += ch;
+		i++;
+	}
+	return out;
+}
+
 // ---------------------------------------------------------------------------
 // Path-like tokens of plain text output
 
@@ -343,6 +532,73 @@ export function latestChangedPath(entries: readonly unknown[]): string | null {
 		if (role !== "toolResult" || isError === true || !isRecord(details)) continue;
 		const paths = changedPaths(toolName, details);
 		if (paths.length > 0) return paths[paths.length - 1]!;
+	}
+	return null;
+}
+
+const ARTIFACT_WRITE_TOOLS = new Set([
+	"write",
+	"edit",
+	"write_file",
+	"edit_file",
+	"write_to_file",
+	"replace_file_content",
+	"multi_replace_file_content",
+	"apply_patch",
+]);
+
+function isArtifactTarget(path: string, artifactsRoot: string | undefined): boolean {
+	if (/^(?:local|artifact):\/\//i.test(path)) return true;
+	return resolveArtifactPath(path, artifactsRoot) !== null;
+}
+
+function callPathOf(args: Record<string, unknown>): string | undefined {
+	for (const key of ["path", "Path", "file_path", "AbsolutePath", "TargetFile"]) {
+		const value = args[key];
+		if (typeof value === "string" && value.length > 0) return value;
+	}
+	return undefined;
+}
+
+/**
+ * A stable marker for the newest successful artifact write/edit in `entries` (a session's committed entries), or null
+ * when none wrote an artifact. Used to light a dot on the Files button and Artifacts tab until the user opens Artifacts.
+ */
+export function latestArtifactMark(entries: readonly unknown[], artifactsRoot: string | undefined): string | null {
+	const failedIds = new Set<string>();
+	for (const entry of entries) {
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const { role, isError, toolCallId } = entry.message;
+		if (role === "toolResult" && isError === true && typeof toolCallId === "string" && toolCallId) {
+			failedIds.add(toolCallId);
+		}
+	}
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const entryId = typeof entry.id === "string" && entry.id ? entry.id : String(i);
+		const { role, isError, toolName, details, content } = entry.message;
+		if (role === "toolResult" && isError !== true && isRecord(details)) {
+			for (const path of changedPaths(toolName, details)) {
+				if (isArtifactTarget(path, artifactsRoot)) return `${entryId}:${path}`;
+			}
+			continue;
+		}
+		if (role === "assistant" && Array.isArray(content)) {
+			for (let j = content.length - 1; j >= 0; j--) {
+				const block = content[j];
+				if (!isRecord(block) || block.type !== "toolCall") continue;
+				const callId = typeof block.id === "string" && block.id ? block.id : String(j);
+				if (failedIds.has(callId)) continue;
+				const name = typeof block.name === "string" ? block.name : "";
+				if (!ARTIFACT_WRITE_TOOLS.has(name) || !isRecord(block.arguments)) continue;
+				const hasMeta = isRecord(block.arguments.ArtifactMetadata);
+				const path = callPathOf(block.arguments);
+				if (hasMeta || (path !== undefined && isArtifactTarget(path, artifactsRoot))) {
+					return `${entryId}:${callId}`;
+				}
+			}
+		}
 	}
 	return null;
 }
