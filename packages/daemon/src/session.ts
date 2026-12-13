@@ -46,6 +46,7 @@ import { gitSummary } from "./git-summary";
 import { addSpend, emptySpend, type Spend, SubagentTree } from "./spend";
 import { readTranscriptForward, readTranscriptPage } from "./subagent-transcript";
 import { LoopMode } from "./loop";
+import { SessionTokenRate } from "./token-rate";
 
 export type { SessionListener, SubscribeResult } from "./session-channel";
 
@@ -187,6 +188,7 @@ export class HostedSession implements SessionHandle {
 	#activeSince: number | undefined;
 	/** Length of the last finished run window. */
 	#lastRunMs: number | undefined;
+	readonly #rate: SessionTokenRate;
 	readonly #loop: LoopMode;
 	readonly #goalContinuesOverRpc: (() => Promise<boolean>) | undefined;
 	/** Shown when the current run ends (a notice emitted before it would be cleared by its start). */
@@ -200,6 +202,7 @@ export class HostedSession implements SessionHandle {
 		this.#backend = options.source.backend ?? "omp";
 		this.#capabilities = defaultCapabilities(this.#backend);
 		this.#now = options.now ?? Date.now;
+		this.#rate = new SessionTokenRate(this.#now, tokenRate => this.#patch({ tokenRate }));
 		this.#onInfoChange = options.onInfoChange;
 		this.#subagentFlushMs = options.subagentFlushMs ?? 250;
 		this.#goalContinuesOverRpc = options.goalContinuesOverRpc;
@@ -729,6 +732,7 @@ export class HostedSession implements SessionHandle {
 	async close(reason: string | null = "closed by user"): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.#rate.stop();
 		clearTimeout(this.#subagentTimer ?? undefined);
 		this.#subagentTimer = null;
 		clearTimeout(this.#pricingTimer);
@@ -753,6 +757,7 @@ export class HostedSession implements SessionHandle {
 	}
 
 	#statusOf(state: RpcSessionState): SessionStatus {
+		this.#rate.setModel(state.model);
 		const usage = state.contextUsage;
 		const modeState = this.#source.getModeState?.();
 		return {
@@ -780,6 +785,7 @@ export class HostedSession implements SessionHandle {
 			fastMode: state.fastModeActive,
 			activeMs: this.#activeMs > 0 ? this.#activeMs : undefined,
 			activeSince: this.#activeSince,
+			tokenRate: this.#rate.value,
 			lastRunMs: this.#lastRunMs,
 			...this.#spendStatus(),
 			pricingPeriod: this.#pricingPeriod(state.model?.cost),
@@ -842,7 +848,7 @@ export class HostedSession implements SessionHandle {
 	}
 
 	/** Replaces some of the status fields as a whole `state` event: a patch cannot clear a field (JSON drops `undefined`). */
-	#setStatus(fields: Pick<SessionStatus, "goal" | "loop" | "pins">): void {
+	#setStatus(fields: Pick<SessionStatus, "goal" | "loop" | "pins" | "tokenRate">): void {
 		const status = this.#channel.view.status;
 		if (!status) return;
 		const next = { ...status, ...fields };
@@ -911,6 +917,7 @@ export class HostedSession implements SessionHandle {
 		this.#trackState(raw);
 		if (raw.type === "manual_compaction_end") this.#requestSync(false);
 		if (!WIRE_EVENT_TYPES.has(raw.type)) return;
+		this.#rate.observe(raw);
 		const event = this.#toWireEvent(raw);
 		const serialized = serializeWireEvent(event);
 		this.#emit({ k: "agent", event: serialized.value as unknown as AgentEvent }, serialized.json.length);
@@ -992,6 +999,7 @@ export class HostedSession implements SessionHandle {
 
 	#onExit(reason: string): void {
 		if (this.#channel.view.closed !== null) return;
+		this.#rate.stop();
 		this.#loop.close();
 		this.#btw.close();
 		this.#pendingUi.clear();
@@ -1012,7 +1020,9 @@ export class HostedSession implements SessionHandle {
 		this.#lastEntryId = entries.at(-1)?.id;
 		this.#branch = activeBranchIds(this.#parents, leafId);
 		const onBranch = new Set(this.#branch);
-		return toWireEntries(entries.filter(entry => onBranch.has(entry.id)));
+		const branch = entries.filter(entry => onBranch.has(entry.id));
+		this.#rate.seed(branch);
+		return toWireEntries(branch);
 	}
 
 	#trackPins(entries: readonly OmpSessionEntry[]): void {
@@ -1050,7 +1060,7 @@ export class HostedSession implements SessionHandle {
 	/** Replaces the rendered list with the current active branch (leaf moved, or the session file changed). */
 	async #reload(): Promise<void> {
 		this.#emit({ k: "entries", entries: await this.#loadActiveBranch(), reset: true });
-		this.#setStatus({ pins: this.#pins() });
+		this.#setStatus({ pins: this.#pins(), tokenRate: this.#rate.value });
 	}
 
 	/**
@@ -1163,6 +1173,7 @@ export class HostedSession implements SessionHandle {
 			try {
 				await this.#reload();
 				this.#emit({ k: "btw_history", records: [...(await this.#loadBtw()).values()] });
+				status.tokenRate = this.#rate.value;
 			} catch (error) {
 				this.#emit({
 					k: "notify",
