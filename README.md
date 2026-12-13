@@ -14,6 +14,13 @@
   <a href="./README_ZH.md">中文</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/hero-dark.png" />
+    <img src="./.github/assets/hero-light.png" alt="oh-my-omp-web: an omp session with tool calls, a Markdown answer, and the Changes panel showing the diff" />
+  </picture>
+</p>
+
 `oh-my-omp-web` runs the coding agents you already have installed and puts them behind one web app that works on desktop, tablet, and phone. You can start a session on your workstation, then review diffs or answer approval prompts from your phone. You can open a terminal that stays alive after you close the browser. You can also move a running thread to another machine, uncommitted changes included.
 
 ## Features

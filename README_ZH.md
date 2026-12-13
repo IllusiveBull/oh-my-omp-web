@@ -14,6 +14,13 @@
   <a href="./README.md">English</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/hero-dark.png" />
+    <img src="./.github/assets/hero-light.png" alt="oh-my-omp-web：omp 会话中的工具调用、Markdown 回答，以及右侧 Changes 面板中的改动对比" />
+  </picture>
+</p>
+
 `oh-my-omp-web` 用的是你机器上已经装好的编程 Agent，给它们套一个网页界面，电脑、平板、手机都能用。你可以在电脑上开一个会话，然后在手机上看 diff、点审批。可以开终端，关掉浏览器也不会断。还可以把正在跑的会话搬到另一台机器上，没提交的改动也一起带过去。
 
 ## 功能
