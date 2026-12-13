@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	editKey,
 	editedLines,
+	latestChangedPath,
 	ompUrlCandidate,
 	pathCandidate,
 	resolveToolPath,
@@ -264,6 +265,42 @@ describe("editedLines", () => {
 		expect(lines.get(editKey("/Users/me/proj", "src/one.ts"))).toBe(4);
 		expect(lines.has(editKey("/Users/me/proj", "src/two.ts"))).toBe(false);
 		expect(lines.get(editKey("/Users/me/proj", "src/three.ts"))).toBe(12);
+	});
+});
+
+describe("latestChangedPath", () => {
+	const result = (toolName: string, details: unknown, extra: Record<string, unknown> = {}) => ({
+		type: "message",
+		message: { role: "toolResult", toolName, details, ...extra },
+	});
+
+	test("the last file of the newest result that changed one; reads, failures and no-op writes are skipped", () => {
+		expect(
+			latestChangedPath([
+				result("edit", { path: "/wt/a.ts" }),
+				result("write", { resolvedPath: "/wt/b.ts" }),
+				result("read", { resolvedPath: "/main/c.ts" }),
+				result("edit", { path: "/main/d.ts" }, { isError: true }),
+				result("write", { resolvedPath: "/main/e.ts", touchesNoFiles: true }),
+				result("ast_edit", { changes: [{ path: "rel/f.ts" }] }),
+				{ type: "message", message: { role: "assistant", details: { path: "/main/g.ts" } } },
+			]),
+		).toBe("/wt/b.ts");
+	});
+
+	test("a multi-file edit's last successful file, and the files a bash run changed", () => {
+		const edit = result("edit", {
+			perFileResults: [{ path: "/wt/one.ts" }, { path: "/wt/two.ts" }, { path: "/main/three.ts", isError: true }],
+		});
+		expect(latestChangedPath([edit])).toBe("/wt/two.ts");
+		const bash = result("bash", {
+			changes: [
+				{ tool: "edit", args: { path: "/wt/x.ts" } },
+				{ tool: "write", args: { path: "/wt2/y.ts" } },
+			],
+		});
+		expect(latestChangedPath([edit, bash])).toBe("/wt2/y.ts");
+		expect(latestChangedPath([result("bash", {}), result("read", { path: "/a" })])).toBeNull();
 	});
 });
 

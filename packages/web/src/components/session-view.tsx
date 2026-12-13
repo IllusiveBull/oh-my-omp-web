@@ -35,7 +35,7 @@ import { backgroundCalls } from "../lib/background-calls";
 import { presentEntries } from "../lib/custom-messages";
 import type { DraftAttachments } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
-import { editKey, editedLines, rootsOfMachine } from "../lib/files-links";
+import { editKey, editedLines, latestChangedPath, resolveToolPath, rootsOfMachine } from "../lib/files-links";
 import { type AgentCounts, countRunningAgents } from "../lib/subagents";
 import { switchAvailability, visibleHandoff } from "../lib/handoff";
 import { loadPermissionModePreference, savePermissionModePreference } from "../lib/new-session";
@@ -99,6 +99,11 @@ interface Props {
 	 * status (the usage pill shows the account its model draws on).
 	 */
 	toolbar(agents: AgentCounts, status: SessionStatus | null): ReactNode;
+	/**
+	 * The registered root (project root or worktree) holding the file the session changed last; null before any change
+	 * or when that file lies in none. The dock follows it, so a session that moved to a worktree shows that worktree.
+	 */
+	onWorkRoot?(root: string | null): void;
 	/** The machine's listed sessions (the project menu offers the directories of those outside every project). */
 	machineSessions: readonly GatewaySessionInfo[];
 	/** An explicit sidebar choice for this session; only a fresh, writable session follows it. */
@@ -141,6 +146,7 @@ export function SessionView({
 	machineSessions,
 	onRelocate,
 	relocationTarget,
+	onWorkRoot,
 }: Props): ReactNode {
 	const store = client.store(machine, sessionId);
 	useEffect(() => {
@@ -224,6 +230,23 @@ export function SessionView({
 	// Where the session's edits landed; read at click time through a ref so that a new entry does not rebuild the listeners.
 	const edited = useRef(new Map<string, number>());
 	edited.current = useMemo(() => editedLines(view.entries, toolPaths), [view.entries, toolPaths]);
+	const changedPath = useMemo(() => latestChangedPath(view.entries), [view.entries]);
+	const workRoot = useMemo(
+		() => (changedPath === null ? null : (resolveToolPath(changedPath, toolPaths)?.root ?? null)),
+		[changedPath, toolPaths],
+	);
+	useEffect(() => onWorkRoot?.(workRoot), [onWorkRoot, workRoot]);
+	// A worktree the agent created mid-session is unknown until the machine lists `git worktree list` again: a change
+	// outside every root, or in a project root (a worktree nested in it), asks once per directory.
+	const rescanned = useRef(new Set<string>());
+	const projectRoots = useMemo(() => new Set(machineInfo?.projects.map(p => p.root)), [machineInfo?.projects]);
+	useEffect(() => {
+		if (readOnly || changedPath === null || (workRoot !== null && !projectRoots.has(workRoot))) return;
+		const dir = changedPath.replace(/[\\/][^\\/]*$/, "");
+		if (rescanned.current.has(dir)) return;
+		rescanned.current.add(dir);
+		void client.request(machine, { t: "project.list" }).catch(() => {});
+	}, [readOnly, changedPath, workRoot, projectRoots, client, machine]);
 	const toolLinks = useMemo(
 		() => ({
 			machine,

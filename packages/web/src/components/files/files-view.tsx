@@ -12,6 +12,7 @@ import { DiffStat } from "./diff-stat";
 import { FileTree } from "./file-tree";
 import { FileViewer } from "./file-viewer";
 import { IconButton } from "../ui/icon-button";
+import { WorktreePicker } from "../project-picker";
 
 interface Props {
 	client: FilesTransport;
@@ -113,11 +114,22 @@ export function FilesView({
 	useEffect(() => onStatus?.(status.data), [onStatus, status.data]);
 	// A directory an omp URL led to (`local://`, `agent://`, …) is not a git worktree: no point saying git failed there.
 	const worktree = rootsOfMachine(machineInfo).includes(root);
+	// The project this worktree belongs to: with more than one worktree, the header switches between them.
+	const project = machineInfo?.projects.find(p => p.root === root || p.worktrees.some(w => w.path === root));
 
 	return (
 		<div className="files" data-machine={machine} data-root={root} data-screen={screen} data-tab={tab}>
 			<header className="files-head">
 				<div className="files-title">
+					{project && !directory && project.worktrees.length > 1 && (
+						<WorktreePicker
+							machine={machineInfo}
+							target={{ machine, project: project.root, worktree: root }}
+							onSelection={next => {
+								if (next.worktree !== root) onNavigate({ machine, root: next.worktree, path: "" }, "push");
+							}}
+						/>
+					)}
 					<span className="files-root" title={displayPath(root, machineInfo)}>
 						{displayPath(root, machineInfo)}
 					</span>
