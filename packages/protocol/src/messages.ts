@@ -506,6 +506,8 @@ export interface SessionStatus {
 	 */
 	activeMs?: number;
 	activeSince?: number;
+	/** omp's working-row generation rate, held across tool calls. Estimated until the first billed output count. */
+	tokenRate?: { value: number; estimated: boolean } | null;
 	/** How long the last finished run took (its `agent_start`→`agent_end` window), in ms; absent before one ends. */
 	lastRunMs?: number;
 	/** The session's own spend so far (sub-agents not included), in dollars; omp's status line `$…`. */
@@ -654,7 +656,14 @@ export interface WidgetWire {
 export type StatusPatch = Partial<
 	Pick<
 		SessionStatus,
-		"queue" | "thinkingLevel" | "isCompacting" | "cost" | "subagentCost" | "premiumRequests" | "pricingPeriod"
+		| "queue"
+		| "thinkingLevel"
+		| "isCompacting"
+		| "cost"
+		| "subagentCost"
+		| "premiumRequests"
+		| "pricingPeriod"
+		| "tokenRate"
 	>
 >;
 

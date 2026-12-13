@@ -7,7 +7,7 @@ import type {
 	SessionView,
 } from "@omp-web/protocol";
 import { ArrowRightLeft, ChevronLeft, X } from "lucide-react";
-import { memo, type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { stripAnsi } from "../lib/ansi";
 import { displayPath } from "../lib/environment";
 import type { SwitchAvailability } from "../lib/handoff";
@@ -45,38 +45,6 @@ const PERMISSION_MODES: readonly { mode: PermissionMode; label: string; descript
 	{ mode: "auto", label: "auto", description: "Auto-approve all tool permission requests" },
 ];
 
-type Stream = NonNullable<SessionView["stream"]>;
-
-function StreamRate({ stream }: { stream: Stream }): ReactNode {
-	const [label, setLabel] = useState("");
-	const sample = useEffectEvent(() => {
-		let chars = 0;
-		for (const block of stream.content) {
-			if (block.type === "text") chars += block.text.length;
-			if (block.type === "thinking") chars += block.thinking.length;
-			if (block.type === "toolCall") chars += JSON.stringify(block.arguments).length;
-		}
-		return { time: performance.now(), output: stream.usage.output, chars };
-	});
-
-	useEffect(() => {
-		// Start at the observed offset: a reconnect can deliver a large partial message.
-		let previous = sample();
-		const timer = setInterval(() => {
-			const current = sample();
-			// Many providers only report usage at message_end. Never mix counters across samples.
-			const reported = previous.output > 0 && current.output > previous.output;
-			const tokens = reported ? current.output - previous.output : (current.chars - previous.chars) / 4;
-			const rate = (tokens * 1000) / (current.time - previous.time);
-			setLabel(rate > 0 && Number.isFinite(rate) ? ` ${reported ? "" : "≈"}${rate.toFixed(1)} t/s` : "");
-			previous = current;
-		}, 1000);
-		return () => clearInterval(timer);
-	}, []);
-
-	return label;
-}
-
 export const SessionHeader = memo(function SessionHeader({
 	client,
 	machine,
@@ -93,6 +61,7 @@ export const SessionHeader = memo(function SessionHeader({
 	capabilities,
 }: Props): ReactNode {
 	const status = view.status;
+	const rate = status?.tokenRate;
 	const [options, setOptions] = useState<SessionOptions | null>(null);
 	const [optionsError, setOptionsError] = useState<string | null>(null);
 	const [filter, setFilter] = useState("");
@@ -324,11 +293,8 @@ export const SessionHeader = memo(function SessionHeader({
 					))}
 				{status?.isCompacting && <span className="chip chip--live">compacting…</span>}
 				{view.working && (
-					<span className="chip chip--live" title="Output tokens per second (≈ estimated from streamed characters)">
-						working
-						{view.stream && !view.streamDone && (
-							<StreamRate key={`${machine}:${sessionId}:${view.stream.timestamp}`} stream={view.stream} />
-						)}
+					<span className="chip chip--live" title="Output tokens per second (≈ until the provider reports usage)">
+						working{rate && ` ${rate.estimated ? "≈" : ""}${rate.value.toFixed(1)} t/s`}
 					</span>
 				)}
 				{queued > 0 && <span className="chip">{queued} queued</span>}

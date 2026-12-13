@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, vi } from "bun:test";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -542,6 +543,84 @@ describe("HostedSession shared state (queue, todos, model, thinking, compaction,
 		source.emitQueue([], []);
 		await settle();
 		expect(snapshotOf(session).status!.queue).toEqual({ steering: [], followUp: [], liveSteered: 0 });
+	});
+
+	test("working rate uses streamed deltas, corrects on billing and blends messages without counting tool time", async () => {
+		let now = NOW;
+		const source = new FakeSource();
+		const session = await HostedSession.attach({ source, cwd: "/work/project", now: () => now });
+		const rate = () => snapshotOf(session).status?.tokenRate;
+		const message: AssistantMessage = {
+			role: "assistant",
+			api: "openai-responses",
+			provider: "openai",
+			model: "gpt-5",
+			timestamp: now,
+			content: [],
+			stopReason: "stop",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+		};
+		source.emit({ type: "agent_start" });
+		await settle();
+		vi.useFakeTimers();
+		try {
+			source.emit({ type: "message_start", message });
+			const delta = " the".repeat(300);
+			const partial: AssistantMessage = { ...message, content: [{ type: "text", text: delta }] };
+			source.emit({
+				type: "message_update",
+				message: partial,
+				assistantMessageEvent: { type: "text_delta", delta, contentIndex: 0, partial },
+			});
+			now += 1000;
+			vi.advanceTimersByTime(1000);
+			expect(rate()).toBeUndefined(); // the first buffered chunk alone is not a rate
+			now += 4000;
+			vi.advanceTimersByTime(4000);
+			const estimate = rate()!;
+			expect(estimate.estimated).toBe(true);
+			expect(estimate.value).toBeGreaterThan(60);
+			source.emit({
+				type: "message_end",
+				message: { ...partial, duration: 5000, usage: { ...message.usage, output: 500 } },
+			});
+			const billed = rate()!;
+			expect(billed.estimated).toBe(false);
+			expect(billed.value - estimate.value).toBeCloseTo(40, 0); // 200 previously unseen tokens in 5s
+			now += 60_000;
+			vi.advanceTimersByTime(60_000);
+			expect(rate()).toEqual(billed);
+			const next = { ...message, timestamp: now };
+			source.emit({ type: "message_start", message: next });
+			now += 1000;
+			vi.advanceTimersByTime(1000);
+			expect(rate()?.estimated).toBe(false);
+			source.emit({
+				type: "message_end",
+				message: { ...next, duration: 1000, usage: { ...message.usage, output: 200 } },
+			});
+			expect(rate()!.value).toBeGreaterThan(billed.value);
+			expect(rate()!.value).toBeLessThan(150); // not just the new 200 t/s message
+		} finally {
+			vi.useRealTimers();
+			await session.close();
+		}
+	});
+
+	test("a resumed session starts working with the last timed assistant rate, even for short messages", async () => {
+		const fixture = await loadTurn();
+		const { source, session } = await hosted(new FakeSource(fixture.entries));
+		source.emit({ type: "agent_start" });
+		await settle();
+		expect(snapshotOf(session).status?.tokenRate?.estimated).toBe(false);
+		expect(snapshotOf(session).status?.tokenRate?.value).toBeCloseTo(52, 0); // 81 tokens / 1.558s
 	});
 
 	test("the status line's time worked adds up the runs; spend and context use are read after each run", async () => {

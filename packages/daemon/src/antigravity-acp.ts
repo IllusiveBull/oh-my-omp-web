@@ -1391,8 +1391,17 @@ export class AntigravityAcpSource implements RpcSource {
 			msg.content.push({ type: "thinking", thinking: text });
 		}
 		if (!this.#replaying) {
-			this.#emitAgent({ type: "message_update", message: this.#cloneAssistant(msg) });
+			this.#emitDelta(msg, "thinking_delta", text);
 		}
+	}
+
+	#emitDelta(msg: AssistantMessage, type: "thinking_delta" | "text_delta" | "toolcall_delta", delta: string): void {
+		const message = this.#cloneAssistant(msg);
+		this.#emitAgent({
+			type: "message_update",
+			message,
+			assistantMessageEvent: { type, delta, contentIndex: message.content.length - 1, partial: message },
+		});
 	}
 
 	#onAgentChunk(text: string): void {
@@ -1405,7 +1414,7 @@ export class AntigravityAcpSource implements RpcSource {
 			msg.content.push({ type: "text", text });
 		}
 		if (!this.#replaying) {
-			this.#emitAgent({ type: "message_update", message: this.#cloneAssistant(msg) });
+			this.#emitDelta(msg, "text_delta", text);
 		}
 	}
 
@@ -1440,7 +1449,7 @@ export class AntigravityAcpSource implements RpcSource {
 		};
 		msg.content.push(block);
 		if (!this.#replaying) {
-			this.#emitAgent({ type: "message_update", message: this.#cloneAssistant(msg) });
+			this.#emitDelta(msg, "toolcall_delta", JSON.stringify(args));
 			this.#emitAgent({
 				type: "tool_execution_start",
 				toolCallId,
