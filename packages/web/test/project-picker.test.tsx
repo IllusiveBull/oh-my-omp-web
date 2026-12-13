@@ -308,6 +308,7 @@ describe("ProjectPicker and WorktreePicker chips", () => {
 			<WorktreePicker machine={home} target={{ ...onApp, worktree: "/wt/x" }} onSelection={noop} />,
 		);
 		expect(view.query(".chip--button[title='Worktree and branch']")?.textContent).toContain("x");
+		expect(view.query(".chip--button[title='Worktree and branch'] .chip-label")?.textContent).toBe("x");
 		await view.unmount();
 	});
 

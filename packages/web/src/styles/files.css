@@ -44,10 +44,24 @@
 .files-title {
 	display: flex;
 	flex: 1 1 200px;
-	align-items: baseline;
+	align-items: center;
 	gap: 8px;
 	min-width: 0;
-	overflow: hidden;
+}
+.files-title .chip-menu {
+	display: inline-flex;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 160px;
+}
+.files-title .chip--button {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	max-width: 100%;
+	min-height: 24px;
+	white-space: nowrap;
 }
 .files-head-actions {
 	display: flex;

@@ -90,6 +90,15 @@ textarea:focus-visible {
 .chip--button:hover:not(:disabled) {
 	background: var(--selected);
 }
+.chip--button > svg {
+	flex: none;
+}
+.chip-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .chip--backend {
 	border-color: color-mix(in oklch, var(--accent) 50%, var(--border-strong));
 	background: color-mix(in oklch, var(--accent) 12%, transparent);
