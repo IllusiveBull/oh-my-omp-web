@@ -42,7 +42,13 @@ describe("DockToolbar", () => {
 	test("artifacts dock tab highlights the Files toolbar button and titles the dock Artifacts", async () => {
 		const toolbar = await dom.mount(<DockToolbar open="artifacts" onToggle={() => {}} />);
 		expect(toolbar.query("[data-tab=files]")?.getAttribute("aria-pressed")).toBe("true");
+		expect(toolbar.query("[data-tab=files] .dock-dot")).toBeNull();
 		await toolbar.unmount();
+
+		const withDot = await dom.mount(<DockToolbar open={null} onToggle={() => {}} artifactDot />);
+		expect(withDot.query("[data-tab=files] .dock-dot")).not.toBeNull();
+		expect(withDot.query("[data-tab=files]")?.getAttribute("aria-label")).toContain("new artifact");
+		await withDot.unmount();
 
 		const origWidth = window.innerWidth;
 		Object.assign(window, { innerWidth: 1400 });

@@ -3,6 +3,7 @@ import {
 	artifactUrlForPath,
 	editKey,
 	editedLines,
+	latestArtifactMark,
 	latestChangedPath,
 	ompUrlCandidate,
 	pathCandidate,
@@ -259,6 +260,75 @@ describe("rewriteFileLinks and resolveArtifactPath", () => {
 		expect(resolveArtifactPath("C:/Windows/win.ini", root)).toBeNull();
 		expect(artifactUrlForPath("")).toBe("local://");
 		expect(artifactUrlForPath("scratch/my spec.md")).toBe("local://scratch/my%20spec.md");
+	});
+
+	test("latestArtifactMark tracks the newest successful artifact write and ignores failed or worktree writes", () => {
+		const root = "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\id1";
+		const entries = [
+			{
+				id: "e1",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [{ type: "toolCall", id: "tc-wt", name: "write", arguments: { path: "C:/repo/src/a.ts" } }],
+				},
+			},
+			{
+				id: "e2",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "tc-art-1",
+							name: "edit",
+							arguments: { path: "C:/Users/me/.gemini/antigravity-cli/brain/id1/spec.md" },
+						},
+					],
+				},
+			},
+			{
+				id: "e3",
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "tc-art-fail",
+							name: "write",
+							arguments: { path: "C:/Users/me/.gemini/antigravity-cli/brain/id1/bad.md" },
+						},
+					],
+				},
+			},
+			{
+				id: "e4",
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-art-fail", toolName: "write", isError: true },
+			},
+		];
+		expect(latestArtifactMark(entries.slice(0, 1), root)).toBeNull();
+		expect(latestArtifactMark(entries, root)).toBe("e2:tc-art-1");
+		expect(
+			latestArtifactMark(
+				[
+					...entries,
+					{
+						id: "e5",
+						type: "message",
+						message: {
+							role: "assistant",
+							content: [
+								{ type: "toolCall", id: "tc-local", name: "write", arguments: { path: "local://plan.md" } },
+							],
+						},
+					},
+				],
+				undefined,
+			),
+		).toBe("e5:tc-local");
 	});
 });
 

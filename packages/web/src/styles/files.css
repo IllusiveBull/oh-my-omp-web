@@ -184,6 +184,14 @@
 	box-shadow: 0 0 0 1px var(--border-strong);
 	color: var(--fg);
 }
+.files-tab-dot {
+	display: inline-block;
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+}
 /* In a narrow sidebar column, keep the Changes tab's file count badge and hide the wide +/- lines & squares. */
 @container files-side (max-width: 360px) {
 	.files-tab {

@@ -35,7 +35,14 @@ import { backgroundCalls } from "../lib/background-calls";
 import { presentAssistantMessage, presentEntries } from "../lib/custom-messages";
 import type { DraftAttachments } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
-import { editKey, editedLines, latestChangedPath, resolveToolPath, rootsOfMachine } from "../lib/files-links";
+import {
+	editKey,
+	editedLines,
+	latestArtifactMark,
+	latestChangedPath,
+	resolveToolPath,
+	rootsOfMachine,
+} from "../lib/files-links";
 import { type AgentCounts, countRunningAgents } from "../lib/subagents";
 import { switchAvailability, visibleHandoff } from "../lib/handoff";
 import { loadPermissionModePreference, savePermissionModePreference } from "../lib/new-session";
@@ -104,6 +111,8 @@ interface Props {
 	 * or when that file lies in none. The dock follows it, so a session that moved to a worktree shows that worktree.
 	 */
 	onWorkRoot?(root: string | null): void;
+	/** Stable marker of the newest artifact written in this session (null when none), for the Files/Artifacts dot. */
+	onArtifactMark?(mark: string | null): void;
 	/** The machine's listed sessions (the project menu offers the directories of those outside every project). */
 	machineSessions: readonly GatewaySessionInfo[];
 	/** An explicit sidebar choice for this session; only a fresh, writable session follows it. */
@@ -147,6 +156,7 @@ export function SessionView({
 	onRelocate,
 	relocationTarget,
 	onWorkRoot,
+	onArtifactMark,
 }: Props): ReactNode {
 	const store = client.store(machine, sessionId);
 	useEffect(() => {
@@ -236,6 +246,11 @@ export function SessionView({
 		[changedPath, toolPaths],
 	);
 	useEffect(() => onWorkRoot?.(workRoot), [onWorkRoot, workRoot]);
+	const artifactMark = useMemo(
+		() => latestArtifactMark(view.entries, info?.artifactsDir),
+		[view.entries, info?.artifactsDir],
+	);
+	useEffect(() => onArtifactMark?.(artifactMark), [onArtifactMark, artifactMark]);
 	// A worktree the agent created mid-session is unknown until the machine lists `git worktree list` again: a change
 	// outside every root, or in a project root (a worktree nested in it), asks once per directory.
 	const rescanned = useRef(new Set<string>());

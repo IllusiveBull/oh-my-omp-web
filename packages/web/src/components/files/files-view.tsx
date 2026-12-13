@@ -51,6 +51,8 @@ interface Props {
 	emptyState?: { loading?: boolean; message: string };
 	/** Called by Refresh when `root` is empty so the caller can re-probe the directory. */
 	onRefreshEmpty?(): void;
+	/** Lights a dot on the Artifacts tab when the open session produced a new artifact. */
+	artifactDot?: boolean;
 }
 
 export type FilesTab = "tree" | "changes" | "artifacts";
@@ -87,6 +89,7 @@ export function FilesView({
 	changesSummary,
 	emptyState,
 	onRefreshEmpty,
+	artifactDot = false,
 }: Props): ReactNode {
 	const isArtifact = tab === "artifacts";
 	const hasRoot = root !== "";
@@ -247,12 +250,14 @@ export function FilesView({
 							role="tab"
 							className={`files-tab${tab === "artifacts" ? " files-tab--on" : ""}`}
 							data-tab="artifacts"
+							data-unread={artifactDot ? "true" : undefined}
 							disabled={artifactsDisabled !== undefined && tab !== "artifacts"}
-							title={artifactsDisabled}
+							title={artifactsDisabled ?? (artifactDot ? "New artifact in this session" : undefined)}
 							aria-selected={tab === "artifacts"}
 							onClick={() => onTab("artifacts")}
 						>
 							Artifacts
+							{artifactDot && <span className="files-tab-dot" aria-hidden="true" />}
 						</button>
 					</div>
 					{status.error && status.error.code !== "offline" && worktree && (

@@ -85,6 +85,36 @@ function unpinned(dock: DockRoute | null): DockRoute | null {
 	return dock === null || dock.tab === "agents" || dock.tab === "btw" ? dock : { tab: dock.tab, ref: null };
 }
 
+const SEEN_ARTIFACTS_KEY = "omp-web.seen-artifacts";
+const SEEN_ARTIFACTS_LIMIT = 200;
+
+function loadSeenArtifacts(): Map<string, string> {
+	try {
+		const raw = localStorage.getItem(SEEN_ARTIFACTS_KEY);
+		if (!raw) return new Map();
+		const parsed = JSON.parse(raw) as unknown;
+		if (!Array.isArray(parsed)) return new Map();
+		const out = new Map<string, string>();
+		for (const item of parsed) {
+			if (Array.isArray(item) && typeof item[0] === "string" && typeof item[1] === "string") {
+				out.set(item[0], item[1]);
+			}
+		}
+		return out;
+	} catch {
+		return new Map();
+	}
+}
+
+function saveSeenArtifacts(map: ReadonlyMap<string, string>): void {
+	try {
+		const entries = [...map.entries()].slice(-SEEN_ARTIFACTS_LIMIT);
+		localStorage.setItem(SEEN_ARTIFACTS_KEY, JSON.stringify(entries));
+	} catch {
+		// storage disabled: seen state lasts for this page only
+	}
+}
+
 export function App({ client }: { client: DaemonClient }): ReactNode {
 	const daemon = useSyncExternalStore(client.subscribe, client.getSnapshot);
 	const [route, setRoute] = useState<AppRoute>(() => parseRoute(location.hash));
@@ -207,12 +237,23 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 
 	// The root of the file the open session changed last (its view reports it), tagged with the session it belongs to.
 	const [workRoot, setWorkRoot] = useState<{ machine: string; id: string; root: string | null } | null>(null);
+	const [latestArtifact, setLatestArtifact] = useState<{ machine: string; id: string; mark: string | null } | null>(
+		null,
+	);
+	const [seenArtifacts, setSeenArtifacts] = useState<Map<string, string>>(loadSeenArtifacts);
 	const selectedMachineId = selected?.machine;
 	const selectedId = selected?.id;
 	const reportWorkRoot = useCallback(
 		(root: string | null): void => {
 			if (selectedMachineId !== undefined && selectedId !== undefined)
 				setWorkRoot({ machine: selectedMachineId, id: selectedId, root });
+		},
+		[selectedMachineId, selectedId],
+	);
+	const reportArtifactMark = useCallback(
+		(mark: string | null): void => {
+			if (selectedMachineId !== undefined && selectedId !== undefined)
+				setLatestArtifact({ machine: selectedMachineId, id: selectedId, mark });
 		},
 		[selectedMachineId, selectedId],
 	);
@@ -326,6 +367,28 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		Boolean(a && b && a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase());
 	const viewingArtifacts =
 		isArtifactRoute || (Boolean(worktreeFilesRef) && sameDir(worktreeFilesRef?.root, info?.artifactsDir));
+	const sessionArtifactKey = selected ? `${selected.machine}\0${selected.id}` : null;
+	const sessionArtifactMark =
+		selected && latestArtifact?.machine === selected.machine && latestArtifact.id === selected.id
+			? latestArtifact.mark
+			: null;
+	useEffect(() => {
+		if (!viewingArtifacts || sessionArtifactKey === null || sessionArtifactMark === null) return;
+		setSeenArtifacts(prev => {
+			if (prev.get(sessionArtifactKey) === sessionArtifactMark) return prev;
+			const next = new Map(prev);
+			next.delete(sessionArtifactKey);
+			next.set(sessionArtifactKey, sessionArtifactMark);
+			saveSeenArtifacts(next);
+			return next;
+		});
+	}, [viewingArtifacts, sessionArtifactKey, sessionArtifactMark]);
+	const hasNewArtifact = Boolean(
+		sessionArtifactKey !== null &&
+		sessionArtifactMark !== null &&
+		!viewingArtifacts &&
+		seenArtifacts.get(sessionArtifactKey) !== sessionArtifactMark,
+	);
 	const filesRef: FilesRef | null = isArtifactRoute ? artifactFilesRef : worktreeFilesRef;
 	const filesInfo = filesRef ? daemon.machines.find(m => m.id === filesRef.machine) : contextMachine;
 	const contextDirectory = isDirectoryRoot(contextMachine, context.worktree);
@@ -422,6 +485,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						terminals={runningTerminals}
 						changes={changes}
 						branch={worktreeStatus ? describeBranch(worktreeStatus.branch) : undefined}
+						artifactDot={hasNewArtifact}
 					/>
 				</>
 			);
@@ -439,6 +503,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 			runningTerminals,
 			changes,
 			worktreeStatus,
+			hasNewArtifact,
 		],
 	);
 
@@ -508,6 +573,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						!hasWorktree ? filesBlocked : contextDirectory ? "Open a Git repository to see changes." : undefined
 					}
 					artifactsDisabled={hasSelected ? undefined : "Open a session to see its artifacts."}
+					artifactDot={hasNewArtifact}
 					changesSummary={viewingArtifacts ? changes : undefined}
 					emptyState={
 						isArtifactRoute && artifactRoot === ""
@@ -594,6 +660,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						}
 						toolbar={toolbar}
 						onWorkRoot={reportWorkRoot}
+						onArtifactMark={reportArtifactMark}
 					/>
 				) : (
 					<>

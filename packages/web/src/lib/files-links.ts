@@ -535,3 +535,70 @@ export function latestChangedPath(entries: readonly unknown[]): string | null {
 	}
 	return null;
 }
+
+const ARTIFACT_WRITE_TOOLS = new Set([
+	"write",
+	"edit",
+	"write_file",
+	"edit_file",
+	"write_to_file",
+	"replace_file_content",
+	"multi_replace_file_content",
+	"apply_patch",
+]);
+
+function isArtifactTarget(path: string, artifactsRoot: string | undefined): boolean {
+	if (/^(?:local|artifact):\/\//i.test(path)) return true;
+	return resolveArtifactPath(path, artifactsRoot) !== null;
+}
+
+function callPathOf(args: Record<string, unknown>): string | undefined {
+	for (const key of ["path", "Path", "file_path", "AbsolutePath", "TargetFile"]) {
+		const value = args[key];
+		if (typeof value === "string" && value.length > 0) return value;
+	}
+	return undefined;
+}
+
+/**
+ * A stable marker for the newest successful artifact write/edit in `entries` (a session's committed entries), or null
+ * when none wrote an artifact. Used to light a dot on the Files button and Artifacts tab until the user opens Artifacts.
+ */
+export function latestArtifactMark(entries: readonly unknown[], artifactsRoot: string | undefined): string | null {
+	const failedIds = new Set<string>();
+	for (const entry of entries) {
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const { role, isError, toolCallId } = entry.message;
+		if (role === "toolResult" && isError === true && typeof toolCallId === "string" && toolCallId) {
+			failedIds.add(toolCallId);
+		}
+	}
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const entryId = typeof entry.id === "string" && entry.id ? entry.id : String(i);
+		const { role, isError, toolName, details, content } = entry.message;
+		if (role === "toolResult" && isError !== true && isRecord(details)) {
+			for (const path of changedPaths(toolName, details)) {
+				if (isArtifactTarget(path, artifactsRoot)) return `${entryId}:${path}`;
+			}
+			continue;
+		}
+		if (role === "assistant" && Array.isArray(content)) {
+			for (let j = content.length - 1; j >= 0; j--) {
+				const block = content[j];
+				if (!isRecord(block) || block.type !== "toolCall") continue;
+				const callId = typeof block.id === "string" && block.id ? block.id : String(j);
+				if (failedIds.has(callId)) continue;
+				const name = typeof block.name === "string" ? block.name : "";
+				if (!ARTIFACT_WRITE_TOOLS.has(name) || !isRecord(block.arguments)) continue;
+				const hasMeta = isRecord(block.arguments.ArtifactMetadata);
+				const path = callPathOf(block.arguments);
+				if (hasMeta || (path !== undefined && isArtifactTarget(path, artifactsRoot))) {
+					return `${entryId}:${callId}`;
+				}
+			}
+		}
+	}
+	return null;
+}

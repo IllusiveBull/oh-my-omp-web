@@ -373,5 +373,22 @@ describe("FilesView", () => {
 		await mounted.click("button.files-tab[data-tab=tree]");
 		expect(tabs).toEqual(["tree"]);
 		await mounted.unmount();
+
+		const withDot = await dom.mount(
+			<FilesView
+				client={fake}
+				machine="home"
+				machineInfo={home}
+				root="/r"
+				path=""
+				onNavigate={() => {}}
+				tab="tree"
+				onTab={() => {}}
+				artifactDot
+			/>,
+		);
+		expect(withDot.query("button.files-tab[data-tab=artifacts]")?.getAttribute("data-unread")).toBe("true");
+		expect(withDot.query("button.files-tab[data-tab=artifacts] .files-tab-dot")).not.toBeNull();
+		await withDot.unmount();
 	});
 });
