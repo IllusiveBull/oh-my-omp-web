@@ -5,6 +5,7 @@ import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";
 import { followBackToLeft } from "./lib/phone-back";
 import { followVisualViewport } from "./lib/visual-viewport";
+import { followMermaid } from "./lib/mermaid";
 import { indexedDbStore, LocalCache } from "./lib/local-cache";
 import { DaemonClient, SESSION_CACHE_PREFIX } from "./store/daemon-client";
 import "@oh-my-pi/collab-web/src/styles/tokens.css";
@@ -24,6 +25,7 @@ const FIRST_INSTALL_DELAY_MS = 4_000;
 initializeTheme();
 followVisualViewport();
 followBackToLeft();
+followMermaid();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
