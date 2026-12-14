@@ -282,6 +282,15 @@ textarea:focus-visible {
 .tr-custom > .tr-md {
 	max-width: 100%;
 }
+/* A ```mermaid fence drawn by lib/mermaid.ts: the `<pre>` stays (it scrolls a wide diagram) and holds the SVG instead of code. */
+.tr-md pre.md-mermaid {
+	white-space: normal;
+	text-align: center;
+	line-height: normal;
+}
+.tr-md pre.md-mermaid > svg {
+	height: auto;
+}
 
 /* User prompts read like a chat app: a tinted bubble on the right. The gutter's `host` label goes (the side already says
  * who spoke); a guest's name badge stays, above the bubble. `.tr-root` outranks upstream's `.tr-row--user` rules. */
