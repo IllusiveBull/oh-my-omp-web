@@ -120,6 +120,43 @@ describe("presentEntries", () => {
 		expect(other).toBe("**✓ ev\\_1** · eval · 1.0s\n\n`eval`\n\n````text\n3 pass ```\n````");
 	});
 
+	test("output notices: regex and lines as code, so `\\[` and `*` are not read as math or Markdown", () => {
+		const pattern = "^\\[(#\\d+\\] \\S+ (done|blocked)|stale)";
+		const line = "[#205] 12-14 20:00:37 m3-account done: *a* _b_ \\[x\\]";
+		const service = custom(
+			"async-notify",
+			`<system-notice>\nSupervised process mailbox-watch2 is still running. Its output matched /${pattern}/:\n${line}\n</system-notice>`,
+			{
+				reports: [
+					{ id: "mailbox-watch2", type: "service", pattern, lines: [line], omitted: 0, running: true, stopped: false },
+				],
+			},
+		);
+		expect(shown(service)).toEqual({
+			chip: "service output",
+			text: `**mailbox-watch2** · service · running\n\nmatched \`/${pattern}/\`\n\n\`\`\`text\n${line}\n\`\`\``,
+		});
+
+		const command = "tail -f log | grep -E '(a) (b)'\nsecond line";
+		const job = custom(
+			"async-notify",
+			`<system-notice>\nBackground job bg_3 (${command}) has since ended. Its output matched /ERR/:\nERR 1\n… plus 2 not shown; read proc://bg_3 for the output.\n</system-notice>`,
+			{
+				reports: [{ id: "bg_3", type: "job", pattern: "ERR", lines: ["ERR 1"], omitted: 2, running: false, stopped: true }],
+			},
+		);
+		expect(shown(job).text).toBe(
+			[
+				"**bg\\_3** · job · ended",
+				"`tail -f log | grep -E '(a) (b)' …`",
+				"matched `/ERR/`",
+				"```text\nERR 1\n```",
+				"_… plus 2 not shown; full output at `proc://bg_3`_",
+				"_Matched too often: later matches are not reported._",
+			].join("\n\n"),
+		);
+	});
+
 	test("older omp's one-line delivery header is dropped too", () => {
 		const text =
 			"<system-notice>\nBackground job Town has completed. Resume your work using the result below.\nAll 13 pass.\n</system-notice>";

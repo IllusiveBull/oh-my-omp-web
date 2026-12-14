@@ -33,6 +33,18 @@ interface JobDetails {
 }
 
 const ASYNC_RESULT = "async-result";
+const ASYNC_NOTIFY = "async-notify";
+
+/** One running job's or service's matching output lines, from an `async-notify` message's `details.reports`. */
+interface NotifyReport {
+	id: string;
+	type: "job" | "service";
+	pattern: string;
+	lines: string[];
+	omitted: number;
+	running: boolean;
+	stopped: boolean;
+}
 /**
  * The delivery's own words at the top of a job's text (one line per sentence now, one line for both in older omp), not
  * the job's.
@@ -111,6 +123,8 @@ function present(entry: CustomEntry): readonly SessionEntry[] {
 	const images = typeof entry.content === "string" ? [] : entry.content.filter(block => block.type === "image");
 	const jobs = entry.customType === ASYNC_RESULT ? jobsOf(entry.details) : [];
 	if (jobs.length > 0) return asyncResult(entry, text, jobs, images) ?? [entry];
+	const reports = entry.customType === ASYNC_NOTIFY ? reportsOf(entry.details) : [];
+	if (reports.length > 0) return [asyncNotify(entry, text, reports, images)];
 	const body = unwrapNotice(text);
 	if (body === null) return [entry];
 	return [{ ...entry, content: images.length > 0 ? [{ type: "text", text: body }, ...images] : body }];
@@ -171,6 +185,63 @@ function jobsOf(details: unknown): JobDetails[] {
 	return details.jobs.filter(
 		(job): job is JobDetails => typeof job === "object" && job !== null && typeof job.jobId === "string",
 	);
+}
+
+function reportsOf(details: unknown): NotifyReport[] {
+	if (typeof details !== "object" || details === null || !("reports" in details) || !Array.isArray(details.reports))
+		return [];
+	return details.reports.filter(
+		(report): report is NotifyReport =>
+			typeof report === "object" &&
+			report !== null &&
+			typeof report.id === "string" &&
+			typeof report.pattern === "string" &&
+			Array.isArray(report.lines),
+	);
+}
+
+/**
+ * The notice as Markdown built from `details`: the text is written for the model, and its regex and output lines
+ * (`\[`, `*`, `_`, `<…>`) would otherwise render as Markdown and math. A job's command only appears in the text.
+ */
+function asyncNotify(
+	entry: CustomEntry,
+	text: string,
+	reports: readonly NotifyReport[],
+	images: readonly ImageContent[],
+): CustomEntry {
+	const body = reports
+		.map(report => {
+			const name = report.id.replace(/[\\`*_[\]<>]/g, "\\$&");
+			const head = [`**${name}**`, report.type, report.running ? "running" : "ended"].join(" · ");
+			const command = report.type === "job" ? notifyCommand(text, report.id) : undefined;
+			const parts = [head];
+			if (command !== undefined) parts.push(inlineCode(command));
+			parts.push(`matched ${inlineCode(`/${report.pattern}/`)}`);
+			if (report.lines.length > 0) parts.push(fence(report.lines.join("\n")));
+			if (report.omitted > 0)
+				parts.push(`_… plus ${report.omitted} not shown; full output at ${inlineCode(`proc://${report.id}`)}_`);
+			if (report.stopped) parts.push("_Matched too often: later matches are not reported._");
+			return parts.join("\n\n");
+		})
+		.join("\n\n---\n\n");
+	const service = reports.every(report => report.type === "service");
+	const chip =
+		reports.length > 1 ? `${reports.length} output notices` : service ? "service output" : "background job output";
+	return { ...entry, customType: chip, content: images.length > 0 ? [{ type: "text", text: body }, ...images] : body };
+}
+
+/** A job's command as the notice names it: `Background job <id> (<command>) is still running. …`, first line only. */
+function notifyCommand(text: string, id: string): string | undefined {
+	const start = text.indexOf(`Background job ${id} (`);
+	if (start === -1) return undefined;
+	const from = start + `Background job ${id} (`.length;
+	// The command may hold `) `; the sentence after it may not.
+	const end = text.slice(from).search(/\) (is still running|has since ended)\. Its output matched \//);
+	if (end === -1) return undefined;
+	const command = text.slice(from, from + end);
+	const [first, ...more] = command.split("\n");
+	return more.length > 0 ? `${first} …` : first;
 }
 
 /**
