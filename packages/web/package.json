@@ -25,6 +25,7 @@
 		"@xterm/xterm": "6.0.0",
 		"katex": "catalog:",
 		"lucide-react": "catalog:",
+		"mermaid": "12.4.1",
 		"react": "catalog:",
 		"react-dom": "catalog:"
 	},
