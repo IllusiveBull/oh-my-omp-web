@@ -100,7 +100,15 @@ describe("Antigravity web UI", () => {
 			await mounted.click(".side-new-button");
 			await mounted.until(() => sent.length > 0);
 			expect(sent).toEqual([
-				{ machine: "m1", request: { t: "session.create", cwd: "/p/app", backend: "antigravity" } },
+				{
+					machine: "m1",
+					request: {
+						t: "session.create",
+						cwd: "/p/app",
+						backend: "antigravity",
+						creationId: expect.any(String),
+					},
+				},
 			]);
 		} finally {
 			await mounted.unmount();
@@ -154,7 +162,6 @@ describe("Antigravity web UI", () => {
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={next => {
 					relocated.push({ id: next.id, draft: next.draft, backend: next.backend });
 				}}
@@ -176,11 +183,13 @@ describe("Antigravity web UI", () => {
 				() => mounted.query('[data-testid="fresh-backend-switch"]')?.hasAttribute("disabled") ?? false,
 			);
 			expect(mounted.query('[data-testid="fresh-backend-switch"]')?.textContent).toBe("switching to agy…");
+			// Typing goes on while the other agent starts: the draft carried over is the one at the move's end.
+			await mounted.act(async () => store.setDraft("keep my draft, edited"));
 			created.resolve();
 			await mounted.until(() => relocated.length > 0);
 			expect(requests).toContainEqual({ t: "session.create", cwd: "/p/app", backend: "antigravity" });
 			expect(requests).toContainEqual({ t: "session.close", sessionId: "omp-1" });
-			expect(relocated).toEqual([{ id: "agy-2", draft: "keep my draft", backend: "antigravity" }]);
+			expect(relocated).toEqual([{ id: "agy-2", draft: "keep my draft, edited", backend: "antigravity" }]);
 		} finally {
 			await mounted.unmount();
 		}
@@ -239,7 +248,6 @@ describe("Antigravity web UI", () => {
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={noop}
 				handoffs={[]}
 				onSwitch={() => {
@@ -668,7 +676,6 @@ describe("Antigravity web UI", () => {
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={noop}
 				handoffs={[]}
 				onSwitch={noop}

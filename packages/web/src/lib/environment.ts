@@ -111,25 +111,6 @@ export function withWorktree(machine: MachineSummary | undefined, target: Select
 	return { machine: target.machine, project: project ? target.project : "", worktree };
 }
 
-/**
- * Where "New session" starts: the focused project, else the project of the most recently active session in a
- * registered project, else the machine's only project; at the selection's worktree when that project has it, else its
- * main one.
- */
-export function startSelection(
-	machine: MachineSummary | undefined,
-	selection: Selection,
-	sessions: readonly GatewaySessionInfo[],
-): Selection {
-	let recent: GatewaySessionInfo | undefined;
-	for (const s of sessions)
-		if (s.projectRoot && findProject(machine, s.projectRoot) && s.modifiedAt > (recent?.modifiedAt ?? -1)) recent = s;
-	return withWorktree(machine, {
-		...selection,
-		project: selection.project || recent?.projectRoot || defaultProject(machine),
-	});
-}
-
 export type NewSessionTarget = { ok: true; cwd: string } | { ok: false; reason: string };
 
 /** Where "New session" would create one, or why it cannot. */

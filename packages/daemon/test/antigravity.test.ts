@@ -1536,13 +1536,13 @@ describe("Antigravity transcripts, discovery, StoredSession and SessionManager",
 		await manager.closeAll();
 	});
 
-	test("empty Antigravity sessions are never persisted to the registry and at most one empty hosted session is kept", async () => {
+	test("empty Antigravity sessions coexist without being persisted to the registry", async () => {
 		const dir = tempDir("agy-empty-");
 		const repoA = join(dir, "repo-a");
 		const repoB = join(dir, "repo-b");
 		mkdirSync(repoA, { recursive: true });
 		mkdirSync(repoB, { recursive: true });
-		const agyBin = writeFakeAgy(dir, { uniqueSessionIds: true });
+		writeFakeAgy(dir, { uniqueSessionIds: true });
 		const registryFile = join(dir, "agy-registry.json");
 		const registry = new AntigravitySessionRegistry(registryFile);
 		// Pre-existing legacy empty record in the registry (no messages, no preview) should be ignored on scan.
@@ -1555,7 +1555,7 @@ describe("Antigravity transcripts, discovery, StoredSession and SessionManager",
 			resolveCwd: async cwd => cwd,
 			probeLeases: async () => ({ held: new Set(), unknown: new Set() }),
 			antigravity: {
-				binary: { path: agyBin, args: ["acp"], version: "1.2.3" },
+				binary: { path: process.execPath, args: [join(dir, "fake-agy.ts"), "acp"], version: "1.2.3" },
 				sessionDir: join(dir, "no-brain"),
 				registry,
 			},
@@ -1569,16 +1569,15 @@ describe("Antigravity transcripts, discovery, StoredSession and SessionManager",
 			expect(registry.get(first.id)).toBeUndefined();
 			expect(manager.list().map(s => s.id)).toEqual([first.id]);
 
-			// Clicking "New session" again in the same cwd & backend reuses the single empty session.
-			const reused = await manager.create(repoA, undefined, "antigravity");
-			expect(reused).toBe(first);
-			expect(manager.list().map(s => s.id)).toEqual([first.id]);
-
-			// Creating an empty session in another cwd replaces the previous untouched empty session.
 			const second = await manager.create(repoB, undefined, "antigravity");
-			expect(second).not.toBe(first);
 			expect(second.info.cwd).toBe(repoB);
-			expect(manager.list().map(s => ({ id: s.id, cwd: s.cwd }))).toEqual([{ id: second.id, cwd: repoB }]);
+			expect(
+				manager
+					.list()
+					.map(s => s.id)
+					.sort(),
+			).toEqual([first.id, second.id].sort());
+			await manager.close(first.id);
 
 			// Closing an untouched empty Antigravity session removes it completely (nothing left in stored sessions).
 			await manager.close(second.id);

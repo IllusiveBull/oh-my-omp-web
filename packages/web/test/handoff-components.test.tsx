@@ -701,7 +701,6 @@ describe("SessionView: moved sessions, the banner and the switch action", () => 
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={noop}
 				onSwitch={callbacks.onSwitch ?? noop}
 				onOpenHandoff={callbacks.onOpenHandoff ?? noop}
