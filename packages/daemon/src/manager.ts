@@ -147,6 +147,8 @@ export class SessionManager {
 	readonly #owned: OwnedSessions;
 	/** Session ids an environment switch is working on, by operation id: clients may not drive them meanwhile. */
 	readonly #reserved = new Map<string, Set<string>>();
+	/** One promise per user action, from dispatch until failure or unhosting. */
+	readonly #creating = new Map<string, Promise<HostedSession>>();
 	readonly #hostedListeners = new Set<(session: HostedSession) => void>();
 	readonly #changeListeners = new Set<() => void>();
 	readonly #replacedListeners = new Set<(ids: string[]) => void>();
@@ -332,7 +334,10 @@ export class SessionManager {
 							files: conversation.files,
 							aliases: aliasesOf(session.info, conversation),
 						}
-					: { ...session.info, aliases: aliasesOf(session.info, undefined) },
+					: {
+							...session.info,
+							aliases: aliasesOf(session.info, undefined),
+						},
 			);
 			if (conversation) covered.add(conversation.id);
 		}
@@ -456,42 +461,25 @@ export class SessionManager {
 	}
 
 	/**
-	 * Starts a fresh session in `cwd`, keeping at most one empty hosted session at a time:
-	 * an existing empty session in the same directory and backend (when no explicit model override is requested)
-	 * is reused directly; otherwise a new one is spawned first and any other untouched empty sessions are closed.
+	 * Even an empty session may have a client-side draft. Only retries of the same creation may reuse it.
 	 */
-	async create(
+	create(
 		cwd: string,
 		model?: string,
 		backend?: SessionBackend,
 		permissionMode?: PermissionMode,
+		creationId?: string,
 	): Promise<HostedSession> {
-		const resolvedCwd = await this.options.resolveCwd(cwd);
-		const requestedBackend: SessionBackend = backend ?? "omp";
-		if (!model) {
-			const empty = [...this.#hosted.values()].filter(s => s.isEmpty && !this.isReserved(s.id));
-			const reusable = empty.find(s => s.info.cwd === resolvedCwd && s.backend === requestedBackend);
-			if (reusable) {
-				if (requestedBackend === "antigravity" && permissionMode) {
-					await reusable.setPermissionMode(permissionMode).catch(() => {});
-				}
-				await this.#closeOtherEmpty(reusable.id);
-				return reusable;
-			}
-		}
-		const session = await this.#spawn({ cwd: resolvedCwd, model, backend, permissionMode }, [], true);
-		await this.#closeOtherEmpty(session.id);
-		return session;
-	}
-
-	async #closeOtherEmpty(keepId: string): Promise<void> {
-		const staleIds: string[] = [];
-		for (const other of this.#hosted.values()) {
-			if (other.id !== keepId && other.isEmpty && !this.isReserved(other.id)) staleIds.push(other.id);
-		}
-		for (const id of staleIds) {
-			await this.close(id).catch(() => {});
-		}
+		const spec = { cwd, model, backend, permissionMode };
+		if (creationId === undefined) return this.#spawn(spec);
+		const existing = this.#creating.get(creationId);
+		if (existing) return existing;
+		const pending = this.#spawn(spec, [], false, creationId).catch(error => {
+			this.#creating.delete(creationId);
+			throw error;
+		});
+		this.#creating.set(creationId, pending);
+		return pending;
 	}
 
 	/**
@@ -510,7 +498,7 @@ export class SessionManager {
 		if (existing && existing.info.phase !== "closed") return existing;
 		if (existing) {
 			// #spawn returns the hosted session with the resumed id, so the dead one must be gone first.
-			this.#hosted.delete(existing.id);
+			this.#unhost(existing.id);
 			await existing.close().catch(() => {});
 			this.#changed();
 			if (!conversation) {
@@ -619,7 +607,12 @@ export class SessionManager {
 		await this.refresh();
 	}
 
-	async #spawn(requested: SessionSpec, replaces: string[] = [], cwdAlreadyResolved = false): Promise<HostedSession> {
+	async #spawn(
+		requested: SessionSpec,
+		replaces: string[] = [],
+		cwdAlreadyResolved = false,
+		creationId?: string,
+	): Promise<HostedSession> {
 		const spec = cwdAlreadyResolved ? requested : { ...requested, cwd: await this.options.resolveCwd(requested.cwd) };
 		const info = await stat(spec.cwd).catch(() => null);
 		if (!info?.isDirectory()) throw new Error(`cwd is not a directory: ${spec.cwd}`);
@@ -647,8 +640,10 @@ export class SessionManager {
 		if (existing) {
 			// omp opened a session this daemon already hosts (e.g. a resume that resolved to the same newest copy).
 			await session.close();
+			if (creationId !== undefined) throw new Error("New session returned an already hosted session id");
 			return existing;
 		}
+		if (creationId !== undefined) session.info.creationId = creationId;
 		this.#hosted.set(session.id, session);
 		this.#owned.add(session.id);
 		for (const id of replaces) this.#stored.delete(id);
@@ -746,10 +741,7 @@ export class SessionManager {
 		return this.#spawn({ cwd, fork: file });
 	}
 
-	/**
-	 * Starts a new hosted session in `cwd` for an environment switch whose source had no conversation yet. Unlike
-	 * {@link create} it neither reuses nor closes other empty sessions: the switch reserves exactly the one it started.
-	 */
+	/** Starts a new hosted session for an environment switch whose source had no conversation yet. */
 	async startFresh(cwd: string): Promise<HostedSession> {
 		return this.#spawn({ cwd });
 	}
@@ -815,7 +807,7 @@ export class SessionManager {
 		if (!session) throw new Error(`unknown session: ${id}`);
 		await session.close(null);
 		await this.refresh().catch(() => {});
-		this.#hosted.delete(id);
+		this.#unhost(id);
 		this.#changed();
 		const ids = [id, session.info.sessionId];
 		// Nothing on disk takes over (a session that never wrote its file): its viewers learn it ended.
@@ -859,7 +851,7 @@ export class SessionManager {
 
 		if (hosted) {
 			await hosted.close(null);
-			this.#hosted.delete(hosted.id);
+			this.#unhost(hosted.id);
 			if (!isAntigravity && hosted.info.file) filePaths.add(hosted.info.file);
 		}
 
@@ -901,5 +893,12 @@ export class SessionManager {
 		this.#poll = null;
 		await Promise.all([...this.#hosted.values()].map(s => s.close().catch(() => {})));
 		this.#hosted.clear();
+		this.#creating.clear();
+	}
+
+	#unhost(id: string): void {
+		const creationId = this.#hosted.get(id)?.info.creationId;
+		if (creationId !== undefined) this.#creating.delete(creationId);
+		this.#hosted.delete(id);
 	}
 }

@@ -60,7 +60,6 @@ async function open(scene: Scene): Promise<{ view: Mounted; client: DaemonClient
 			dockSlot={null}
 			toolbar={() => null}
 			machineSessions={[]}
-			relocationTarget={null}
 			onRelocate={() => {}}
 			handoffs={[]}
 			onSwitch={() => {}}
@@ -204,7 +203,6 @@ test("composer text survives leaving the view, stays session-local, and clears o
 			dockSlot={null}
 			toolbar={() => null}
 			machineSessions={[]}
-			relocationTarget={null}
 			onRelocate={() => {}}
 			handoffs={[]}
 			onSwitch={() => {}}
@@ -281,7 +279,6 @@ describe("omp's terminal-only builtins run as omp-web's own actions", () => {
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={() => {}}
 				handoffs={[]}
 				onSwitch={() => {}}
@@ -300,7 +297,7 @@ describe("omp's terminal-only builtins run as omp-web's own actions", () => {
 		return { sent: client.requests, calls, draft };
 	}
 
-	test("/new starts a session as the sidebar does, without prompting omp", async () => {
+	test("/new requests a session in the current chat without prompting omp", async () => {
 		expect(await run("/new")).toEqual({ sent: [], calls: ["new"], draft: "" });
 	});
 
@@ -393,9 +390,6 @@ describe("SessionView of a fresh session moving to another project or worktree",
 		view: Mounted;
 		client: RecordingClient;
 		moved: Relocation[];
-		choose(target: Selection): Promise<void>;
-		/** Lets a sidebar choice stand long enough for the view to act on it. */
-		settle(): Promise<void>;
 	}> {
 		const client = new RecordingClient("ws://x/ws");
 		client.store("m1", "a").applySnapshot(
@@ -408,7 +402,7 @@ describe("SessionView of a fresh session moving to another project or worktree",
 			}),
 		);
 		const moved: Relocation[] = [];
-		const render = (target: Selection | null) => (
+		const view = await dom.mount(
 			<SessionView
 				client={client}
 				machine="m1"
@@ -420,23 +414,24 @@ describe("SessionView of a fresh session moving to another project or worktree",
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={target}
 				onRelocate={next => moved.push(next)}
 				handoffs={[]}
 				onSwitch={() => {}}
 				onOpenHandoff={() => {}}
 				onNewSession={async () => null}
 				onShowDock={() => {}}
-			/>
+			/>,
 		);
-		const view = await dom.mount(render(null));
-		return {
-			view,
-			client,
-			moved,
-			choose: target => view.rerender(render(target)),
-			settle: () => view.act(() => Bun.sleep(350)),
-		};
+		return { view, client, moved };
+	}
+	/** Picks the `/wt/x` worktree with its create held; resolves once the view shows the move starting. */
+	async function holdWorktreeMove(view: Mounted, client: RecordingClient): Promise<() => void> {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		client.hold = promise;
+		await view.click(".status-line .chip--button[title='Worktree and branch']");
+		await view.click(".chip-option[data-worktree='/wt/x']");
+		await view.until(() => view.query(".status-line .status-chip--switching") !== null);
+		return resolve;
 	}
 
 	test("before its first message the status line holds the project and worktree chips instead of the path", async () => {
@@ -508,69 +503,64 @@ describe("SessionView of a fresh session moving to another project or worktree",
 		await view.unmount();
 	});
 
-	test("a sidebar project choice relocates the fresh session and preserves its draft", async () => {
-		const { view, client, moved, choose, settle } = await mount({});
-		await view.type("textarea[name=message]", "keep this draft");
-		await choose({ machine: "m1", project: "/p/solo", worktree: "/p/solo" });
-		await settle();
-		await view.until(() => moved.length > 0);
-		expect(client.requests).toEqual([
-			{ t: "session.create", cwd: "/p/solo", model: "anthropic/claude-sonnet-4-5:high" },
-			{ t: "session.close", sessionId: "a" },
-		]);
-		expect(moved[0]).toMatchObject({
-			target: { machine: "m1", project: "/p/solo", worktree: "/p/solo" },
-			draft: "keep this draft",
-		});
-		await view.unmount();
-	});
-
-	test("a sidebar machine choice creates on the target machine even when its worktree path is identical", async () => {
-		const { view, client, moved, choose, settle } = await mount({});
-		await choose({ machine: "m2", project: "/p/app", worktree: "/p/app" });
-		await settle();
-		await view.until(() => moved.length > 0);
-		expect(client.machines).toEqual(["m2", "m1"]);
-		expect(moved[0]!.target).toEqual({ machine: "m2", project: "/p/app", worktree: "/p/app" });
-		await view.unmount();
-	});
-
-	test("flipping machines in the sidebar and back starts no session and stays here", async () => {
-		const { view, client, moved, choose, settle } = await mount({});
-		await choose({ machine: "m2", project: "/p/app", worktree: "/p/app" });
-		await choose({ machine: "m1", project: "/p/app", worktree: "/p/app" });
-		await settle();
-		expect(client.requests).toEqual([]);
-		expect(moved).toEqual([]);
-		await view.unmount();
-	});
-
-	test("a sidebar move still being created when the choice changes back is closed, not followed", async () => {
-		const { view, client, moved, choose, settle } = await mount({});
-		const { promise, resolve: release } = Promise.withResolvers<void>();
-		client.hold = promise;
-		await choose({ machine: "m2", project: "/p/app", worktree: "/p/app" });
-		await settle();
-		await view.until(() => client.requests.length > 0);
-		await choose({ machine: "m1", project: "/p/app", worktree: "/p/app" });
+	test("a move carries the draft and attachments as they are when the new session is ready, not when it started", async () => {
+		const { view, client, moved } = await mount({});
+		await view.type("textarea[name=message]", "first words");
+		const release = await holdWorktreeMove(view, client);
+		const attachments: DraftAttachments = {
+			images: [],
+			pastes: [{ n: 1, marker: "[Paste #1, 3 chars]", expansion: "abc" }],
+		};
+		await view.act(() => client.store("m1", "a").setDraft("first words and more [Paste #1, 3 chars]", attachments));
 		release();
-		await view.until(() => client.requests.length > 1);
-		expect(client.requests[1]).toEqual({ t: "session.close", sessionId: "new1" });
-		expect(client.machines).toEqual(["m2", "m2"]);
-		await settle();
+		await view.until(() => moved.length > 0);
+		expect(moved[0]!.draft).toBe("first words and more [Paste #1, 3 chars]");
+		expect(moved[0]!.attachments).toEqual(attachments);
+		await view.unmount();
+	});
+
+	test("sending from the composer while a move starts keeps this session and closes the new one", async () => {
+		const { view, client, moved } = await mount({});
+		const release = await holdWorktreeMove(view, client);
+		await view.type("textarea[name=message]", "never mind, do it here");
+		await view.click(".composer .btn--primary");
+		expect(view.query(".status-line .status-chip--switching")).toBeNull();
+		release();
+		await view.until(() => client.requests.some(r => r.t === "session.close"));
+		expect(client.requests.filter(r => r.t === "session.close")).toEqual([{ t: "session.close", sessionId: "new1" }]);
+		await view.act(() => Bun.sleep(0));
 		expect(moved).toEqual([]);
 		await view.unmount();
 	});
 
-	test("sidebar choices never relocate sessions with messages or active work", async () => {
-		for (const options of [{ entries: true }, { working: true }]) {
-			const { view, client, moved, choose, settle } = await mount(options);
-			await choose({ machine: "m1", project: "/p/solo", worktree: "/p/solo" });
-			await settle();
-			expect(client.requests).toEqual([]);
-			expect(moved).toEqual([]);
-			await view.unmount();
-		}
+	test("a session that got a message while the move started stays, and the new one is closed", async () => {
+		const { view, client, moved } = await mount({});
+		const release = await holdWorktreeMove(view, client);
+		await view.act(() =>
+			client
+				.store("m1", "a")
+				.applySnapshot(
+					6,
+					"e",
+					emptySnapshot({ entries: [userEntry("e1", "from the terminal")], status: status() }),
+				),
+		);
+		release();
+		await view.until(() => client.requests.some(r => r.t === "session.close"));
+		expect(client.requests.filter(r => r.t === "session.close")).toEqual([{ t: "session.close", sessionId: "new1" }]);
+		await view.act(() => Bun.sleep(0));
+		expect(moved).toEqual([]);
+		await view.unmount();
+	});
+
+	test("leaving the view while a move starts closes the new session and moves nowhere", async () => {
+		const { view, client, moved } = await mount({});
+		const release = await holdWorktreeMove(view, client);
+		await view.unmount();
+		release();
+		for (let i = 0; i < 10 && client.requests.length < 2; i++) await Bun.sleep(0);
+		expect(client.requests.slice(1)).toEqual([{ t: "session.close", sessionId: "new1" }]);
+		expect(moved).toEqual([]);
 	});
 
 	test("choosing the worktree it is already in changes nothing", async () => {
@@ -681,7 +671,6 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 			dockSlot={null}
 			toolbar={() => null}
 			machineSessions={[]}
-			relocationTarget={null}
 			onRelocate={() => {}}
 			handoffs={[]}
 			onSwitch={() => {}}
@@ -731,7 +720,6 @@ describe("SessionView when a session is unavailable (lost)", () => {
 				dockSlot={null}
 				toolbar={() => null}
 				machineSessions={[]}
-				relocationTarget={null}
 				onRelocate={() => {}}
 				handoffs={[]}
 				onSwitch={() => {}}

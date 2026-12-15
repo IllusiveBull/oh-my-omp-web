@@ -10,6 +10,8 @@ import {
 	type FormEvent,
 	memo,
 	type ReactNode,
+	type Ref,
+	useImperativeHandle,
 	type UIEvent,
 	useCallback,
 	useEffect,
@@ -19,7 +21,7 @@ import {
 } from "react";
 import { useModalFocus } from "../hooks/use-modal-focus";
 import { ackedSessionId } from "../lib/ack";
-import { loadPermissionModePreference, startSession } from "../lib/new-session";
+import { useSessionCreation } from "../hooks/use-session-creation";
 import type { Tone } from "../lib/accounts";
 import {
 	basename,
@@ -27,7 +29,7 @@ import {
 	newSessionTarget,
 	type Selection,
 	scopeSessions,
-	startSelection,
+	worktreeLabel,
 } from "../lib/environment";
 import type { SessionRef } from "../lib/route";
 import { environmentLabel, listedSessions } from "../lib/handoff";
@@ -43,7 +45,11 @@ import { NotificationBell } from "./notification-settings";
 import { ThemeToggle } from "./theme-toggle";
 import { IconButton } from "./ui/icon-button";
 
+export type NewSessionCommand = (backend?: SessionBackend) => Promise<string | null>;
+
 interface Props {
+	commandRef?: Ref<NewSessionCommand>;
+	confirmTarget?: boolean;
 	client: DaemonClient;
 	machines: readonly MachineSummary[];
 	sessions: Readonly<Record<string, readonly GatewaySessionInfo[]>>;
@@ -56,7 +62,7 @@ interface Props {
 	accounts: { open: boolean; attention: Tone; onToggle(): void };
 	/** Reopens the dialog of an environment switch (the "switching…" badge). */
 	onOpenHandoff(id: string): void;
-	/** Preferred backend for New session (only active when the selected machine supports Antigravity). */
+	/** If unavailable, require an explicit choice of omp instead. */
 	backend?: SessionBackend;
 }
 
@@ -440,6 +446,8 @@ const SessionRow = memo(function SessionRow({
 });
 
 export function SessionList({
+	commandRef,
+	confirmTarget,
 	client,
 	machines,
 	sessions,
@@ -459,8 +467,16 @@ export function SessionList({
 		setQuery("");
 	};
 	const [notice, setNotice] = useState<{ text: string; needsAuth?: boolean } | null>(null);
-	// The folder a session is being started in; its placeholder row leads the list until omp answers.
-	const [starting, setStarting] = useState<string | null>(null);
+	const creation = useSessionCreation(
+		client,
+		sessions,
+		selection,
+		selected,
+		accounts.open,
+		query,
+		searching,
+		onSelect,
+	);
 	// Sessions with an action in flight (closing/resuming/deleting): each keeps its row, marked, while the rest stays usable.
 	const [pending, setPending] = useState<ReadonlyMap<string, PendingAction>>(() => new Map());
 	// Confirmation popups for permanent delete and unowned-session takeover.
@@ -488,32 +504,60 @@ export function SessionList({
 	const machine = machines.find(m => m.id === selection.machine);
 	const offline = machine?.online === false;
 	const agyAvailable = machine?.antigravity?.available === true;
-	const activeBackend: SessionBackend = agyAvailable ? preferredBackend : "omp";
+	const confirmBackend = preferredBackend === "antigravity" && !agyAvailable;
+	const activeBackend = confirmBackend ? "omp" : preferredBackend;
 	const machineSessions = machine ? (sessions[machine.id] ?? NO_SESSIONS) : NO_SESSIONS;
 	const known = useMemo(() => (machine ? listedSessions(machineSessions) : NO_SESSIONS), [machine, machineSessions]);
 	// The list follows the focused project; every worktree of it.
 	const scoped = useMemo(() => scopeSessions(known, selection.project, ""), [known, selection.project]);
-	// "New session" starts at once, as omp does; the session's status line moves it to another project or worktree
-	// until its first message.
-	const start = startSelection(machine, selection, known);
-	const target = newSessionTarget(machine, start);
-
-	const create = async (): Promise<void> => {
-		if (!machine || !target.ok) return;
-		const from = selected;
-		setStarting(target.cwd);
+	const choices = useMemo(() => {
+		const options =
+			machine?.projects.flatMap(project =>
+				selection.project && selection.project !== project.root
+					? []
+					: project.worktrees
+							.filter(w => !selection.worktree || selection.worktree === w.path)
+							.map(worktree => ({ project, worktree })),
+			) ?? [];
+		if (options.length > 1) {
+			const recent = new Map<string, number>();
+			for (const s of known) {
+				if (!s.worktreeRoot) continue;
+				const score = selected?.machine === machine?.id && selected?.id === s.id ? Infinity : s.modifiedAt;
+				recent.set(s.worktreeRoot, Math.max(score, recent.get(s.worktreeRoot) ?? 0));
+			}
+			options.sort((a, b) => (recent.get(b.worktree.path) ?? 0) - (recent.get(a.worktree.path) ?? 0));
+		}
+		return options;
+	}, [machine, selection.project, selection.worktree, known, selected?.machine, selected?.id]);
+	const choice = choices[0];
+	const target = newSessionTarget(
+		machine,
+		choice
+			? { machine: selection.machine, project: choice.project.root, worktree: choice.worktree.path }
+			: { ...selection, worktree: "" },
+	);
+	const reason = target.ok ? null : target.reason;
+	const busy = !!machine && target.ok && creation.busy(machine.id, target.cwd, activeBackend);
+	const create = (cwd: string): void => {
+		if (!machine || reason) return;
 		setNotice(null);
-		const permMode =
-			activeBackend === "antigravity"
-				? loadPermissionModePreference(typeof localStorage === "undefined" ? undefined : localStorage)
-				: undefined;
-		const started = await startSession(client, machine.id, target.cwd, activeBackend, permMode);
-		setStarting(null);
-		if (!started.ok) setNotice({ text: started.error, needsAuth: started.code === "auth_required" });
-		// A session opened while this one started stays open; the new one waits in the list.
-		else if (current.current?.machine === from?.machine && current.current?.id === from?.id)
-			onSelect({ machine: machine.id, id: started.id });
+		void creation.create(machine, cwd, activeBackend);
 	};
+	useImperativeHandle(commandRef, () => async override => {
+		const host = machines.find(m => m.id === selected?.machine);
+		const source = selected && sessions[selected.machine]?.find(s => s.id === selected.id);
+		if (!host || !source) return "Session location unavailable.";
+		if (!host.online) return `${host.name} is offline.`;
+		const cwd = source.worktreeRoot;
+		if (!cwd || !host.projects.some(p => p.root === source.projectRoot && p.worktrees.some(w => w.path === cwd)))
+			return "This worktree is unavailable.";
+		const backend = override ?? source.backend ?? "omp";
+		if (backend === "antigravity" && !host.antigravity?.available)
+			return `Antigravity (agy) is not available on ${host.name}.`;
+		return creation.create(host, cwd, backend, true);
+	});
+	const error = notice ?? creation.failure;
 	const revision = useMemo(
 		() => `${known.length}:${known.reduce((newest, s) => Math.max(newest, s.modifiedAt), 0)}`,
 		[known],
@@ -752,26 +796,61 @@ export function SessionList({
 						aria-expanded={searching}
 						onClick={() => (searching ? closeSearch() : setSearching(true))}
 					/>
-					<IconButton
-						icon={SquarePen}
-						label="New session"
-						className="side-new-button"
-						disabled={starting !== null || !target.ok}
-						aria-busy={starting !== null || undefined}
-						title={
-							starting !== null
-								? activeBackend === "antigravity"
-									? "Starting Antigravity…"
-									: "Starting omp…"
-								: target.ok
-									? `New ${activeBackend === "antigravity" ? "Antigravity " : ""}session in ${displayPath(target.cwd, machine)}`
-									: target.reason
-						}
-						onClick={() => void create()}
-					/>
+					{machine && !reason && (choices.length > 1 || confirmTarget || confirmBackend) ? (
+						<ChipMenu
+							key={`${machine.id}:${selection.project}`}
+							buttonClass="icon-btn side-new-button"
+							ariaLabel="New session"
+							title="Choose where to start a session"
+							label={<SquarePen size={16} aria-hidden="true" />}
+							onOpen={creation.leave}
+						>
+							{close => (
+								<div className="chip-list" role="menu" aria-label="New session in">
+									{confirmBackend && (
+										<div className="chip-group">Antigravity unavailable · Start with omp</div>
+									)}
+									{choices.map(({ project, worktree }) => (
+										<button
+											type="button"
+											role="menuitem"
+											className="chip-option"
+											key={worktree.path}
+											data-worktree={worktree.path}
+											title={displayPath(worktree.path, machine)}
+											disabled={creation.busy(machine.id, worktree.path, activeBackend)}
+											onClick={() => {
+												close();
+												create(worktree.path);
+											}}
+										>
+											{project.name} · {worktreeLabel(worktree, machine)}
+										</button>
+									))}
+								</div>
+							)}
+						</ChipMenu>
+					) : (
+						<IconButton
+							icon={SquarePen}
+							label="New session"
+							className="side-new-button"
+							disabled={busy || !!reason}
+							aria-busy={busy || undefined}
+							title={
+								reason ??
+								(busy
+									? `Starting ${activeBackend === "antigravity" ? "Antigravity" : "omp"}…`
+									: target.ok
+										? `New ${activeBackend === "antigravity" ? "Antigravity " : ""}session in ${displayPath(target.cwd, machine)}`
+										: target.reason)
+							}
+							onClick={() => target.ok && create(target.cwd)}
+						/>
+					)}
 				</span>
 			</div>
-			{!target.ok && machine?.online && <div className="side-new-hint">{target.reason}</div>}
+			{reason && machine?.online && <div className="side-new-hint">{reason}</div>}
 			{searching && (
 				<label className="side-search">
 					<Search size={14} aria-hidden="true" />
@@ -799,16 +878,23 @@ export function SessionList({
 				</div>
 			)}
 			<ul className="side-list" onScroll={onListScroll}>
-				{machine && starting !== null && (
-					<li className="side-item side-item--starting" aria-busy="true" data-testid="session-starting">
-						<span className="side-pick">
+				{creation.starting.map(start => (
+					<li
+						key={start.creationId}
+						className="side-item side-item--starting"
+						aria-busy="true"
+						data-testid="session-starting"
+					>
+						<span className="side-pick" title={`${start.machine.name} · ${start.cwd}`}>
 							<span className="dot dot--starting" aria-label={DOT_LABEL.starting} />
-							<span className="side-name">New session</span>
-							<span className="side-sub">{displayPath(starting, machine)}</span>
+							<span className="side-name">New session · {start.backend === "antigravity" ? "agy" : "omp"}</span>
+							<span className="side-sub">
+								{start.machine.name} · {displayPath(start.cwd, start.machine)}
+							</span>
 						</span>
 						<span className="side-pending">starting…</span>
 					</li>
-				)}
+				))}
 				{machine &&
 					visible.map(s => {
 						const rowKey = `${machine.id}:${s.id}`;
@@ -847,14 +933,25 @@ export function SessionList({
 						</button>
 					</li>
 				)}
-				{shown.length === 0 && starting === null && (
+				{shown.length === 0 && creation.starting.length === 0 && (
 					<li className="side-none">{scoped.length === 0 ? "No sessions" : "No match"}</li>
 				)}
 			</ul>
-			{notice && (
+			{error && (
 				<div className="form-error" role="alert">
-					<span>{notice.text}</span>
-					{notice.needsAuth && !accounts.open && (
+					<span>{error.text}</span>
+					{!notice &&
+						creation.failure &&
+						!error.needsAuth &&
+						machine?.online &&
+						creation.failure.machine === machine.id &&
+						creation.failure.backend === activeBackend &&
+						choices.some(c => c.worktree.path === creation.failure?.cwd) && (
+							<button type="button" className="btn btn--small" onClick={() => create(creation.failure!.cwd)}>
+								Retry
+							</button>
+						)}
+					{error.needsAuth && !accounts.open && (
 						<>
 							{" "}
 							<button type="button" className="btn btn--small" onClick={accounts.onToggle}>

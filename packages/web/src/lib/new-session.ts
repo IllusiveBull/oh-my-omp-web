@@ -48,12 +48,14 @@ export async function startSession(
 	client: DaemonClient,
 	machine: string,
 	cwd: string,
+	creationId: string,
 	backend?: SessionBackend,
 	permissionMode?: PermissionMode,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string; code?: AckErrorCode }> {
 	const ack = await client.request(machine, {
 		t: "session.create",
 		cwd,
+		creationId,
 		...(backend && backend !== "omp" ? { backend } : {}),
 		...(backend === "antigravity" && permissionMode ? { permissionMode } : {}),
 	});

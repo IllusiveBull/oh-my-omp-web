@@ -10,6 +10,7 @@ describe("parseClientMessage", () => {
 			{ t: "session.create", reqId: "1", cwd: "/x", backend: "antigravity" },
 			{ t: "session.create", reqId: "1", cwd: "/x", backend: "antigravity", permissionMode: "auto" },
 			{ t: "session.create", reqId: "1", cwd: "/x", model: "antigravity/gemini-2.5-pro", backend: "antigravity" },
+			{ t: "session.create", reqId: "1", cwd: "/x", creationId: "c-1" },
 			{ t: "session.set_mode", reqId: "1", sessionId: "s", mode: "auto" },
 			{ t: "session.set_permission_mode", reqId: "1", sessionId: "s", mode: "edits" },
 			{ t: "session.close", reqId: "1", sessionId: "s" },
@@ -105,6 +106,8 @@ describe("parseClientMessage", () => {
 			[{ t: "subscribe", reqId: "1", sessionId: "s", lastSeq: 1, epoch: 5 }, /epoch/],
 			[{ t: "session.resume", reqId: "1", sessionId: "s", confirm: "yes" }, /confirm/],
 			[{ t: "session.create", reqId: "1", cwd: "/x", backend: "other" }, /backend/],
+			[{ t: "session.create", reqId: "1", cwd: "/x", creationId: 7 }, /creationId/],
+			[{ t: "session.create", reqId: "1", cwd: "/x", creationId: " " }, /creationId/],
 			[
 				{ t: "session.create", reqId: "1", cwd: "/x", backend: "antigravity", permissionMode: "yolo" },
 				/permissionMode/,

@@ -14,7 +14,7 @@ import { ExtensionWidgets } from "../src/components/extension-widgets";
 import { ImageViewer } from "../src/components/image-viewer";
 import { QueueList } from "../src/components/queue-list";
 import { ReplicaBanner } from "../src/components/replica-banner";
-import { SessionList } from "../src/components/session-list";
+import { SessionList, type NewSessionCommand } from "../src/components/session-list";
 import { TodoPanel } from "../src/components/todo-panel";
 import { UiRequestDialog } from "../src/components/ui-request";
 import type { Selection } from "../src/lib/environment";
@@ -353,7 +353,8 @@ describe("SessionList: New session", () => {
 		client: RecordingClient;
 		selected: (SessionRef | null)[];
 		selections: Selection[];
-		show(selected: SessionRef | null): Promise<void>;
+		command: { current: NewSessionCommand | null };
+		show(selected: SessionRef | null, next?: Selection, open?: boolean): Promise<void>;
 		mount(options: {
 			machine?: MachineSummary;
 			sessions?: GatewaySessionInfo[];
@@ -364,27 +365,29 @@ describe("SessionList: New session", () => {
 	const rig = (): Rig => {
 		const r: Rig = {
 			client: new RecordingClient("ws://x/ws"),
+			command: { current: null },
 			selected: [],
 			selections: [],
 			show: async () => {
 				throw new Error("show() is only available after mount");
 			},
 			mount: async ({ machine = home, sessions = [], selection, selected = null }) => {
-				const list = (current: SessionRef | null) => (
+				const list = (current: SessionRef | null, next = selection, open = false) => (
 					<SessionList
+						commandRef={r.command}
 						client={r.client}
 						machines={[machine]}
 						sessions={{ [machine.id]: sessions }}
-						selection={selection}
+						selection={next}
 						selected={current}
 						onSelection={next => r.selections.push(next)}
 						onSelect={ref => r.selected.push(ref)}
-						accounts={noAccounts}
+						accounts={{ ...noAccounts, open }}
 						onOpenHandoff={noop}
 					/>
 				);
 				const view = await dom.mount(list(selected));
-				r.show = (current: SessionRef | null) => view.rerender(list(current));
+				r.show = (current, next, open) => view.rerender(list(current, next, open));
 				return view;
 			},
 		};
@@ -449,28 +452,29 @@ describe("SessionList: New session", () => {
 		expect(view.query(".side-new-hint")).toBeNull();
 		await view.click(".side-section .side-new-button");
 		await view.until(() => r.selected.length > 0);
-		expect(r.client.requests).toEqual([{ machine: "home", request: { t: "session.create", cwd: "/wt/x" } }]);
+		await view.click(".side-section .side-new-button");
+		expect(r.client.requests).toEqual([
+			{ machine: "home", request: { t: "session.create", cwd: "/wt/x", creationId: expect.any(String) } },
+		]);
 		expect(r.selected).toEqual([{ machine: "home", id: "new1" }]);
 		await view.unmount();
 	});
 
-	test("a focused project without a chosen worktree starts at its main worktree", async () => {
+	test("an ambiguous project waits for a worktree choice; an invalid worktree never falls back", async () => {
 		const r = rig();
-		const view = await r.mount({ selection: { machine: "home", project: "/p/app", worktree: "" } });
-		await view.click(".side-section .side-new-button");
+		const selection = { machine: "home", project: "/p/app", worktree: "" };
+		const view = await r.mount({ selection });
+		await view.click(".side-new-button");
+		expect(r.client.requests).toEqual([]);
+		await view.click("[data-worktree='/wt/x']");
 		await view.until(() => r.selected.length > 0);
-		expect(r.client.requests[0]!.request).toEqual({ t: "session.create", cwd: "/p/app" });
+		expect(r.client.requests[0]!.request).toMatchObject({ t: "session.create", cwd: "/wt/x" });
+		await r.show(null, { ...selection, worktree: "/gone" });
+		expect(button(view).hasAttribute("disabled")).toBe(true);
 		await view.unmount();
 	});
 
-	test("a worktree the focused project does not have gives way to its main one", async () => {
-		const r = rig();
-		const view = await r.mount({ selection: { machine: "home", project: "/p/app", worktree: "/elsewhere" } });
-		expect(button(view).getAttribute("title")).toBe("New session in /p/app");
-		await view.unmount();
-	});
-
-	test("with all projects focused, it starts in the project of the most recently modified session that is registered, whatever the list order", async () => {
+	test("All projects puts the most recent registered target first but never chooses it automatically", async () => {
 		const r = rig();
 		const sessions = [
 			gatewaySession({ id: "o", cwd: "/p/app", projectRoot: "/p/app", worktreeRoot: "/p/app", modifiedAt: 10 }),
@@ -478,10 +482,12 @@ describe("SessionList: New session", () => {
 			gatewaySession({ id: "n", cwd: "/p/solo", projectRoot: "/p/solo", worktreeRoot: "/p/solo", modifiedAt: 50 }),
 		];
 		const view = await r.mount({ sessions, selection: { machine: "home", project: "", worktree: "" } });
-		expect(button(view).getAttribute("title")).toBe("New session in /p/solo");
 		await view.click(".side-section .side-new-button");
+		expect(r.client.requests).toEqual([]);
+		expect(view.query("[data-worktree]")?.getAttribute("data-worktree")).toBe("/p/solo");
+		await view.click("[data-worktree='/p/app']");
 		await view.until(() => r.selected.length > 0);
-		expect(r.client.requests).toEqual([{ machine: "home", request: { t: "session.create", cwd: "/p/solo" } }]);
+		expect(r.client.requests[0]?.request).toMatchObject({ t: "session.create", cwd: "/p/app" });
 		await view.unmount();
 	});
 
@@ -493,12 +499,10 @@ describe("SessionList: New session", () => {
 		await view.unmount();
 	});
 
-	test("without a target it is disabled with the reason; the focus chip above picks a project or all of them", async () => {
+	test("switching filters alone never starts or moves a session", async () => {
 		const r = rig();
 		const view = await r.mount({ selection: { machine: "home", project: "", worktree: "" } });
-		expect(button(view).hasAttribute("disabled")).toBe(true);
-		expect(button(view).getAttribute("title")).toBe("Pick a project.");
-		expect(view.query(".side-new-hint")?.textContent).toContain("Pick a project.");
+		expect(button(view).hasAttribute("disabled")).toBe(false);
 		await view.click(".env .chip--button[title=Project]");
 		await view.click(".env .project-option[data-project='/p/app']");
 		expect(r.selections).toEqual([{ machine: "home", project: "/p/app", worktree: "" }]);
@@ -552,7 +556,7 @@ describe("SessionList: New session", () => {
 		const view = await r.mount({ selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" } });
 		await view.click(".side-section .side-new-button");
 		await view.until(() => view.query(".form-error") !== null);
-		expect(view.query(".form-error")?.textContent).toBe("omp is not installed");
+		expect(view.query(".form-error")?.textContent).toContain("omp is not installed");
 		expect(r.selected).toEqual([]);
 		expect(button(view).hasAttribute("disabled")).toBe(false); // can retry
 		await view.unmount();
@@ -564,7 +568,7 @@ describe("SessionList: New session", () => {
 		const view = await r.mount({ selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" } });
 		await view.click(".side-section .side-new-button");
 		await view.until(() => view.query(".form-error") !== null);
-		expect(view.query(".form-error")?.textContent).toBe("the daemon did not report the new session");
+		expect(view.query(".form-error")?.textContent).toContain("the daemon did not report the new session");
 		expect(r.selected).toEqual([]);
 		await view.unmount();
 	});
@@ -594,6 +598,95 @@ describe("SessionList: New session", () => {
 		expect(r.selected).toEqual([{ machine: "home", id: "new1" }]);
 		await view.unmount();
 	});
+
+	const a = { machine: "home", project: "/p/app", worktree: "/wt/x" };
+	const b = { machine: "home", project: "/p/solo", worktree: "/p/solo" };
+	for (const action of ["return", "accounts", "search"]) {
+		test(`slow create loses navigation after ${action}`, async () => {
+			const r = rig();
+			const hold = Promise.withResolvers<void>();
+			r.client.hold = hold.promise;
+			const view = await r.mount({ selection: a });
+			await view.click(".side-new-button");
+			if (action === "return") {
+				await r.show(null, b);
+				expect(view.query("[data-testid=session-starting]")?.textContent).toContain("/wt/x");
+				await r.show(null, a);
+			} else if (action === "accounts") await r.show(null, a, true);
+			else await view.click(".side-search-toggle");
+			hold.resolve();
+			await view.until(() => r.client.finished === 1);
+			expect(r.selected).toEqual([]);
+			await view.unmount();
+		});
+	}
+
+	for (const order of ["AB", "BA"]) {
+		test(`parallel projects completing ${order}: only B opens; /new uses chat A and joins A`, async () => {
+			const r = rig();
+			const holds = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+			r.client.hold = holds[0]!.promise;
+			const selected = { machine: "home", id: "chat" };
+			const view = await r.mount({
+				selection: a,
+				selected,
+				sessions: [gatewaySession({ id: "chat", projectRoot: a.project, worktreeRoot: a.worktree })],
+			});
+			await view.click(".side-new-button");
+			await r.show(selected, b);
+			const command = r.command.current!("omp");
+			expect(button(view).hasAttribute("disabled")).toBe(false);
+			r.client.hold = holds[1]!.promise;
+			await view.click(".side-new-button");
+			expect(r.client.requests.map(x => x.request)).toMatchObject([{ cwd: a.worktree }, { cwd: b.worktree }]);
+			for (const name of order) {
+				r.client.answer = { t: "ack", reqId: "", ok: true, data: { sessionId: name } };
+				holds[name === "A" ? 0 : 1]!.resolve();
+				await view.until(() => r.client.finished === order.indexOf(name) + 1);
+			}
+			expect(await command).toBeNull();
+			expect(r.selected).toEqual([{ machine: "home", id: "B" }]);
+			await view.unmount();
+		});
+	}
+
+	test("a list update before a lost acknowledgement replaces the pending row without opening twice", async () => {
+		const r = rig();
+		const sessions: GatewaySessionInfo[] = [];
+		const hold = Promise.withResolvers<void>();
+		r.client.hold = hold.promise;
+		r.client.answer = { t: "ack", reqId: "", ok: false, error: "connection lost" };
+		const view = await r.mount({ selection: b, sessions });
+		await view.click(".side-new-button");
+		const req = r.client.requests[0]!.request;
+		if (req.t !== "session.create") throw new Error("expected create");
+		sessions.push(
+			gatewaySession({ id: "late", projectRoot: b.project, worktreeRoot: b.worktree, creationId: req.creationId }),
+		);
+		await r.show(null, b);
+		expect(view.query("[data-testid=session-starting]")).toBeNull();
+		hold.resolve();
+		await view.until(() => r.client.finished > 0);
+		expect(view.query(".form-error")).toBeNull();
+		expect(r.selected).toEqual([]);
+		await view.unmount();
+	});
+
+	for (const error of ["request timed out", "connection lost"]) {
+		test(`${error}: retry uses the same creation key`, async () => {
+			const r = rig();
+			const view = await r.mount({ selection: b });
+			r.client.answer = { t: "ack", reqId: "", ok: false, error };
+			await view.click(".side-new-button");
+			await view.until(() => !!view.query(".form-error"));
+			r.client.answer = { t: "ack", reqId: "", ok: true, data: { sessionId: "recovered" } };
+			await view.click(".form-error button");
+			await view.until(() => r.selected.length === 1);
+			expect(r.client.requests[1]).toEqual(r.client.requests[0]!);
+			expect(r.selected[0]?.id).toBe("recovered");
+			await view.unmount();
+		});
+	}
 
 	test("a session opened while one starts stays open; the new one is not selected", async () => {
 		const r = rig();

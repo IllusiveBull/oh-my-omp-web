@@ -19,7 +19,6 @@ import {
 	type UIEvent,
 	useCallback,
 	useEffect,
-	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -95,7 +94,10 @@ interface Props {
 	onSwitch(): void;
 	/** Open the dialog of an existing operation (the banner's button). */
 	onOpenHandoff(id: string): void;
-	/** Start a session as the sidebar's "New session" does and open it (`/new [omp|agy]`); why it did not start, else null. */
+	/**
+	 * Start a session where this chat runs (its machine and worktree) and open it (`/new [omp|agy]`); why it did not
+	 * start, else null.
+	 */
 	onNewSession(backend?: SessionBackend): Promise<string | null>;
 	/** Open the dock at this session's Agents or BTW tab. */
 	onShowDock(tab: "agents" | "btw"): void;
@@ -115,11 +117,10 @@ interface Props {
 	onArtifactMark?(mark: string | null): void;
 	/** The machine's listed sessions (the project menu offers the directories of those outside every project). */
 	machineSessions: readonly GatewaySessionInfo[];
-	/** An explicit sidebar choice for this session; only a fresh, writable session follows it. */
-	relocationTarget: Selection | null;
 	/**
-	 * This session, still without a message, was replaced by one started in another environment (`id`, with the same
-	 * model and thinking level); `draft` and `attachments` are the composer's to carry over.
+	 * This session, still without a message, was replaced (from its status line) by one started in another environment
+	 * or backend (`id`, with the same model and thinking level when the backend stays); `draft` and `attachments` are the
+	 * composer's at the moment the new session was ready, to carry over.
 	 */
 	onRelocate(next: {
 		id: string;
@@ -134,8 +135,6 @@ interface Props {
 const NOTICE_MAX_CHARS = 2000;
 /** Within this distance of the top of the transcript, the page of entries before it is read. */
 const EARLIER_TRIGGER_PX = 80;
-/** How long a sidebar choice must stand before a fresh session moves to it (one move per settled choice, not per click). */
-const SIDEBAR_SETTLE_MS = 300;
 
 export function SessionView({
 	client,
@@ -154,7 +153,6 @@ export function SessionView({
 	onShowDock,
 	machineSessions,
 	onRelocate,
-	relocationTarget,
 	onWorkRoot,
 	onArtifactMark,
 }: Props): ReactNode {
@@ -357,12 +355,29 @@ export function SessionView({
 		(message: string) => client.request(machine, { t: "prompt", sessionId, message }),
 		[client, machine, sessionId],
 	);
+	// Pending move of a fresh session (starting a new agent process takes seconds), by the move generation that started it.
+	const [switching, setSwitching] = useState<
+		| { generation: number; kind: "backend"; to: SessionBackend }
+		| { generation: number; kind: "project"; name: string }
+		| { generation: number; kind: "worktree"; name: string }
+		| null
+	>(null);
+	// Only the latest move counts: each move, each submission from the composer, and leaving this session start a new
+	// generation, and a create that finishes under an older one closes what it made instead of moving there.
+	const moveGeneration = useRef(0);
+	const cancelMove = useCallback((): void => {
+		moveGeneration.current++;
+		setSwitching(null);
+	}, []);
+	useEffect(() => cancelMove, [cancelMove, machine, sessionId]);
 	// omp builtins that need its terminal UI (RPC mode refuses them) run here instead: `/new` and `/fork` open another
 	// session, as the terminal does; a session command of the same name (an extension's) still goes to omp.
 	const commands = useMemo(() => withWebCommands(view.commands, caps), [view.commands, caps]);
 	const local = useCallback(
 		(deliver: (message: string, images?: ImageWire[]) => Promise<Ack>) =>
 			async (message: string, images?: ImageWire[]): Promise<Ack> => {
+				// Whatever is sent goes to this session, which then stays: a move still starting is dropped.
+				cancelMove();
 				const command = parseWebCommand(message, view.commands, caps);
 				if (!command) return deliver(message, images);
 				const done: Ack = { t: "ack", reqId: "", ok: true };
@@ -432,6 +447,7 @@ export function SessionView({
 			view.entries,
 			caps,
 			status?.goal,
+			cancelMove,
 			onNewSession,
 			onOpen,
 			onShowDock,
@@ -444,13 +460,9 @@ export function SessionView({
 	const fresh = hosted && !view.working && omitted === 0 && !view.entries.some(e => e.type === "message");
 	const here: Selection = { machine, project: info?.projectRoot ?? "", worktree: info?.worktreeRoot ?? "" };
 	const [moveError, setMoveError] = useState<string | null>(null);
-	// Pending relocation of a fresh session (starting a new agent process takes seconds), by the move generation that started it.
-	const [switching, setSwitching] = useState<
-		| { generation: number; kind: "backend"; to: SessionBackend }
-		| { generation: number; kind: "project"; name: string }
-		| { generation: number; kind: "worktree"; name: string }
-		| null
-	>(null);
+	// Read when a move's new session is ready: the session may have stopped being hosted while it started.
+	const writable = useRef(!readOnly);
+	writable.current = !readOnly;
 	// Failures of the status line's goal and loop actions (the composer shows those of `/goal` and `/loop`).
 	const [modeError, setModeError] = useState<string | null>(null);
 	const modeAction = (message: ClientRequest): void => {
@@ -459,9 +471,6 @@ export function SessionView({
 			if (!ack.ok) setModeError(ack.error);
 		});
 	};
-	// Only the latest move counts: each call (and each sidebar change, and unmounting) starts a new generation, and a
-	// create that finishes under an older one closes what it made instead of moving there.
-	const moveGeneration = useRef(0);
 	const relocate = async (target: Selection, nextBackend: SessionBackend = backend): Promise<void> => {
 		const generation = ++moveGeneration.current;
 		const samePlace = target.machine === machine && target.worktree === here.worktree;
@@ -501,7 +510,16 @@ export function SessionView({
 			})
 			.finally(() => setSwitching(s => (s?.generation === generation ? null : s)));
 		const id = created.ok ? ackedSessionId(created.data) : null;
-		if (generation !== moveGeneration.current) {
+		// What the composer and the transcript hold now, not when the move started: typing went on meanwhile, and the
+		// session may have got a message (from another client) or started working.
+		const now = store.getSnapshot();
+		const stillFresh =
+			writable.current &&
+			!now.loading &&
+			!now.view.working &&
+			now.omitted === 0 &&
+			!now.view.entries.some(e => e.type === "message");
+		if (generation !== moveGeneration.current || (id !== null && !stillFresh)) {
 			if (id !== null) void client.request(target.machine, { t: "session.close", sessionId: id });
 			return;
 		}
@@ -511,26 +529,8 @@ export function SessionView({
 		}
 		// The empty session here is not needed any more.
 		void client.request(machine, { t: "session.close", sessionId });
-		onRelocate({ id, target, draft, attachments, backend: nextBackend });
+		onRelocate({ id, target, draft: now.draft, attachments: now.attachments, backend: nextBackend });
 	};
-	const followSidebar = useEffectEvent((target: Selection): void => {
-		void relocate(target);
-	});
-	// Sidebar switches settle first, so flipping through machines starts no session per click; a change (even to a
-	// selection with nowhere to move) drops any move still running.
-	useEffect(() => {
-		moveGeneration.current++;
-		setSwitching(null);
-		if (!relocationTarget) return;
-		const timer = setTimeout(() => followSidebar(relocationTarget), SIDEBAR_SETTLE_MS);
-		return () => clearTimeout(timer);
-	}, [relocationTarget]);
-	useEffect(
-		() => () => {
-			moveGeneration.current++;
-		},
-		[],
-	);
 	const closeModels = useCallback((): void => {
 		setModelsOpen(false);
 		loadRoles();

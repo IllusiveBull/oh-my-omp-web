@@ -16,7 +16,7 @@ import { Dock, DockToolbar } from "./components/dock";
 import type { SwitchTarget } from "./components/handoff/switch-environment";
 import { useHandoffNavigation } from "./components/handoff/use-handoff-navigation";
 import { ImageViewer } from "./components/image-viewer";
-import { SessionList } from "./components/session-list";
+import { SessionList, type NewSessionCommand } from "./components/session-list";
 import { SessionView } from "./components/session-view";
 import { TerminalNav } from "./components/terminal/terminal-nav";
 import { IconButton } from "./components/ui/icon-button";
@@ -27,11 +27,9 @@ import {
 	findProject,
 	isDirectoryRoot,
 	loadSelection,
-	newSessionTarget,
 	resolveSelection,
 	type Selection,
 	saveSelection,
-	startSelection,
 } from "./lib/environment";
 import {
 	type AppRoute,
@@ -47,12 +45,7 @@ import {
 import { changeStats, describeBranch } from "./lib/files";
 import { FilesApi } from "./lib/files-data";
 import { useCloseSeenNotifications } from "./lib/seen-notifications";
-import {
-	loadBackendPreference,
-	loadPermissionModePreference,
-	saveBackendPreference,
-	startSession,
-} from "./lib/new-session";
+import { loadBackendPreference, saveBackendPreference } from "./lib/new-session";
 import { usePresence } from "./lib/use-presence";
 import type { AgentCounts } from "./lib/subagents";
 import { useWorktreeStatus } from "./lib/use-worktree-status";
@@ -131,7 +124,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 		[daemon.machines, daemon.hello, stored],
 	);
 	const selected = route.main?.kind === "session" ? route.main.ref : null;
-	const [relocation, setRelocation] = useState<{ source: SessionRef; target: Selection } | null>(null);
+	const newSession = useRef<NewSessionCommand>(null);
 	const { dock } = route;
 
 	usePresence(client, selected);
@@ -203,35 +196,6 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 			go({ main: current.main, dock: unpinned(current.dock) }, "replace");
 		}
 	}, []);
-	const choose = useCallback(
-		(next: Selection): void => {
-			focus(next);
-			const source = parseRoute(location.hash).main;
-			const machine = daemon.machines.find(m => m.id === next.machine);
-			const target = startSelection(machine, next, listedSessions(daemon.sessions[next.machine ?? ""] ?? []));
-			setRelocation(
-				source?.kind === "session" && newSessionTarget(machine, target).ok ? { source: source.ref, target } : null,
-			);
-		},
-		[daemon.machines, daemon.sessions, focus],
-	);
-	// `/new [omp|agy]` in a session: what the sidebar's "New session" does, at the same place.
-	const newSession = async (overrideBackend?: SessionBackend): Promise<string | null> => {
-		const machine = daemon.machines.find(m => m.id === selection.machine);
-		const start = startSelection(machine, selection, listedSessions(daemon.sessions[selection.machine ?? ""] ?? []));
-		const target = newSessionTarget(machine, start);
-		if (!machine || !target.ok) return target.ok ? "No machine selected." : target.reason;
-		const effective: SessionBackend = overrideBackend ?? (machine.antigravity?.available ? backend : "omp");
-		if (effective === "antigravity" && !machine.antigravity?.available) {
-			return `Antigravity (agy) is not available on ${machine.name}.`;
-		}
-		const permMode = effective === "antigravity" ? loadPermissionModePreference(localStorage) : undefined;
-		const started = await startSession(client, machine.id, target.cwd, effective, permMode);
-		if (!started.ok) return started.error;
-		select({ machine: machine.id, id: started.id });
-		return null;
-	};
-
 	const info = selected ? daemon.sessions[selected.machine]?.find(s => s.id === selected.id) : undefined;
 	useCloseSeenNotifications(info?.threadId);
 
@@ -603,7 +567,14 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				sessions={daemon.sessions}
 				selection={selection}
 				selected={selected}
-				onSelection={choose}
+				commandRef={newSession}
+				confirmTarget={
+					!!stored &&
+					(stored.machine !== selection.machine ||
+						stored.project !== selection.project ||
+						(!!stored.worktree && stored.worktree !== selection.worktree))
+				}
+				onSelection={focus}
 				onSelect={select}
 				accounts={{
 					open: route.main?.kind === "accounts",
@@ -635,14 +606,9 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 							})
 						}
 						onOpenHandoff={openHandoff}
-						onNewSession={newSession}
+						onNewSession={override => newSession.current!(override)}
 						onShowDock={tab => showDock({ tab })}
 						machineSessions={listedSessions(daemon.sessions[selected.machine] ?? [])}
-						relocationTarget={
-							relocation?.source.machine === selected.machine && relocation.source.id === selected.id
-								? relocation.target
-								: null
-						}
 						onRelocate={next => {
 							const targetMachine = next.target.machine!;
 							client.store(targetMachine, next.id).setDraft(next.draft, next.attachments);
@@ -650,7 +616,6 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 							// already lists it and stays as it is.
 							if (selection.project !== "") focus(next.target);
 							setBackend(next.backend);
-							setRelocation(null);
 							select({ machine: targetMachine, id: next.id });
 						}}
 						dockSlot={

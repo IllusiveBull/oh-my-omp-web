@@ -321,7 +321,7 @@ export class EnvClient {
 			case "sessions.search":
 				return { matches: await manager.searchSessions(msg.query) } satisfies SessionSearchAck;
 			case "session.create": {
-				const session = await manager.create(msg.cwd, msg.model, msg.backend, msg.permissionMode);
+				const session = await manager.create(msg.cwd, msg.model, msg.backend, msg.permissionMode, msg.creationId);
 				await this.host.sessionsSent();
 				return { sessionId: session.id };
 			}

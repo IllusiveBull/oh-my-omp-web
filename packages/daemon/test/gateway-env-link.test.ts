@@ -364,3 +364,28 @@ describe("heartbeat", () => {
 		await alive.waitFor(m => m.t === "hello");
 	});
 });
+
+describe("session.create creationId", () => {
+	test("through the gateway, retries with one creationId yield one remote session, listed with that id", async () => {
+		const remote = await startRemote();
+		const client = await h.connect(remote.id);
+		await until(() => machine(client, remote.id)?.online === true);
+
+		const request = { t: "session.create", cwd: remoteRepo, model: "p/m", creationId: "web-1" } as const;
+		const [first, concurrent] = await Promise.all([client.call(request), client.call(request)]);
+		const later = await client.call(request); // the retry after a lost ack
+		const ids = [first, concurrent, later].map(ack => (ack.data as { sessionId: string }).sessionId);
+		expect(new Set(ids).size).toBe(1);
+		expect(remote.sources).toHaveLength(1);
+		await client.waitFor(
+			m =>
+				m.t === "sessions" &&
+				m.m === remote.id &&
+				m.sessions.some(s => s.id === ids[0] && s.creationId === "web-1"),
+		);
+
+		const plain = await client.call({ t: "session.create", cwd: remoteRepo, model: "p/m" });
+		expect((plain.data as { sessionId: string }).sessionId).not.toBe(ids[0]);
+		expect(remote.sources).toHaveLength(2);
+	});
+});

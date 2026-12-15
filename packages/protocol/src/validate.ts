@@ -134,6 +134,10 @@ function parseClientRecord(raw: Rec): ClientMessage {
 			) {
 				throw new Error('session.create: "permissionMode" must be "ask", "edits" or "auto"');
 			}
+			const creationId = optStr(raw, "creationId");
+			if (creationId !== undefined && creationId.trim() === "") {
+				throw new Error('session.create: "creationId" must not be empty');
+			}
 			return {
 				t: "session.create",
 				reqId,
@@ -141,6 +145,7 @@ function parseClientRecord(raw: Rec): ClientMessage {
 				model: optStr(raw, "model"),
 				...(backend !== undefined ? { backend: backend as SessionBackend } : {}),
 				...(permissionMode !== undefined ? { permissionMode: permissionMode as PermissionMode } : {}),
+				...(creationId !== undefined ? { creationId } : {}),
 			};
 		}
 		case "session.close":

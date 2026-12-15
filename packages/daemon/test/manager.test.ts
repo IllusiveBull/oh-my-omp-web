@@ -92,37 +92,17 @@ describe("session list", () => {
 		expect(manager.list().find(info => info.id === created.id)).toMatchObject({ access: "hosted" });
 	});
 
-	test("creating new sessions without sending a message keeps at most one empty hosted session", async () => {
+	test("parallel creates in different projects preserve both empty sessions", async () => {
 		const otherProject = join(root, "other-project");
 		mkdirSync(otherProject, { recursive: true });
-
-		const first = await manager.create(project);
-		expect(first.isEmpty).toBe(true);
-		expect(manager.list().map(s => s.id)).toEqual([first.id]);
-
-		// Repeating create in the same directory reuses the existing untouched empty session.
-		const reused = await manager.create(project);
-		expect(reused).toBe(first);
-		expect(specs).toHaveLength(1);
-		expect(manager.list().map(s => s.id)).toEqual([first.id]);
-
-		// Creating in a different directory replaces the previous untouched empty session.
-		const moved = await manager.create(otherProject);
-		expect(moved).not.toBe(first);
-		expect(specs).toHaveLength(2);
-		expect(manager.list().map(s => s.id)).toEqual([moved.id]);
-
-		// Once a session has been prompted, creating another new session keeps the spoken one alongside the new empty one.
-		await moved.prompt("hello");
-		expect(moved.isEmpty).toBe(false);
-		const fresh = await manager.create(project);
-		expect(fresh).not.toBe(moved);
+		const [a, b] = await Promise.all([manager.create(project), manager.create(otherProject)]);
 		expect(
 			manager
 				.list()
 				.map(s => s.id)
-				.toSorted(),
-		).toEqual([fresh.id, moved.id].toSorted());
+				.sort(),
+		).toEqual([a.id, b.id].sort());
+		expect(a.isEmpty && b.isEmpty).toBe(true);
 	});
 
 	test("changes in lease state or new files from another process show up on refresh, and unchanged scans do not broadcast", async () => {
@@ -600,5 +580,60 @@ describe("takeover confirmation survives a daemon restart", () => {
 		expect(() => FileOwnedSessions.open(ownedFile())).toThrow("owned session ids");
 		writeFileSync(ownedFile(), "nonsense");
 		expect(() => FileOwnedSessions.open(ownedFile())).toThrow();
+	});
+});
+
+describe("create with a creationId", () => {
+	test("a retry joins the running create and later gets the hosted session back; the listing carries the id until the session is no longer hosted", async () => {
+		const [a, b] = await Promise.all([
+			manager.create(project, "p/m", undefined, undefined, "c-1"),
+			manager.create(project, "p/m", undefined, undefined, "c-1"),
+		]);
+		expect(b).toBe(a);
+		expect(specs).toHaveLength(1);
+		await a.prompt("hello"); // no longer empty: only the creationId can bring it back
+		expect(await manager.create(project, "p/m", undefined, undefined, "c-1")).toBe(a);
+		expect(specs).toHaveLength(1);
+		expect(manager.list().find(s => s.id === a.id)?.creationId).toBe("c-1");
+
+		const other = await manager.create(project, "p/m", undefined, undefined, "c-2");
+		expect(other).not.toBe(a);
+		expect(manager.list().find(s => s.id === other.id)?.creationId).toBe("c-2");
+
+		await manager.close(a.id);
+		expect(manager.list().some(s => s.creationId === "c-1")).toBe(false);
+		const again = await manager.create(project, "p/m", undefined, undefined, "c-1");
+		expect(again).not.toBe(a);
+		expect(specs).toHaveLength(3);
+	});
+
+	test("without a creationId every create with a model spawns, and nothing lists a creationId", async () => {
+		const first = await manager.create(project, "p/m");
+		const second = await manager.create(project, "p/m");
+		expect(second).not.toBe(first);
+		expect(specs).toHaveLength(2);
+		expect(manager.list().every(s => s.creationId === undefined)).toBe(true);
+	});
+
+	test("a failed create does not pin its creationId: the retry creates", async () => {
+		const later = join(root, "later");
+		await expect(manager.create(later, undefined, undefined, undefined, "c-late")).rejects.toThrow("not a directory");
+		mkdirSync(later);
+		const created = await manager.create(later, undefined, undefined, undefined, "c-late");
+		expect(manager.list().find(s => s.id === created.id)?.creationId).toBe("c-late");
+	});
+
+	test("distinct actions in one worktree do not overwrite an empty chat or its retry key", async () => {
+		const first = await manager.create(project, undefined, undefined, undefined, "c-old");
+		const second = await manager.create(project, undefined, undefined, undefined, "c-new");
+		expect(second).not.toBe(first);
+		expect(
+			manager
+				.list()
+				.map(s => s.creationId)
+				.sort(),
+		).toEqual(["c-new", "c-old"]);
+		expect(await manager.create(project, undefined, undefined, undefined, "c-old")).toBe(first);
+		expect(specs).toHaveLength(2);
 	});
 });

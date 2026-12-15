@@ -179,6 +179,12 @@ export interface SessionInfo {
 	artifactsDir?: string;
 	/** Agent backend driving this session; absent means `"omp"`. */
 	backend?: SessionBackend;
+	/**
+	 * Hosted only: the `creationId` of the latest `session.create` that returned this session, so a client whose ack got
+	 * lost can still match its pending creation to the listed session. Absent for sessions created without one, and
+	 * dropped once the session stops being hosted.
+	 */
+	creationId?: string;
 }
 
 /** `data` of the ack of `sessions.search`. */
@@ -741,6 +747,12 @@ export type ClientMessage =
 			model?: string;
 			backend?: SessionBackend;
 			permissionMode?: PermissionMode;
+			/**
+			 * Client-chosen idempotency key. A retry with the same id while the first create is still running, or while the
+			 * session it produced is still hosted, gets that same session instead of a new one; the hosted session lists it
+			 * as `SessionInfo.creationId`. Without a key each request starts a separate session.
+			 */
+			creationId?: string;
 	  }
 	| { t: "session.close"; reqId: string; sessionId: string }
 	/** Stops a hosted session if running and permanently deletes its transcript files from disk. */

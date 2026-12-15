@@ -6,7 +6,7 @@ import type { GoalWire, SessionCapabilities, SlashCommandWire } from "@omp-web/p
  * here with omp-web's own equivalents. Offered in the slash menu beside the session's commands.
  */
 export const WEB_COMMANDS = [
-	{ name: "new", description: "Start a new session (as the sidebar's New session) and open it", source: "builtin" },
+	{ name: "new", description: "Start a new session in this worktree (/new [omp|agy])", source: "builtin" },
 	{ name: "fork", description: "Fork this session into a new one and open it", source: "builtin" },
 	{
 		name: "btw",
