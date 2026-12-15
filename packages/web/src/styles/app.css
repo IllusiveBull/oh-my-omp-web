@@ -735,13 +735,34 @@ textarea:focus-visible {
 .uireq-input {
 	width: 100%;
 }
-/* omp's `form` dialog (the ask tool) can be long: it scrolls, Submit and Cancel stay in view. */
+/* omp's `form` dialog (the ask tool) can be long: it scrolls, Submit and Cancel stay in view. Kept short so the
+ * transcript stays visible; the ask tool card keeps the whole form (`.uireq-record`). */
 .uireq-form {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	max-height: 60vh;
+	max-height: min(36dvh, 420px);
 	overflow-y: auto;
+}
+/* The answered form inside the ask tool card: full length, read-only. */
+.uireq-record {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-size: var(--fs-sm);
+}
+.uireq-record .uireq-opt {
+	cursor: default;
+}
+.uireq-record .uireq-opt:not(:has(input:checked)) {
+	color: var(--fg-muted);
+}
+.uireq-answer {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	padding: 4px 8px;
+	background: var(--bg-raised);
+	border-radius: var(--radius);
 }
 .uireq-section,
 .uireq-field,

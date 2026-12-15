@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
+import "./components/ask-record";
 import { initializeTheme } from "./components/theme-toggle";
 import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";

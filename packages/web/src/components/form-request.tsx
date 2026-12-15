@@ -5,6 +5,7 @@ import {
 	type FormSpan,
 	type HtmlForm,
 	parseHtmlForm,
+	type SwipeCard,
 	type TextField,
 } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { FormValue, UiResponseBody } from "@omp-web/protocol";
@@ -34,6 +35,20 @@ function initialState(field: FormField): FieldState {
 	if (field.kind === "text") return { text: field.value };
 	const checked = new Set(field.options.flatMap((option, index) => (option.checked ? [index] : [])));
 	return { checked, otherOn: false, other: "" };
+}
+
+/** A field as it was submitted: the options whose values `value` holds checked, any other value as its "Other" text. */
+function answeredState(field: FormField, value: FormValue | undefined): FieldState {
+	if (field.kind === "text") return { text: value === undefined ? "" : String(value) };
+	const values = value === undefined ? [] : Array.isArray(value) ? value : [String(value)];
+	const checked = new Set<number>();
+	const others: string[] = [];
+	for (const entry of values) {
+		const index = field.options.findIndex(option => option.value === entry);
+		if (index >= 0) checked.add(index);
+		else others.push(entry);
+	}
+	return { checked, otherOn: others.length > 0, other: others.join(", ") };
 }
 
 /**
@@ -160,13 +175,12 @@ function ParsedForm({
 		onRespond({ data });
 	};
 
-	const renderBlock = (block: FormBlock, key: number): ReactNode => {
-		if (block.kind !== "field") return <ContextBlock key={key} block={block} images={images} />;
-		const index = indexOf.get(block.field)!;
+	const renderField = (field: FormField, key: number): ReactNode => {
+		const index = indexOf.get(field)!;
 		return (
 			<FieldView
 				key={key}
-				field={block.field}
+				field={field}
 				state={states[index]!}
 				error={tried ? errors[index] : undefined}
 				onChange={state => setStates(prev => prev.with(index, state))}
@@ -177,22 +191,7 @@ function ParsedForm({
 	return (
 		<>
 			<div className="uireq-form">
-				{form.sections.map((section, s) =>
-					section.fieldset ? (
-						<fieldset key={s} className="uireq-q">
-							{section.title.length > 0 && (
-								<legend>
-									<Spans spans={section.title} />
-								</legend>
-							)}
-							{section.blocks.map(renderBlock)}
-						</fieldset>
-					) : (
-						<div key={s} className="uireq-section">
-							{section.blocks.map(renderBlock)}
-						</div>
-					),
-				)}
+				<Sections form={form} images={images} renderField={renderField} />
 			</div>
 			<div className="uireq-options">
 				<button type="button" className="btn btn--primary" onClick={submit}>
@@ -200,6 +199,76 @@ function ParsedForm({
 				</button>
 			</div>
 		</>
+	);
+}
+
+/**
+ * A submitted form kept in the transcript (the `ask` tool card): the same content as the dialog, its fields read-only
+ * and showing `data`, what omp received; nothing checked when `data` is null (no answer).
+ */
+export function FormRecord({
+	form,
+	data,
+}: {
+	form: HtmlForm;
+	data: Readonly<Record<string, FormValue>> | null;
+}): ReactNode {
+	const states = useMemo(
+		() => form.fields.map(field => answeredState(field, field.name && data ? data[field.name] : undefined)),
+		[form, data],
+	);
+	const indexOf = useMemo(() => new Map(form.fields.map((field, index) => [field, index])), [form]);
+	const renderField = (field: FormField, key: number): ReactNode => (
+		<FieldView key={key} field={field} state={states[indexOf.get(field)!]!} error={undefined} />
+	);
+	return (
+		<div className="uireq-record">
+			<Sections form={form} renderField={renderField} />
+			{form.cards.map((card, i) => (
+				<CardRecord key={i} card={card} value={card.name && data ? data[card.name] : undefined} />
+			))}
+		</div>
+	);
+}
+
+/** One `<booldeck>` card and the side it was swiped to: `true` (yes) and `false` (no) arrive as data. */
+function CardRecord({ card, value }: { card: SwipeCard; value: unknown }): ReactNode {
+	const answer = value === true ? `✓ ${card.yes}` : value === false ? `✗ ${card.no}` : "— skipped";
+	return (
+		<div className="uireq-q">
+			{card.blocks.map((block, i) => (block.kind === "field" ? null : <ContextBlock key={i} block={block} />))}
+			<div className="uireq-answer">{answer}</div>
+		</div>
+	);
+}
+
+/** The form's sections in document order: fieldsets with their legends, loose content between them. */
+function Sections({
+	form,
+	images,
+	renderField,
+}: {
+	form: HtmlForm;
+	images?: Readonly<Record<string, string>>;
+	renderField(field: FormField, key: number): ReactNode;
+}): ReactNode {
+	const renderBlock = (block: FormBlock, key: number): ReactNode =>
+		block.kind === "field" ? renderField(block.field, key) : <ContextBlock key={key} block={block} images={images} />;
+	return form.sections.map((section, s) =>
+		section.fieldset ? (
+			<fieldset key={s} className="uireq-q">
+				{section.title.length > 0 && (
+					<legend>
+						<Spans spans={section.title} />
+					</legend>
+				)}
+				{section.blocks.map(renderBlock)}
+			</fieldset>
+		) : (
+			<div key={s} className="uireq-section">
+				{section.blocks.map(renderBlock)}
+			</div>
+		),
 	);
 }
 
@@ -280,6 +349,7 @@ function ContextBlock({
 	}
 }
 
+/** One field; read-only (a {@link FormRecord}) without `onChange`. */
 function FieldView({
 	field,
 	state,
@@ -289,7 +359,7 @@ function FieldView({
 	field: FormField;
 	state: FieldState;
 	error: string | undefined;
-	onChange(state: FieldState): void;
+	onChange?(state: FieldState): void;
 }): ReactNode {
 	return (
 		<div className="uireq-field">
@@ -310,8 +380,19 @@ function TextFieldView({
 }: {
 	field: TextField;
 	text: string;
-	onChange(state: FieldState): void;
+	onChange?(state: FieldState): void;
 }): ReactNode {
+	if (!onChange)
+		return (
+			<div className="uireq-text-field">
+				{field.label.length > 0 && (
+					<span className="uireq-text">
+						<Spans spans={field.label} />
+					</span>
+				)}
+				<div className="uireq-answer">{text.trim() === "" ? <span className="faint">(no answer)</span> : text}</div>
+			</div>
+		);
 	const common = {
 		className: "uireq-input",
 		name: field.name,
@@ -351,8 +432,9 @@ function ChoiceFieldView({
 }: {
 	field: ChoiceField;
 	state: { checked: ReadonlySet<number>; otherOn: boolean; other: string };
-	onChange(state: FieldState): void;
+	onChange?(state: FieldState): void;
 }): ReactNode {
+	const readOnly = !onChange;
 	const label = field.label.length > 0 && (
 		<span className="uireq-text">
 			<Spans spans={field.label} />
@@ -368,8 +450,9 @@ function ChoiceFieldView({
 					className="uireq-input"
 					name={field.name}
 					value={current === undefined ? "" : String(current)}
+					disabled={readOnly}
 					onChange={e =>
-						onChange({ ...state, checked: new Set(e.target.value === "" ? [] : [Number(e.target.value)]) })
+						onChange?.({ ...state, checked: new Set(e.target.value === "" ? [] : [Number(e.target.value)]) })
 					}
 				>
 					{current === undefined && <option value="">—</option>}
@@ -385,6 +468,7 @@ function ChoiceFieldView({
 	// A lone checkbox is a toggle, never an array; radios and checkbox groups get rows.
 	const multi = field.multi;
 	const toggle = (index: number): void => {
+		if (!onChange) return;
 		if (!multi) return onChange({ ...state, checked: new Set([index]), otherOn: false });
 		const checked = new Set(state.checked);
 		if (checked.has(index)) checked.delete(index);
@@ -392,7 +476,8 @@ function ChoiceFieldView({
 		onChange({ ...state, checked });
 	};
 	const inputType = multi ? "checkbox" : "radio";
-	const groupName = `form-${field.name}`;
+	// A record's groups must not share a radio group with the live dialog's or another record's of the same name.
+	const groupName = readOnly ? undefined : `form-${field.name}`;
 	return (
 		<div className="uireq-choice" role="group">
 			{label}
@@ -402,7 +487,7 @@ function ChoiceFieldView({
 						type={inputType}
 						name={groupName}
 						checked={state.checked.has(index)}
-						disabled={option.disabled}
+						disabled={readOnly || option.disabled}
 						onChange={() => toggle(index)}
 					/>
 					<span>
@@ -410,14 +495,20 @@ function ChoiceFieldView({
 					</span>
 				</label>
 			))}
-			{field.other && (
+			{readOnly && state.otherOn && (
+				<label className="uireq-opt uireq-other">
+					<input type={inputType} checked disabled />
+					<span>Other: {state.other}</span>
+				</label>
+			)}
+			{field.other && !readOnly && (
 				<label className="uireq-opt uireq-other">
 					<input
 						type={inputType}
 						name={groupName}
 						checked={state.otherOn}
 						onChange={() =>
-							onChange(
+							onChange?.(
 								multi ? { ...state, otherOn: !state.otherOn } : { ...state, checked: new Set(), otherOn: true },
 							)
 						}
@@ -427,7 +518,7 @@ function ChoiceFieldView({
 						placeholder="Other…"
 						value={state.other}
 						onChange={e =>
-							onChange({
+							onChange?.({
 								...state,
 								other: e.target.value,
 								otherOn: e.target.value.trim() !== "",
