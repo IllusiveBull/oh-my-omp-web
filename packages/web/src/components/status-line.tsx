@@ -6,6 +6,7 @@ import {
 	Folder,
 	Gauge,
 	GitBranch,
+	Infinity as InfinityIcon,
 	type LucideIcon,
 	Pause,
 	Repeat,
@@ -79,6 +80,12 @@ export function splitSelector(selector: string, levels: readonly string[]): { mo
 	return { model: selector };
 }
 
+function quickSelector(roles: ModelRolesWire, id: string): string | undefined {
+	// Absence in a live picker is authoritative: a preset can explicitly unset a configured role.
+	if (roles.quickSelectors) return Object.hasOwn(roles.quickSelectors, id) ? roles.quickSelectors[id] : undefined;
+	return roles.roles.find(role => role.id === id)?.selector;
+}
+
 /**
  * The cycle role the session is on: its model is the role's model; when several roles share it, the ones whose thinking
  * level matches too; among roles still tied (same selector), `preferred` (the role picked last), else `default`, else
@@ -93,7 +100,7 @@ export function activeRole(
 ): string | undefined {
 	if (!model) return undefined;
 	const candidates = roles.cycle.flatMap(id => {
-		const selector = roles.roles.find(r => r.id === id)?.selector;
+		const selector = quickSelector(roles, id);
 		const parsed = selector ? splitSelector(selector, levels) : undefined;
 		return parsed?.model === model ? [{ id, level: parsed.level }] : [];
 	});
@@ -133,6 +140,7 @@ export function RoleMenu({
 				<div className="chip-list" role="listbox" aria-label="Model roles">
 					{roles.cycle.map(id => {
 						const role = roles.roles.find(r => r.id === id);
+						const selector = quickSelector(roles, id);
 						return (
 							<button
 								key={id}
@@ -140,7 +148,7 @@ export function RoleMenu({
 								role="option"
 								aria-selected={id === current}
 								className="chip-option status-role"
-								disabled={!role?.selector}
+								disabled={!selector}
 								title={role?.name ?? id}
 								onClick={() => {
 									close();
@@ -148,7 +156,7 @@ export function RoleMenu({
 								}}
 							>
 								{id}
-								<span className="faint"> {role?.selector ?? "not set"}</span>
+								<span className="faint"> {selector ?? "not set"}</span>
 							</button>
 						);
 					})}
@@ -181,6 +189,13 @@ export function ThinkingSector({
 	style?: CSSProperties;
 	title?: string;
 }): ReactNode {
+	if (level === "persistent") {
+		return (
+			<span className="status-sector" style={style} title={title}>
+				<InfinityIcon aria-hidden="true" />
+			</span>
+		);
+	}
 	const fill = SECTOR[level ?? ""] ?? 0.5;
 	const angle = fill * 2 * Math.PI;
 	const r = 6;
@@ -488,7 +503,7 @@ export function StatusLine({
 				<button
 					type="button"
 					className="chip chip--button status-seg status-model"
-					title={`${status.model ?? "no model"} · edit model roles (all sessions)`}
+					title={`${status.model ?? "no model"} · edit global model roles`}
 					onClick={onOpenModels}
 				>
 					{model}

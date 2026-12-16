@@ -53,6 +53,8 @@ export interface RpcSource {
 	getEntries(since?: string): Promise<{ entries: OmpSessionEntry[]; leafId: string | null }>;
 	getAvailableCommands(): Promise<RpcAvailableSlashCommand[]>;
 	getAvailableModels(): Promise<ModelInfo[]>;
+	/** Session-local quick roles, as resolved by omp rather than the global config editor. */
+	getQuickSelectors?(): Promise<Record<string, string> | undefined>;
 	getAvailableThinkingLevels(): Promise<string[]>;
 	setModel(provider: string, modelId: string): Promise<void>;
 	setThinkingLevel(level: string): Promise<void>;

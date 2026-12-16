@@ -547,9 +547,12 @@ export function SessionView({
 	);
 	const withImages = useCallback((images: ImageWire[] | undefined) => (images ? { images } : {}), []);
 	const sendPrompt = useCallback(
-		(message: string, images?: ImageWire[]) =>
-			client.request(machine, { t: "prompt", sessionId, message, ...withImages(images) }),
-		[client, machine, sessionId, withImages],
+		async (message: string, images?: ImageWire[]) => {
+			const ack = await client.request(machine, { t: "prompt", sessionId, message, ...withImages(images) });
+			if (ack.ok && caps.roles && /^\s*\/modelpreset\s+(switch|clear|save|delete)\b/.test(message)) loadRoles();
+			return ack;
+		},
+		[client, machine, sessionId, withImages, caps.roles, loadRoles],
 	);
 	const sendSteer = useCallback(
 		(message: string, images?: ImageWire[]) =>

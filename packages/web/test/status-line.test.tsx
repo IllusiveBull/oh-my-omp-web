@@ -166,6 +166,15 @@ describe("StatusLine", () => {
 		await view.unmount();
 	});
 
+	test("persistent is a separate mode, not a half-filled reasoning depth", async () => {
+		const view = await dom.mount(
+			<StatusLine status={{ ...STATUS, thinkingLevel: "persistent" }} roles={null} thinkingLevels={LEVELS} />,
+		);
+		expect(view.query(".status-sector .lucide-infinity")).not.toBeNull();
+		expect(view.query(".status-sector")?.style.color).toContain("var(--omp-thinkingPersistent)");
+		await view.unmount();
+	});
+
 	test("the sector shows the thinking level: empty when off, half for auto or no level", async () => {
 		for (const [thinkingLevel, fill] of [
 			["off", "0"],

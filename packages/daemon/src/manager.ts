@@ -235,11 +235,15 @@ export class SessionManager {
 		return pending;
 	}
 
-	/** omp's model roles as seen from the hosted session's directory (project settings apply there). */
-	roles(id: string): Promise<ModelRolesWire> {
+	/** Keep session presets out of the shared config cache and the global role editor. */
+	async roles(id: string): Promise<ModelRolesWire> {
 		const session = this.get(id);
-		if (!session.capabilities.roles) return Promise.resolve({ roles: [], cycle: [] });
-		return this.#roles.read(session.info.cwd);
+		if (!session.capabilities.roles) return { roles: [], cycle: [] };
+		const [config, quickSelectors] = await Promise.all([
+			this.#roles.read(session.info.cwd),
+			session.quickSelectors(),
+		]);
+		return quickSelectors ? { ...config, quickSelectors } : config;
 	}
 
 	/** Sets or clears a model role in omp's global settings; a warning when the session's project overrides it. */

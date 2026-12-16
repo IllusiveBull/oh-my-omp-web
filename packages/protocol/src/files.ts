@@ -64,7 +64,7 @@ export type FilesClientMessage =
 
 /**
  * omp URL schemes whose resources are files on the session's machine, so the Files view can show them. Not here:
- * in-process state (`proc://`, `xd://`, `out://`), rules loaded by the omp process (`rule://`), remote ones (`pr://`,
+ * in-process state (`proc://`, `xd://`), Git objects (`git://show/`), rules loaded by omp (`rule://`), remote ones (`pr://`,
  * `issue://`, `ssh://`, `mcp://`) and secrets (`vault://`).
  */
 export const LOCATABLE_URL_SCHEMES: readonly string[] = [

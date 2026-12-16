@@ -16,7 +16,7 @@ import type {
 	TodoPhaseWire,
 } from "@omp-web/protocol";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
-import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
+import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { AUTO_THINKING, getConfiguredThinkingLevelMetadata } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import type { TranscriptAgent } from "./spend";
@@ -48,11 +48,12 @@ function thinkingOptions(model: ModelInfo): ThinkingOptionWire[] {
 	if (!model.reasoning) return [];
 	const levels: ConfiguredThinkingLevel[] = [ThinkingLevel.Inherit, ThinkingLevel.Off];
 	if (!model.thinking?.unverified) levels.push(AUTO_THINKING);
-	levels.push(...getSupportedEfforts(model as Parameters<typeof getSupportedEfforts>[0]));
-	return levels.map(level => {
-		const { label, description } = getConfiguredThinkingLevelMetadata(level);
-		return { value: level, label, description };
-	});
+	// The live catalog can be newer than our role-selector metadata. Never let one new effort
+	// break the entire picker or save a selector this version of omp cannot parse.
+	for (const effort of model.thinking?.efforts ?? []) {
+		if (THINKING_EFFORTS.includes(effort)) levels.push(effort);
+	}
+	return levels.map(getConfiguredThinkingLevelMetadata);
 }
 
 export function toModelOptions(models: readonly ModelInfo[]): ModelOption[] {

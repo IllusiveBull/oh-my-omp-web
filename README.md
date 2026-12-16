@@ -227,6 +227,8 @@ Sessions you start in the terminal (`omp`) show up here too. While a terminal se
 
 Since `omp` 19.5, session ownership depends on the shared `omp` daemon, not lock files. Use the same `omp` version and daemon endpoint for the Web service and terminal on each machine. Check `HOME`, `PI_CONFIG_DIR`, Linux `XDG_STATE_HOME` and any `OMP_DAEMON_DIR` or `OMP_DAEMON_TCP` overrides. Close old sessions before upgrading: offline processes or processes using a different daemon may appear idle.
 
+Models that support long-running reasoning offer `persistent` in the thinking menu. The status line’s quick roles follow the current session’s preset. `Global model roles` edits global settings, not the preset. `/modelpreset clear` leaves the current preset and clears the default preset for new sessions.
+
 ---
 
 ## Multi-Machine Setup

@@ -128,7 +128,15 @@ describe("presentEntries", () => {
 			`<system-notice>\nSupervised process mailbox-watch2 is still running. Its output matched /${pattern}/:\n${line}\n</system-notice>`,
 			{
 				reports: [
-					{ id: "mailbox-watch2", type: "service", pattern, lines: [line], omitted: 0, running: true, stopped: false },
+					{
+						id: "mailbox-watch2",
+						type: "service",
+						pattern,
+						lines: [line],
+						omitted: 0,
+						running: true,
+						stopped: false,
+					},
 				],
 			},
 		);
@@ -142,7 +150,9 @@ describe("presentEntries", () => {
 			"async-notify",
 			`<system-notice>\nBackground job bg_3 (${command}) has since ended. Its output matched /ERR/:\nERR 1\n… plus 2 not shown; read proc://bg_3 for the output.\n</system-notice>`,
 			{
-				reports: [{ id: "bg_3", type: "job", pattern: "ERR", lines: ["ERR 1"], omitted: 2, running: false, stopped: true }],
+				reports: [
+					{ id: "bg_3", type: "job", pattern: "ERR", lines: ["ERR 1"], omitted: 2, running: false, stopped: true },
+				],
 			},
 		);
 		expect(shown(job).text).toBe(
@@ -224,7 +234,9 @@ describe("presentEntries", () => {
 				message: { role: "assistant", content, model: "m", stopReason: "stop", timestamp: 0 },
 			}) as SessionEntry;
 		const entry = message([
+			{ type: "thinking", thinking: "reasoning unavailable\n" },
 			{ type: "thinking", thinking: "Checking the tests.\n\n" },
+			{ type: "thinking", thinking: "… ." },
 			{ type: "text", text: "Done.\n\n" },
 		]);
 		const out = presentEntries([entry])[0]!;

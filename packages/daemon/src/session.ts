@@ -487,6 +487,11 @@ export class HostedSession implements SessionHandle {
 		return run;
 	}
 
+	quickSelectors(): Promise<Record<string, string> | undefined> | undefined {
+		this.#assertOpen();
+		return this.#source.getQuickSelectors?.();
+	}
+
 	/** What the pickers offer: models, thinking levels, and (when supported) ACP execution & permission modes. */
 	async options(): Promise<SessionOptions> {
 		this.#assertOpen();

@@ -11,12 +11,12 @@
         "typescript": "7.0.2",
       },
       "optionalDependencies": {
-        "@oh-my-pi/pi-natives-darwin-arm64": "19.5.1",
-        "@oh-my-pi/pi-natives-darwin-x64": "19.5.1",
-        "@oh-my-pi/pi-natives-linux-arm64": "19.5.1",
-        "@oh-my-pi/pi-natives-linux-x64": "19.5.1",
-        "@oh-my-pi/pi-natives-win32-arm64": "19.5.1",
-        "@oh-my-pi/pi-natives-win32-x64": "19.5.1",
+        "@oh-my-pi/pi-natives-darwin-arm64": "19.7.0",
+        "@oh-my-pi/pi-natives-darwin-x64": "19.7.0",
+        "@oh-my-pi/pi-natives-linux-arm64": "19.7.0",
+        "@oh-my-pi/pi-natives-linux-x64": "19.7.0",
+        "@oh-my-pi/pi-natives-win32-arm64": "19.7.0",
+        "@oh-my-pi/pi-natives-win32-x64": "19.7.0",
       },
     },
     "packages/daemon": {
@@ -73,7 +73,7 @@
     },
     "vendor/oh-my-pi/packages/agent": {
       "name": "@oh-my-pi/pi-agent-core",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/pi-ai": "catalog:",
         "@oh-my-pi/pi-catalog": "catalog:",
@@ -92,7 +92,7 @@
     },
     "vendor/oh-my-pi/packages/ai": {
       "name": "@oh-my-pi/pi-ai",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-catalog": "catalog:",
@@ -106,7 +106,7 @@
     },
     "vendor/oh-my-pi/packages/catalog": {
       "name": "@oh-my-pi/pi-catalog",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-utils": "catalog:",
@@ -119,7 +119,7 @@
     },
     "vendor/oh-my-pi/packages/coding-agent": {
       "name": "@oh-my-pi/pi-coding-agent",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "bin": {
         "omp": "src/cli.ts",
       },
@@ -174,7 +174,7 @@
     },
     "vendor/oh-my-pi/packages/mnemopi": {
       "name": "@oh-my-pi/pi-mnemopi",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "bin": {
         "mnemopi": "src/cli.ts",
       },
@@ -200,7 +200,7 @@
     },
     "vendor/oh-my-pi/packages/natives": {
       "name": "@oh-my-pi/pi-natives",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "devDependencies": {
         "@napi-rs/cli": "catalog:",
         "@types/bun": "catalog:",
@@ -214,7 +214,7 @@
     },
     "vendor/oh-my-pi/packages/omptype": {
       "name": "@oh-my-pi/omptype",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "devDependencies": {
         "@sinclair/typebox": "^0.34.0",
         "@types/bun": "catalog:",
@@ -222,7 +222,7 @@
     },
     "vendor/oh-my-pi/packages/snapcompact": {
       "name": "@oh-my-pi/snapcompact",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-ai": "catalog:",
@@ -237,7 +237,7 @@
     },
     "vendor/oh-my-pi/packages/stats": {
       "name": "@oh-my-pi/omp-stats",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "bin": {
         "omp-stats": "./src/index.ts",
       },
@@ -257,7 +257,7 @@
     },
     "vendor/oh-my-pi/packages/tui": {
       "name": "@oh-my-pi/pi-tui",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/pi-natives": "catalog:",
         "@oh-my-pi/pi-utils": "catalog:",
@@ -269,7 +269,7 @@
     },
     "vendor/oh-my-pi/packages/utils": {
       "name": "@oh-my-pi/pi-utils",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "dependencies": {
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-natives": "catalog:",
@@ -280,7 +280,7 @@
     },
     "vendor/oh-my-pi/packages/wire": {
       "name": "@oh-my-pi/pi-wire",
-      "version": "19.5.1",
+      "version": "19.7.0",
       "devDependencies": {
         "@types/bun": "catalog:",
       },
@@ -332,18 +332,18 @@
     "@babel/traverse": "^8.1.3",
     "@babel/types": "^8.1.3",
     "@napi-rs/cli": "3.11.1",
-    "@oh-my-pi/omp-stats": "19.5.1",
-    "@oh-my-pi/omptype": "19.5.1",
-    "@oh-my-pi/pi-agent-core": "19.5.1",
-    "@oh-my-pi/pi-ai": "19.5.1",
-    "@oh-my-pi/pi-catalog": "19.5.1",
-    "@oh-my-pi/pi-coding-agent": "19.5.1",
-    "@oh-my-pi/pi-mnemopi": "19.5.1",
-    "@oh-my-pi/pi-natives": "19.5.1",
-    "@oh-my-pi/pi-tui": "19.5.1",
-    "@oh-my-pi/pi-utils": "19.5.1",
-    "@oh-my-pi/pi-wire": "19.5.1",
-    "@oh-my-pi/snapcompact": "19.5.1",
+    "@oh-my-pi/omp-stats": "19.7.0",
+    "@oh-my-pi/omptype": "19.7.0",
+    "@oh-my-pi/pi-agent-core": "19.7.0",
+    "@oh-my-pi/pi-ai": "19.7.0",
+    "@oh-my-pi/pi-catalog": "19.7.0",
+    "@oh-my-pi/pi-coding-agent": "19.7.0",
+    "@oh-my-pi/pi-mnemopi": "19.7.0",
+    "@oh-my-pi/pi-natives": "19.7.0",
+    "@oh-my-pi/pi-tui": "19.7.0",
+    "@oh-my-pi/pi-utils": "19.7.0",
+    "@oh-my-pi/pi-wire": "19.7.0",
+    "@oh-my-pi/snapcompact": "19.7.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "3.1.1",
     "@opentelemetry/exporter-logs-otlp-proto": "^0.301.2",
@@ -611,17 +611,17 @@
 
     "@oh-my-pi/pi-natives": ["@oh-my-pi/pi-natives@workspace:vendor/oh-my-pi/packages/natives"],
 
-    "@oh-my-pi/pi-natives-darwin-arm64": ["@oh-my-pi/pi-natives-darwin-arm64@19.5.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-QpaBjRkQraqoFL1sFq2IXMlmbJkr9xOKbU2accKodCaPG54UDlHx/Y3G6I6RiTPRc3MN5pIxvP49jdgtxBk+1Q=="],
+    "@oh-my-pi/pi-natives-darwin-arm64": ["@oh-my-pi/pi-natives-darwin-arm64@19.7.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-JMn0KjQS56Yvkbu0XJh+/fGwtpzkKwxwAbVmuqiRvzelOLdn8Dj4ajAWPjeZyxRyeWdDoMLn60WQgO5VM8u2Vg=="],
 
-    "@oh-my-pi/pi-natives-darwin-x64": ["@oh-my-pi/pi-natives-darwin-x64@19.5.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-NfKxP7v6pPws9flYvL6MyzaWPXnwPcBrwXxb2FIAC3RUsvhaTLT/xkS25rRTtkdToMait0gHo5Jax1mDI4MM3g=="],
+    "@oh-my-pi/pi-natives-darwin-x64": ["@oh-my-pi/pi-natives-darwin-x64@19.7.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-+nS4+HQG5iPJ2na3g4EYAOnpiF2/hthIvYyLrXhnLtdWStHuuqeQiuRJyFWhRWrBRJN4XcNsWo2WTIO8jkfr/Q=="],
 
-    "@oh-my-pi/pi-natives-linux-arm64": ["@oh-my-pi/pi-natives-linux-arm64@19.5.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-hySo5ROSxb8zoT0aDqPR9JwmiUw8rm2DyD5BqaROA6T0zQ6XNdUQOm5Dm04sXlH7pVZq8yjZQtFrhCOO5vHQAw=="],
+    "@oh-my-pi/pi-natives-linux-arm64": ["@oh-my-pi/pi-natives-linux-arm64@19.7.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-bhap1Ccjv5RzNvBcfEqeQCP1TSwpxcdlEXjhdLP33iobzR8H9ULknUyC/94+alz+pftq/TwvG1ytky3S0A73AQ=="],
 
-    "@oh-my-pi/pi-natives-linux-x64": ["@oh-my-pi/pi-natives-linux-x64@19.5.1", "", { "os": "linux", "cpu": "x64" }, "sha512-Rhp6e7j9IAnZkJpwG4EztaY7ooG/C7GhuoUCOudLSXvOUJnCZl8qEnly7yU1U9QyJTlN0WlRTBzCdCbB66xo6A=="],
+    "@oh-my-pi/pi-natives-linux-x64": ["@oh-my-pi/pi-natives-linux-x64@19.7.0", "", { "os": "linux", "cpu": "x64" }, "sha512-ZTpti85onsT+myHVjDlY0a6vymtI2xDcNCkukJGBMEc/uL+LCUFdv+Anw9hnTkHtq9qxaPMbMmWpTaDoay1O+g=="],
 
-    "@oh-my-pi/pi-natives-win32-arm64": ["@oh-my-pi/pi-natives-win32-arm64@19.5.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-ZvZfkGYXDCMuNIyhJkn+sR+n1bdBW/zdA/Qm5bjVbLfKGzPbnoOgYcl6eBAG9vpi+uwd319oD3ZXtpQqitMsBQ=="],
+    "@oh-my-pi/pi-natives-win32-arm64": ["@oh-my-pi/pi-natives-win32-arm64@19.7.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-6134PeS3vA75QDJ1E1/2jvtUOSA0U33Buo7TTf3PK4FADclelsI2BeMcPVco84dG+6h8mkIwKj8KyZTUbfh8tg=="],
 
-    "@oh-my-pi/pi-natives-win32-x64": ["@oh-my-pi/pi-natives-win32-x64@19.5.1", "", { "os": "win32", "cpu": "x64" }, "sha512-3ctmVe5WZ5rBUK9RE8gSEAiEO534pcFNdzyngOD8pMkFie54+lDXqiud2ScH4ry6AZNvy98G95RCbzrkUEYWbw=="],
+    "@oh-my-pi/pi-natives-win32-x64": ["@oh-my-pi/pi-natives-win32-x64@19.7.0", "", { "os": "win32", "cpu": "x64" }, "sha512-tx9wBoxvCdGMsp1mkFJugIZF1zlYvxL2ekGJfljhtp1HKeO/VWSnRcorR2DLqh4wva9cDpHyjFgO6DyI8qLI8A=="],
 
     "@oh-my-pi/pi-tui": ["@oh-my-pi/pi-tui@workspace:vendor/oh-my-pi/packages/tui"],
 
