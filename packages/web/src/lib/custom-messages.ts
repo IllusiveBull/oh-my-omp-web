@@ -88,26 +88,28 @@ function presented(entry: SessionEntry): readonly SessionEntry[] | null {
 	return shown;
 }
 
-/** Rewrites an assistant message for transcript rendering: trims thinking blank lines and preserves `file://` links. */
+/** Keep replay-only thinking fillers out of the transcript and preserve `file://` links. */
 export function presentAssistantMessage(message: AssistantMessage): AssistantMessage {
-	let changed = false;
-	const content = message.content.map(block => {
+	let content: AssistantMessage["content"] | undefined;
+	for (let i = 0; i < message.content.length; i++) {
+		const block = message.content[i]!;
+		let shown = block;
 		if (block.type === "thinking") {
 			const trimmed = block.thinking.trim();
-			if (trimmed !== block.thinking) {
-				changed = true;
-				return { ...block, thinking: trimmed };
+			// Mirror pi-ai's isReasoningPlaceholder without importing its Node dependencies in the browser.
+			if (trimmed === "reasoning unavailable" || /^[.\s…]*$/u.test(trimmed)) {
+				content ??= message.content.slice(0, i);
+				continue;
 			}
+			if (trimmed !== block.thinking) shown = { ...block, thinking: trimmed };
 		} else if (block.type === "text") {
 			const rewritten = rewriteFileLinks(block.text);
-			if (rewritten !== block.text) {
-				changed = true;
-				return { ...block, text: rewritten };
-			}
+			if (rewritten !== block.text) shown = { ...block, text: rewritten };
 		}
-		return block;
-	});
-	return changed ? { ...message, content } : message;
+		if (shown !== block) content ??= message.content.slice(0, i);
+		content?.push(shown);
+	}
+	return content ? { ...message, content } : message;
 }
 
 function presentAssistant(entry: MessageEntry): MessageEntry {

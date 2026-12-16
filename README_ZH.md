@@ -227,6 +227,8 @@ bun run start
 
 从 `omp` 19.5 起，会话占用由共享的 `omp` 守护进程管理，不再使用锁文件。同一台机器上的 Web 服务和终端应使用相同版本的 `omp`，并连接同一个守护进程。请核对 `HOME`、`PI_CONFIG_DIR`、Linux 上的 `XDG_STATE_HOME` 以及自定义的 `OMP_DAEMON_DIR` 或 `OMP_DAEMON_TCP`。升级前先关闭旧会话；离线或连接其他守护进程的会话可能被误判为空闲。
 
+支持长时间推理的模型会在思考菜单中列出 `persistent`。状态栏的角色快捷菜单按当前会话的预设显示；`Global model roles` 修改全局设置，不会改写预设。用 `/modelpreset clear` 退出当前预设并清除新会话的默认预设。
+
 ---
 
 ## 多机协同

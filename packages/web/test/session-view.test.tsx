@@ -623,7 +623,12 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 		override request(_machine: string, request: ClientRequest): Promise<Ack> {
 			if (request.t === "session.roles") {
 				if (request.sessionId === "a")
-					return Promise.resolve({ t: "ack", reqId: "", ok: true, data: initialRoles });
+					return Promise.resolve({
+						t: "ack",
+						reqId: "",
+						ok: true,
+						data: { ...initialRoles, quickSelectors: { default: "a/preset:high" } },
+					});
 				if (request.sessionId === "b") return holdB.promise;
 			}
 			return Promise.resolve({ t: "ack", reqId: "", ok: false, error: "not in this test" });
@@ -645,7 +650,7 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 		"e",
 		emptySnapshot({
 			entries: [userEntry("e1", "hi")],
-			status: makeStatus("a", "a/big", "high"),
+			status: makeStatus("a", "a/preset", "high"),
 			commands: [{ name: "effort", source: "builtin", subcommands: [{ name: "high" }] }],
 		}),
 	);
@@ -684,7 +689,13 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 	await view.until(() => view.query(".status-line .chip--button[title='Switch model role']") !== null);
 	expect(view.query(".status-line .chip--button[title='Switch model role']")?.textContent).toBe("default");
 
-	// Switch to session B: its `session.roles` request is still held, yet the role chip renders immediately from cache.
+	await view.click(".status-line .chip--button[title='Switch model role']");
+	expect(view.queryAll(".status-role").map(el => el.textContent)).toEqual([
+		"smol not set",
+		"default a/preset:high",
+		"slow not set",
+	]);
+	// B can reuse the base roles while its request is held, never A's session preset.
 	await view.rerender(render("b"));
 	const roleChip = view.query(".status-line .chip--button[title='Switch model role']");
 	expect(roleChip?.textContent).toBe("smol");

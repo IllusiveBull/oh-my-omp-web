@@ -428,7 +428,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 				onKeyDown={onModalKeyDown}
 			>
 				<div className="handoff-head">
-					<h2>Model roles · all sessions</h2>
+					<h2>Global model roles</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />
 				</div>
 				<div className="handoff-title">
@@ -437,8 +437,8 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 						{thinkingLevel && <span className="mono"> · think: {thinkingLevel}</span>}
 					</div>
 					<div className="model-hub-warning">
-						Roles and fallback chains are global omp settings, shared with every session and the terminal UI.
-						Saving the default role also switches this session.
+						Changes save to global settings, not to a preset. Project settings and session presets can override
+						roles. Saving the default role also switches this session.
 					</div>
 				</div>
 				<div className="handoff-body">

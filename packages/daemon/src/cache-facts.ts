@@ -313,7 +313,8 @@ export async function settledState(
 /**
  * The facts of a session from its `get_state` snapshot plus its file and the machine's accounts. Pure. `systemPrompt[0]`
  * is the static head, `systemPrompt[1..]` joined by `\n` the volatile tail; the tools hash covers the whole `dumpTools`
- * array (order kept, it is the order on the wire) including every tool's `examples`.
+ * array (active tools in order, including each tool's `examples`). RPC omits standby tools, so this is an estimate
+ * of the next request, not the committed head of the previous one.
  */
 export function buildSessionFacts(input: BuildSessionFactsInput): SessionFacts {
 	const { state, file } = input;

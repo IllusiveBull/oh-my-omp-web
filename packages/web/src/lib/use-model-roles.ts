@@ -36,8 +36,10 @@ export function cacheModelRoles(
 	roles: ModelRolesWire,
 ): void {
 	const cache = cacheOf(client);
-	cache.byMachine.set(machine, roles);
-	if (cwd) cache.byCwd.set(`${machine}\0${cwd}`, roles);
+	// Another session in the very same directory can have a different preset.
+	const { quickSelectors: _, ...config } = roles;
+	cache.byMachine.set(machine, config);
+	if (cwd) cache.byCwd.set(`${machine}\0${cwd}`, config);
 }
 
 /** Drops per-cwd entries for `machine` after a global role edit so other projects do not briefly show pre-edit values. */
@@ -70,10 +72,10 @@ export function useModelRoles(
 	const reload = useCallback((): void => {
 		const seq = ++requestSeq.current;
 		void client.request(machine, { t: "session.roles", sessionId }).then(ack => {
-			if (!ack.ok) return;
+			if (!ack.ok || requestSeq.current !== seq) return;
 			const data = ack.data as ModelRolesWire;
 			cacheModelRoles(client, machine, cwdRef.current, data);
-			if (requestSeq.current === seq) setFetched({ key, data });
+			setFetched({ key, data });
 		});
 	}, [client, machine, sessionId, key]);
 
@@ -89,6 +91,8 @@ export function useModelRoles(
 		};
 	}, [enabled, reload]);
 
-	const roles = enabled ? ((fetched?.key === key ? fetched.data : null) ?? getCachedModelRoles(client, machine, cwd)) : null;
+	const roles = enabled
+		? ((fetched?.key === key ? fetched.data : null) ?? getCachedModelRoles(client, machine, cwd))
+		: null;
 	return { roles, reload };
 }

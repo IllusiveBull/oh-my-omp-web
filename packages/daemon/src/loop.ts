@@ -1,7 +1,6 @@
 import {
 	consumeLoopLimitIteration,
 	createLoopLimitRuntime,
-	describeLoopLimit,
 	isLoopDurationExpired,
 	isLoopLimitExhausted,
 	parseLoopArgs,
@@ -112,15 +111,7 @@ export class LoopMode {
 			condition: parsed.condition,
 		};
 		this.#bump();
-		const limit = parsed.limit ? ` Limited to ${describeLoopLimit(parsed.limit)}.` : "";
-		const condition = parsed.condition
-			? ` Continuing ${parsed.condition.until ? "until" : "while"} \`${parsed.condition.command}\` ${parsed.condition.until ? "succeeds" : "fails"}.`
-			: "";
-		const tail = parsed.prompt ? "Repeating it after each run." : "The next prompt you send repeats after each run.";
-		this.#host.notify(
-			"info",
-			`Loop mode enabled.${limit}${condition} ${tail} Stop pauses the loop; /loop again turns it off.`,
-		);
+		this.#host.notify("info", "Loop mode enabled.");
 		return parsed.prompt;
 	}
 

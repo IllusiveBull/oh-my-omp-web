@@ -902,6 +902,29 @@ describe("HostedSession controls", () => {
 		});
 	});
 
+	test("a newer catalog effort cannot hide other models or the supported persistent selector", async () => {
+		const source = new FakeSource();
+		source.models = [
+			{ provider: "anthropic", id: "claude-opus-5-5", reasoning: true, thinking: { efforts: ["high"] } } as never,
+			{
+				provider: "openai-codex",
+				id: "gpt-6.3-astra",
+				reasoning: true,
+				thinking: { efforts: ["high", "future-effort", "persistent"] },
+			} as never,
+		];
+		source.thinkingLevels = ["off", "high", "persistent"];
+		const { session } = await hosted(source);
+		const { models, thinkingLevels } = await session.options();
+		expect(models.map(m => m.id)).toEqual(["claude-opus-5-5", "gpt-6.3-astra"]);
+		expect(models[0]!.thinking.map(t => t.value)).toEqual(["inherit", "off", "auto", "high"]);
+		expect(models[1]!.thinking.map(t => t.value)).toEqual(["inherit", "off", "auto", "high", "persistent"]);
+		expect(models[1]!.thinking.at(-1)?.label).toBe("persistent");
+		expect(thinkingLevels).toContain("persistent");
+		await session.setThinking("persistent");
+		expect(source.thinkingCalls).toEqual(["persistent"]);
+	});
+
 	test("options lists the models and thinking levels; switching model and level goes to omp and lands in the shared state", async () => {
 		const source = new FakeSource();
 		source.models = [

@@ -370,6 +370,8 @@ export interface ModelRolesWire {
 	roles: ModelRoleWire[];
 	/** omp's `cycleOrder`: the roles its quick switch steps through. */
 	cycle: string[];
+	/** Selectors resolved by this live session's `@` picker, including preset overrides. Missing roles are unavailable. */
+	quickSelectors?: Record<string, string>;
 	/**
 	 * omp's `retry.fallbackChains`: ordered fallback selectors (`provider/id[:thinking]` or `provider/*`), keyed by a
 	 * role name, a model selector (`provider/id`), or a provider wildcard (`provider/*`).

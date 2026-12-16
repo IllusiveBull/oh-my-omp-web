@@ -27,6 +27,8 @@ const TOKENS = [
 	"thinkingMedium",
 	"thinkingHigh",
 	"thinkingXhigh",
+	"thinkingMax",
+	"thinkingPersistent",
 ] as const;
 
 async function palette(name: string, light: boolean): Promise<OmpPaletteWire> {

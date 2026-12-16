@@ -121,6 +121,9 @@ describe("Antigravity web UI", () => {
 		const created = Promise.withResolvers<void>();
 		client.request = (async (_machine: string, request: ClientRequest): Promise<Ack> => {
 			requests.push(request);
+			if (request.t === "session.roles") {
+				return { t: "ack", reqId: "1", ok: true, data: { roles: [], cycle: [] } };
+			}
 			if (request.t === "session.create") {
 				await created.promise;
 				return { t: "ack", reqId: "1", ok: true, data: { sessionId: "agy-2" } };

@@ -170,7 +170,7 @@ export const SessionHeader = memo(function SessionHeader({
 												onOpenModels();
 											}}
 										>
-											Model roles (all sessions)…
+											Global model roles…
 										</button>
 									)}
 								</>

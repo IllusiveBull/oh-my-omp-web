@@ -1483,6 +1483,14 @@ ol.uireq-text {
 		var(--omp-light-thinkingXhigh, currentColor),
 		var(--omp-dark-thinkingXhigh, currentColor)
 	);
+	--omp-thinkingMax: light-dark(
+		var(--omp-light-thinkingMax, var(--omp-thinkingXhigh)),
+		var(--omp-dark-thinkingMax, var(--omp-thinkingXhigh))
+	);
+	--omp-thinkingPersistent: light-dark(
+		var(--omp-light-thinkingPersistent, var(--omp-accent)),
+		var(--omp-dark-thinkingPersistent, var(--omp-accent))
+	);
 }
 
 /* Transcript image viewer (`ImageViewer`): above every sheet; dark in both themes, like any photo viewer. */

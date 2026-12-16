@@ -1,3 +1,4 @@
+import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { RpcClient, type RpcAgentProcess } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
 import { RpcFrameDecoder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
 import type {
@@ -270,6 +271,19 @@ export class OmpRpcSource implements RpcSource {
 	};
 	getAvailableCommands: RpcSource["getAvailableCommands"] = () => this.#client.getAvailableCommands();
 	getAvailableModels: RpcSource["getAvailableModels"] = () => this.#client.getAvailableModels();
+	async getQuickSelectors(): Promise<Record<string, string> | undefined> {
+		const picker = await this.#client.getModelPicker("@", Number.MAX_SAFE_INTEGER).catch((error: unknown) => {
+			// Older rpc-ui v2 hosts predate both the remote picker and session presets.
+			if (error instanceof Error && error.message.includes("Unknown command: get_model_picker")) return undefined;
+			throw error;
+		});
+		if (!picker) return undefined;
+		const selectors: Record<string, string> = {};
+		for (const row of picker.rows) {
+			if (row.role) selectors[row.role] = formatModelSelectorValue(`${row.provider}/${row.id}`, row.thinkingLevel);
+		}
+		return selectors;
+	}
 	getAvailableThinkingLevels: RpcSource["getAvailableThinkingLevels"] = () =>
 		this.#client.getAvailableThinkingLevels();
 	async setModel(provider: string, modelId: string): Promise<void> {

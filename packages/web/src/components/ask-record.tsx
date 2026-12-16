@@ -59,7 +59,9 @@ function AskBody(props: ToolRenderProps): ReactNode {
 			<FormRecord form={form} data={data} />
 			{notes.map((note, i) => (
 				<Note key={i}>
-					✎ {String(note.option ?? "")}: {String(note.text ?? "")}
+					✎ {String(note.option ?? "")}
+					{note.unchosen === true && " (not chosen)"}:{" "}
+					<span style={{ whiteSpace: "pre-wrap" }}>{String(note.text ?? "")}</span>
 				</Note>
 			))}
 			{details?.timedOut === true && <Note tone="warn">auto-selected after timeout — not a user choice</Note>}
