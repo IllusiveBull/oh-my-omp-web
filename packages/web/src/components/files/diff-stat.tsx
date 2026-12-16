@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 import { type ChangeStats, diffBlocks } from "../../lib/files";
 
 const number = new Intl.NumberFormat("en");
@@ -55,12 +55,45 @@ export function DiffStat({ stats }: { stats: ChangeStats }): ReactNode {
 			<span className="count-badge files-count">{number.format(files)}</span>
 			{lines && (
 				<>
-					<DiffLines {...lines} />
+					<span className="diffstat-lines">
+						<DiffLines {...lines} />
+					</span>
 					<DiffSquares {...lines} />
 				</>
 			)}
 		</span>
 	);
+}
+
+/**
+ * Keeps a {@link DiffStat} inside `ref`'s element: when it overflows, `data-fit="lines"` hides the squares, and if the
+ * line counts still do not fit, `data-fit="count"` hides them too. Line counts vary in width, so no fixed breakpoint
+ * can decide this. Each check measures from the full stat, so a wider element shows the squares again.
+ */
+export function useDiffStatFit(ref: RefObject<HTMLElement | null>, { files, added, removed }: ChangeStats): void {
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		// The element must start overflow at its end (`justify-content: safe center`); the stat must stay off its padding.
+		const fits = (): boolean => {
+			const stat = el.querySelector(".diffstat");
+			if (!stat) return true;
+			const end = el.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(el).paddingRight);
+			return stat.getBoundingClientRect().right <= end;
+		};
+		const fit = (): void => {
+			delete el.dataset.fit;
+			if (fits()) return;
+			el.dataset.fit = "lines";
+			if (fits()) return;
+			el.dataset.fit = "count";
+		};
+		fit();
+		// Hiding parts changes the content, not the element's size, so this cannot loop.
+		const resized = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : undefined;
+		resized?.observe(el);
+		return () => resized?.disconnect();
+	}, [ref, files, added, removed]);
 }
 
 /** "3 files changed, 985 additions, 296 deletions" (no line counts when the daemon did not count them). */

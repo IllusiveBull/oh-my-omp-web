@@ -1,6 +1,6 @@
 import type { FileDiffMode, GitStatus, MachineSummary } from "@omp-web/protocol";
 import { RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { displayPath, isDirectoryRoot } from "../../lib/environment";
 import {
 	type ChangeItem,
@@ -15,7 +15,7 @@ import { rootsOfMachine } from "../../lib/files-links";
 import { FilesStore, type ViewMode } from "../../lib/files-store";
 import type { FilesRef } from "../../lib/route";
 import { ChangesList } from "./changes-list";
-import { DiffStat } from "./diff-stat";
+import { DiffStat, useDiffStatFit } from "./diff-stat";
 import { FileTree } from "./file-tree";
 import { FileViewer } from "./file-viewer";
 import { IconButton } from "../ui/icon-button";
@@ -146,6 +146,8 @@ export function FilesView({
 	const branch = !isArtifact && status.data ? describeBranch(status.data.branch) : "";
 	const hasData = snapshot.dirs.get("")?.listing != null;
 	const changes = isArtifact ? (changesSummary ?? changeStats(null)) : changeStats(status.data);
+	const changesTab = useRef<HTMLButtonElement>(null);
+	useDiffStatFit(changesTab, changes);
 	useEffect(() => {
 		if (!isArtifact) onStatus?.(status.data);
 	}, [isArtifact, onStatus, status.data]);
@@ -235,6 +237,7 @@ export function FilesView({
 						<button
 							type="button"
 							role="tab"
+							ref={changesTab}
 							className={`files-tab${tab === "changes" ? " files-tab--on" : ""}`}
 							data-tab="changes"
 							disabled={changesWhy !== undefined && tab !== "changes"}
