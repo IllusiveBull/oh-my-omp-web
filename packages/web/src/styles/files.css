@@ -169,7 +169,8 @@
 	flex: 1 1 0;
 	min-width: 0;
 	align-items: center;
-	justify-content: center;
+	/* `safe`: overflow goes to the end, where `useDiffStatFit` measures it, not half off the start. */
+	justify-content: safe center;
 	gap: 5px;
 	min-height: 28px;
 	padding: 0 8px;
@@ -206,16 +207,16 @@
 	border-radius: 50%;
 	background: var(--accent);
 }
-/* In a narrow sidebar column, keep the Changes tab's file count badge and hide the wide +/- lines & squares. */
+/* Set by `useDiffStatFit` when the Changes tab's third of the pill cannot hold the whole diffstat. */
+.files-tab[data-fit="lines"] .diffstat-blocks,
+.files-tab[data-fit="count"] .diffstat-blocks,
+.files-tab[data-fit="count"] .diffstat-lines {
+	display: none;
+}
 @container files-side (max-width: 360px) {
 	.files-tab {
 		padding: 0 6px;
 		font-size: var(--fs-sm);
-	}
-	.files-tab .diffstat-added,
-	.files-tab .diffstat-removed,
-	.files-tab .diffstat-blocks {
-		display: none;
 	}
 }
 .files-count {
@@ -238,6 +239,10 @@
 	font-size: var(--fs-xs);
 	font-weight: 600;
 	white-space: nowrap;
+}
+.diffstat-lines {
+	display: inline-flex;
+	gap: inherit;
 }
 .diffstat-added {
 	color: var(--ok-text);

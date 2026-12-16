@@ -404,6 +404,8 @@ export async function installFakeDom(): Promise<FakeDom> {
 	set("window", windowStub);
 	set("document", document);
 	set("HTMLIFrameElement", class {});
+	// No layout, so no padding either (diff-stat.tsx measures against it).
+	set("getComputedStyle", () => ({ paddingRight: "0px" }));
 	set("IS_REACT_ACT_ENVIRONMENT", true);
 	if (!("navigator" in target)) set("navigator", { userAgent: "fake-dom" });
 
