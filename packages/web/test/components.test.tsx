@@ -167,7 +167,7 @@ describe("SessionList", () => {
 
 	test("lists the machines with their state, the gateway's own labelled", () => {
 		const html = render("home", "", "");
-		expect(html).toContain("3 active sessions");
+		expect(html).toMatch(/class="machine-dots"[^>]*aria-label="3 [^"]*"/);
 		expect(html).toContain("offline · cached");
 		expect(count(html, 'class="machine-tag"')).toBe(1);
 	});

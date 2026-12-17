@@ -74,6 +74,17 @@
 	color: var(--fg-muted);
 	white-space: nowrap;
 }
+.machine-dots {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	font-variant-numeric: tabular-nums;
+}
+.machine-dots-part {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
 .machine-item[data-online="false"] .machine-name {
 	color: var(--fg-muted);
 }
