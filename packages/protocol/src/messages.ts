@@ -377,6 +377,25 @@ export interface ModelRolesWire {
 	 * role name, a model selector (`provider/id`), or a provider wildcard (`provider/*`).
 	 */
 	fallbackChains?: Record<string, string[]>;
+	/**
+	 * omp's saved model presets (`modelPresets`) as seen from the session's directory: preset name → its role
+	 * assignments (`null`: the preset unsets the role; omitted: the role falls back to `roles`).
+	 */
+	presets?: Record<string, Record<string, string | null>>;
+	/** The preset this session is on (its last `model_preset` entry); absent when it is on none. */
+	preset?: SessionPresetWire;
+}
+
+/** omp's preset name rule (`isValidModelPresetName`): a letter, then letters, digits, `-` or `_`. */
+export const MODEL_PRESET_NAME = /^[a-zA-Z][\w-]*$/;
+
+/** The model preset a session is on, with its role edits not yet saved back (`/modelpreset save`). */
+export interface SessionPresetWire {
+	name: string;
+	/** Role edits the session holds over the preset (`null`: unset). */
+	edits?: Record<string, string | null>;
+	/** The session holds edits (roles or thinking level) not saved to the preset. */
+	edited: boolean;
 }
 
 /**
@@ -799,10 +818,18 @@ export type ClientMessage =
 	/** The model roles as seen from the session's directory. Acks a {@link ModelRolesWire}. */
 	| { t: "session.roles"; reqId: string; sessionId: string }
 	/**
-	 * Assigns `selector` to a role in omp's global settings (null clears it). Acks `{ warning? }` when another settings
-	 * layer still decides the role in the session's directory. Does not change the session's own model.
+	 * Assigns `selector` to a role in omp's global settings (null clears it), or in the global entry of model preset
+	 * `preset` (null unsets the role there). Acks `{ warning? }` when another settings layer still decides the role in
+	 * the session's directory. Does not change the session's own model.
 	 */
-	| { t: "session.set_role"; reqId: string; sessionId: string; role: string; selector: string | null }
+	| {
+			t: "session.set_role";
+			reqId: string;
+			sessionId: string;
+			role: string;
+			selector: string | null;
+			preset?: string;
+	  }
 	/**
 	 * Replaces the `retry.fallbackChains` entry for `key` (a role name, `provider/id`, or `provider/*`) in omp's global
 	 * settings; an empty `chain` clears the key. Acks `{ warning? }` when another settings layer still decides it in the

@@ -3,6 +3,7 @@ import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-
 import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type {
 	CredentialPinEntry,
+	ModelPresetEntry,
 	SessionEntry as OmpSessionEntry,
 } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
@@ -27,6 +28,7 @@ import {
 	type SessionHistoryPage,
 	type SessionInfo,
 	type SessionOptions,
+	type SessionPresetWire,
 	type SessionStatus,
 	type StatusPatch,
 	type SubagentTranscript,
@@ -145,6 +147,8 @@ export class HostedSession implements SessionHandle {
 	#branch: string[] = [];
 	/** The session file's `credential_pin` entries by id (all branches); {@link #pins} picks those on the active branch. */
 	#pinEntries = new Map<string, CredentialPinEntry>();
+	/** The session file's `model_preset` entries by id (all branches); {@link modelPreset} picks the active branch's last. */
+	#presetEntries = new Map<string, ModelPresetEntry>();
 	#current: { sessionId: string; file: string | undefined };
 	#syncRunning = false;
 	#syncDirty = false;
@@ -1018,6 +1022,7 @@ export class HostedSession implements SessionHandle {
 		const { entries, leafId } = await this.#source.getEntries();
 		this.#parents = new Map(entries.map(entry => [entry.id, entry.parentId]));
 		this.#pinEntries = new Map();
+		this.#presetEntries = new Map();
 		this.#trackPins(entries);
 		this.#spend = emptySpend();
 		addSpend(this.#spend, entries);
@@ -1031,7 +1036,40 @@ export class HostedSession implements SessionHandle {
 	}
 
 	#trackPins(entries: readonly OmpSessionEntry[]): void {
-		for (const entry of entries) if (entry.type === "credential_pin") this.#pinEntries.set(entry.id, entry);
+		for (const entry of entries) {
+			if (entry.type === "credential_pin") this.#pinEntries.set(entry.id, entry);
+			else if (entry.type === "model_preset") this.#presetEntries.set(entry.id, entry);
+		}
+	}
+
+	/**
+	 * The model preset the session is on, as omp's `SessionManager.getModelPreset` reads it: the active branch's last
+	 * `model_preset` entry (`preset: null`: it left its preset). Syncs entries first, so a `/modelpreset` command
+	 * acked just before is seen.
+	 */
+	async modelPreset(): Promise<SessionPresetWire | undefined> {
+		this.#assertOpen();
+		this.#requestSync(false);
+		await this.#syncIdle;
+		for (let i = this.#branch.length - 1; i >= 0; i--) {
+			const entry = this.#presetEntries.get(this.#branch[i]!);
+			if (!entry) continue;
+			if (typeof entry.preset !== "string") return undefined;
+			const hasRoles = entry.roles !== null && typeof entry.roles === "object";
+			const edits: Record<string, string | null> = {};
+			if (hasRoles) {
+				for (const [role, value] of Object.entries(entry.roles!)) {
+					if (value === null || (typeof value === "string" && value.trim() !== "")) edits[role] = value;
+				}
+			}
+			return {
+				name: entry.preset,
+				...(Object.keys(edits).length > 0 ? { edits } : {}),
+				// omp's `hasSessionModelPresetEdits`.
+				edited: hasRoles || entry.defaultThinkingLevel !== undefined,
+			};
+		}
+		return undefined;
 	}
 
 	/** The latest OAuth account per provider on the active branch (`SessionStatus.pins`). */
