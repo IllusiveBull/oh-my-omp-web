@@ -19,6 +19,11 @@ export interface ModelRoleStore {
 	 * settings; an empty `chain` clears the key. Returns a warning when another layer still decides it in `cwd`.
 	 */
 	writeFallbackChain(cwd: string, key: string, chain: string[]): Promise<string | undefined>;
+	/**
+	 * Sets (`selector`) or unsets (null) a role in the global entry of model preset `preset` (`modelPresets.<preset>`).
+	 * Returns a warning when another layer still decides the preset in `cwd`.
+	 */
+	writePresetRole(cwd: string, preset: string, role: string, selector: string | null): Promise<string | undefined>;
 }
 
 type RunConfig = (args: string[], cwd: string) => Promise<unknown>;
@@ -64,6 +69,23 @@ function stringArrayRecord(value: unknown): Record<string, string[]> {
 	return out;
 }
 
+/** `modelPresets` → preset name → its `modelRoles` (`null` unsets a role); malformed and tombstoned entries dropped. */
+function presetRoles(value: unknown): Record<string, Record<string, string | null>> {
+	const out: Record<string, Record<string, string | null>> = {};
+	if (!isRecord(value)) return out;
+	for (const [name, preset] of Object.entries(value)) {
+		if (!isRecord(preset)) continue;
+		const roles: Record<string, string | null> = {};
+		if (isRecord(preset.modelRoles)) {
+			for (const [role, selector] of Object.entries(preset.modelRoles)) {
+				if (selector === null || (typeof selector === "string" && selector.trim() !== "")) roles[role] = selector;
+			}
+		}
+		out[name] = roles;
+	}
+	return out;
+}
+
 /** `omp config get <key> --json` → its `value`. */
 async function getValue(run: RunConfig, key: string, cwd: string): Promise<unknown> {
 	const result = await run(["get", key], cwd);
@@ -86,10 +108,11 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 	let generation = 0;
 
 	const fetchRoles = async (cwd: string): Promise<ModelRolesWire> => {
-		const [assigned, cycle, fallbackChains, { MODEL_ROLE_IDS, MODEL_ROLES }] = await Promise.all([
+		const [assigned, cycle, fallbackChains, presets, { MODEL_ROLE_IDS, MODEL_ROLES }] = await Promise.all([
 			getValue(run, "modelRoles", cwd).then(stringRecord),
 			getValue(run, "cycleOrder", cwd),
 			getValue(run, "retry.fallbackChains", cwd).then(stringArrayRecord),
+			getValue(run, "modelPresets", cwd).then(presetRoles),
 			// Names and sections of the built-in roles; loaded on first use only.
 			import("@oh-my-pi/pi-coding-agent/config/model-roles"),
 		]);
@@ -111,6 +134,7 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 			roles: ids.map(id => ({ id, name: names[id] ?? id, color: colors[id], selector: assigned[id] })),
 			cycle: Array.isArray(cycle) ? cycle.filter((id): id is string => typeof id === "string") : [],
 			fallbackChains,
+			presets,
 		};
 	};
 
@@ -165,6 +189,30 @@ export function ompModelRoles(run: RunConfig, options: OmpModelRolesOptions = {}
 			const same = effective.length === cleaned.length && effective.every((v, i) => v === cleaned[i]);
 			if (same) return undefined;
 			return `Saved to the global settings, but in this project ${key} fallbacks are ${effective.length > 0 ? effective.join(" → ") : "unset"} (project settings or a --config overlay decide it).`;
+		},
+
+		async writePresetRole(cwd, preset, role, selector) {
+			// Read-modify-write of the global layer's own presets, so presets set in other layers are not copied into it.
+			const layer = await run(["list", "--scope", "global"], cwd);
+			const entry = isRecord(layer) ? layer.modelPresets : undefined;
+			const presets: Record<string, unknown> = isRecord(entry) && isRecord(entry.value) ? { ...entry.value } : {};
+			let own = presets[preset];
+			if (!isRecord(own)) {
+				// Only another layer defines it: start the global entry from what the preset is now.
+				const effective = await getValue(run, "modelPresets", cwd);
+				own = isRecord(effective) ? effective[preset] : undefined;
+				if (!isRecord(own)) throw new Error(`Model preset "${preset}" does not exist.`);
+			}
+			const modelRoles = isRecord(own.modelRoles) ? { ...own.modelRoles } : {};
+			modelRoles[role] = selector;
+			presets[preset] = { ...own, modelRoles };
+			await run(["set", "modelPresets", JSON.stringify(presets)], cwd);
+			generation++;
+			cache.clear();
+			inflight.clear();
+			const effective = presetRoles(await getValue(run, "modelPresets", cwd))[preset];
+			if (effective && effective[role] === selector) return undefined;
+			return `Saved to preset ${preset} in the global settings, but in this project its ${role} is ${effective?.[role] ?? "unset"} (project settings or a --config overlay decide it).`;
 		},
 	};
 }

@@ -394,7 +394,7 @@ export class EnvClient {
 				return await manager.roles(msg.sessionId);
 			case "session.set_role": {
 				this.#assertNotSwitching(msg.sessionId);
-				const warning = await manager.setRole(msg.sessionId, msg.role, msg.selector);
+				const warning = await manager.setRole(msg.sessionId, msg.role, msg.selector, msg.preset);
 				return warning === undefined ? undefined : { warning };
 			}
 			case "session.set_fallback_chain": {

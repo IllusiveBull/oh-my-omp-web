@@ -436,6 +436,30 @@ describe("HostedSession active branch", () => {
 		expect(source.entryRequests.length).toBe(requests);
 	});
 
+	test("modelPreset is the active branch's last model_preset entry, and sees one a /modelpreset command just wrote", async () => {
+		const preset = (id: string, parentId: string, fields: object) =>
+			({ type: "model_preset", id, parentId, timestamp: "2026-11-01T10:00:07.000Z", ...fields }) as never;
+		const entries = branchy();
+		entries.push(preset("p1", "a2b", { preset: "fast", roles: { smol: "a/x", bad: 3 } }));
+		entries.push(preset("p2", "a2", { preset: "deep" })); // the abandoned branch's
+		const source = new FakeSource(entries as never);
+		source.leafId = "p1";
+		const { session } = await hosted(source);
+		expect(await session.modelPreset()).toEqual({ name: "fast", edits: { smol: "a/x" }, edited: true });
+		source.onPrompt = () => {
+			source.committed.push(preset("p3", "p1", { preset: "deep" }));
+			source.leafId = "p3";
+		};
+		await session.prompt("/modelpreset switch deep");
+		expect(await session.modelPreset()).toEqual({ name: "deep", edited: false });
+		source.onPrompt = () => {
+			source.committed.push(preset("p4", "p3", { preset: null }));
+			source.leafId = "p4";
+		};
+		await session.prompt("/modelpreset clear");
+		expect(await session.modelPreset()).toBeUndefined();
+	});
+
 	test("when omp no longer knows the sync cursor (file rewritten), the whole branch is reloaded instead of failing", async () => {
 		const { source, session } = await hosted(new FakeSource(branchy().slice(0, 2) as never));
 		source.committed = [user("n1", null, "fresh start", "2026-11-01T11:00:00.000Z") as never];

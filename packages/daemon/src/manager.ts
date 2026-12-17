@@ -239,20 +239,33 @@ export class SessionManager {
 	async roles(id: string): Promise<ModelRolesWire> {
 		const session = this.get(id);
 		if (!session.capabilities.roles) return { roles: [], cycle: [] };
-		const [config, quickSelectors] = await Promise.all([
+		const [config, quickSelectors, preset] = await Promise.all([
 			this.#roles.read(session.info.cwd),
 			session.quickSelectors(),
+			session.modelPreset(),
 		]);
-		return quickSelectors ? { ...config, quickSelectors } : config;
+		return {
+			...config,
+			...(quickSelectors ? { quickSelectors } : {}),
+			...(preset ? { preset } : {}),
+		};
 	}
 
-	/** Sets or clears a model role in omp's global settings; a warning when the session's project overrides it. */
-	setRole(id: string, role: string, selector: string | null): Promise<string | undefined> {
+	/**
+	 * Sets or clears a model role in omp's global settings, or in model preset `preset`; a warning when the session's
+	 * project overrides it, or when the session keeps an unsaved edit of the role over that preset.
+	 */
+	async setRole(id: string, role: string, selector: string | null, preset?: string): Promise<string | undefined> {
 		const session = this.get(id);
-		if (!session.capabilities.roles) {
-			return Promise.reject(new Error("This session backend does not use omp model roles."));
+		if (!session.capabilities.roles) throw new Error("This session backend does not use omp model roles.");
+		if (preset === undefined) return this.#roles.write(session.info.cwd, role, selector);
+		const warning = await this.#roles.writePresetRole(session.info.cwd, preset, role, selector);
+		if (warning !== undefined) return warning;
+		const current = await session.modelPreset();
+		if (current?.name === preset && current.edits && Object.hasOwn(current.edits, role)) {
+			return `Saved to preset ${preset}, but this session keeps its own unsaved ${role} (${current.edits[role] ?? "unset"}); switch to ${preset} again to drop the session's edits.`;
 		}
-		return this.#roles.write(session.info.cwd, role, selector);
+		return undefined;
 	}
 
 	/** Replaces a `retry.fallbackChains` entry in omp's global settings; a warning when the session's project overrides it. */

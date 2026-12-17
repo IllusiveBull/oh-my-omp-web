@@ -31,6 +31,7 @@ describe("parseClientMessage", () => {
 			{ t: "omp.theme", reqId: "1" },
 			{ t: "session.set_role", reqId: "1", sessionId: "s", role: "smol", selector: "anthropic/claude:low" },
 			{ t: "session.set_role", reqId: "1", sessionId: "s", role: "my-role", selector: null },
+			{ t: "session.set_role", reqId: "1", sessionId: "s", role: "smol", selector: null, preset: "fast-1" },
 			{
 				t: "session.set_fallback_chain",
 				reqId: "1",
@@ -156,6 +157,7 @@ describe("parseClientMessage", () => {
 			],
 			[{ t: "session.set_role", reqId: "1", sessionId: "s", role: "smol", selector: " " }, /selector/],
 			[{ t: "session.set_role", reqId: "1", sessionId: "s", role: "a.b", selector: null }, /role/],
+			[{ t: "session.set_role", reqId: "1", sessionId: "s", role: "smol", selector: null, preset: "1x" }, /preset/],
 			[{ t: "session.set_fallback_chain", reqId: "1", sessionId: "s", key: "a.b", chain: [] }, /key/],
 			[{ t: "session.set_fallback_chain", reqId: "1", sessionId: "s", key: "a/b c", chain: [] }, /key/],
 			[{ t: "session.set_fallback_chain", reqId: "1", sessionId: "s", key: "default", chain: "a/b" }, /chain/],

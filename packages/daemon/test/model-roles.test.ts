@@ -7,6 +7,8 @@ function fakeConfig(
 	project: Record<string, string> = {},
 	globalFallbacks: Record<string, string[]> = {},
 	projectFallbacks: Record<string, string[]> = {},
+	globalPresets: Record<string, unknown> = {},
+	projectPresets: Record<string, unknown> = {},
 ) {
 	const calls: string[][] = [];
 	const run = async (args: string[]): Promise<unknown> => {
@@ -16,12 +18,20 @@ function fakeConfig(
 			return { key: "cycleOrder", value: ["smol", "default", "fav"] };
 		if (args[0] === "get" && args[1] === "retry.fallbackChains")
 			return { key: "retry.fallbackChains", value: { ...globalFallbacks, ...projectFallbacks } };
+		if (args[0] === "get" && args[1] === "modelPresets")
+			return { key: "modelPresets", value: { ...globalPresets, ...projectPresets } };
 		if (args[0] === "list")
 			return {
 				modelRoles: { value: { ...global } },
 				"retry.fallbackChains": { value: { ...globalFallbacks } },
+				modelPresets: { value: structuredClone(globalPresets) },
 				theme: { value: "x" },
 			};
+		if (args[0] === "set" && args[1] === "modelPresets") {
+			for (const key of Object.keys(globalPresets)) delete globalPresets[key];
+			Object.assign(globalPresets, JSON.parse(args[2]!));
+			return { key: "modelPresets", value: globalPresets };
+		}
 		if (args[0] === "set" && args[1] === "modelRoles") {
 			for (const key of Object.keys(global)) delete global[key];
 			Object.assign(global, JSON.parse(args[2]!));
@@ -34,7 +44,7 @@ function fakeConfig(
 		}
 		throw new Error(`unexpected ${args.join(" ")}`);
 	};
-	return { calls, store: ompModelRoles(run) };
+	return { calls, store: ompModelRoles(run), globalPresets };
 }
 
 describe("ompModelRoles", () => {
@@ -99,6 +109,40 @@ describe("ompModelRoles", () => {
 		);
 	});
 
+	test("reads presets' roles and edits one role in the global preset entry, keeping its other fields", async () => {
+		const { store, globalPresets, calls } = fakeConfig(
+			{ default: "a/big" },
+			{},
+			{},
+			{},
+			{
+				fast: { modelRoles: { default: "a/small", slow: null }, defaultThinkingLevel: "low" },
+				broken: "x",
+				gone: null,
+			},
+		);
+		expect((await store.read("/w")).presets).toEqual({ fast: { default: "a/small", slow: null } });
+		expect(await store.writePresetRole("/w", "fast", "smol", "b/x:high")).toBeUndefined();
+		expect(await store.writePresetRole("/w", "fast", "default", null)).toBeUndefined();
+		expect(globalPresets.fast).toEqual({
+			modelRoles: { default: null, slow: null, smol: "b/x:high" },
+			defaultThinkingLevel: "low",
+		});
+		expect(globalPresets.broken).toBe("x"); // other entries are written back untouched
+		expect((await store.read("/w")).presets?.fast).toEqual({ default: null, slow: null, smol: "b/x:high" });
+		expect(calls.filter(c => c[0] === "set" && c[1] === "modelPresets")).toHaveLength(2);
+		await expect(store.writePresetRole("/w", "nope", "smol", "b/x")).rejects.toThrow(/does not exist/);
+	});
+
+	test("a preset only the project defines starts its global entry from it, with a warning that the project wins", async () => {
+		const project = { team: { modelRoles: { default: "p/model" } } };
+		const { store, globalPresets } = fakeConfig({}, {}, {}, {}, {}, project);
+		expect(await store.writePresetRole("/w", "team", "smol", "a/small")).toContain(
+			"in this project its smol is unset",
+		);
+		expect(globalPresets.team).toEqual({ modelRoles: { default: "p/model", smol: "a/small" } });
+	});
+
 	test("caches reads per cwd within TTL, deduplicates concurrent reads, and invalidates on write", async () => {
 		let clock = 1_000;
 		const global: Record<string, string> = { default: "a/big", smol: "a/small" };
@@ -113,6 +157,7 @@ describe("ompModelRoles", () => {
 			if (args[0] === "get" && args[1] === "cycleOrder") return { key: "cycleOrder", value: ["smol", "default"] };
 			if (args[0] === "get" && args[1] === "retry.fallbackChains")
 				return { key: "retry.fallbackChains", value: { ...globalFallbacks } };
+			if (args[0] === "get" && args[1] === "modelPresets") return { key: "modelPresets", value: {} };
 			if (args[0] === "list")
 				return { modelRoles: { value: { ...global } }, "retry.fallbackChains": { value: { ...globalFallbacks } } };
 			if (args[0] === "set" && args[1] === "modelRoles") {
@@ -136,31 +181,31 @@ describe("ompModelRoles", () => {
 		gated = false;
 		const [r1, r2] = await Promise.all([p1, p2]);
 		expect(r1).toEqual(r2);
-		expect(calls.filter(c => c[0] === "get")).toHaveLength(3);
+		expect(calls.filter(c => c[0] === "get")).toHaveLength(4);
 
 		// Subsequent read within TTL hits the cache without spawning `omp config`.
 		clock += 5_000;
 		const r3 = await store.read("/w");
 		expect(r3).toEqual(r1);
-		expect(calls.filter(c => c[0] === "get")).toHaveLength(3);
+		expect(calls.filter(c => c[0] === "get")).toHaveLength(4);
 
 		// Writing invalidates the cache immediately.
 		await store.write("/w", "smol", "a/tiny");
 		const getsAfterWrite = calls.filter(c => c[0] === "get").length;
 		const r4 = await store.read("/w");
 		expect(r4.roles.find(r => r.id === "smol")?.selector).toBe("a/tiny");
-		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterWrite + 3);
+		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterWrite + 4);
 
 		// Writing a fallback chain invalidates the cache immediately too.
 		await store.writeFallbackChain("/w", "default", ["c/new"]);
 		const getsAfterFallbackWrite = calls.filter(c => c[0] === "get").length;
 		const r5 = await store.read("/w");
 		expect(r5.fallbackChains?.default).toEqual(["c/new"]);
-		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterFallbackWrite + 3);
+		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterFallbackWrite + 4);
 
 		// After TTL expires, read refreshes again.
 		clock += 10_000;
 		await store.read("/w");
-		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterFallbackWrite + 6);
+		expect(calls.filter(c => c[0] === "get").length).toBe(getsAfterFallbackWrite + 8);
 	});
 });

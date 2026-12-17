@@ -37,7 +37,7 @@ export function cacheModelRoles(
 ): void {
 	const cache = cacheOf(client);
 	// Another session in the very same directory can have a different preset.
-	const { quickSelectors: _, ...config } = roles;
+	const { quickSelectors: _, preset: __, ...config } = roles;
 	cache.byMachine.set(machine, config);
 	if (cwd) cache.byCwd.set(`${machine}\0${cwd}`, config);
 }

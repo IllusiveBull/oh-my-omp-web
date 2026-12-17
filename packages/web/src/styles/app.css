@@ -1134,6 +1134,28 @@ ol.uireq-text {
 .model-hub-warning {
 	color: var(--warn-text);
 }
+/* The hub's preset menu: the session's model preset, and saving its roles to one. */
+.model-preset {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 6px 0;
+}
+.model-preset-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+.model-preset-pick {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.model-preset-pick select {
+	max-width: 220px;
+}
 .model-hub .mono {
 	font-family: var(--font-mono);
 }

@@ -1,4 +1,10 @@
-import type { ModelOption, ModelRolesWire, SessionOptions } from "@omp-web/protocol";
+import {
+	MODEL_PRESET_NAME,
+	type ModelOption,
+	type ModelRolesWire,
+	type ModelRoleWire,
+	type SessionOptions,
+} from "@omp-web/protocol";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModalFocus } from "../hooks/use-modal-focus";
@@ -75,6 +81,37 @@ export function applyFallbackEdit(chain: readonly string[], index: number | null
 	return next;
 }
 
+/**
+ * The preset the session is on while it decides roles (omp's `sessionModelPresetInEffect`): one that still exists, or
+ * one the session holds edits on.
+ */
+export function presetInEffect(roles: ModelRolesWire | null): string | undefined {
+	const preset = roles?.preset;
+	if (!preset) return undefined;
+	return Object.hasOwn(roles.presets ?? {}, preset.name) || preset.edited ? preset.name : undefined;
+}
+
+/**
+ * The roles as the session sees them: on a preset, its edits, then the preset's assignments (`null` unsets a role),
+ * then the configured roles.
+ */
+export function effectiveRoles(roles: ModelRolesWire): ModelRoleWire[] {
+	const name = presetInEffect(roles);
+	if (name === undefined) return roles.roles;
+	const layers = [roles.preset?.edits ?? {}, roles.presets?.[name] ?? {}];
+	// Custom roles only the preset assigns come after the configured ones.
+	const ids = new Set(roles.roles.map(role => role.id));
+	const extra = new Set(layers.flatMap(layer => Object.keys(layer)).filter(id => !ids.has(id)));
+	const listed: ModelRoleWire[] = [...roles.roles, ...[...extra].map(id => ({ id, name: id }))];
+	return listed.map(role => {
+		const layer = layers.find(l => Object.hasOwn(l, role.id));
+		if (!layer) return role;
+		const { selector: _, ...rest } = role;
+		const value = layer[role.id];
+		return value ? { ...rest, selector: value } : rest;
+	});
+}
+
 /** Moves a fallback entry up (`-1`) or down (`1`) by one slot. */
 export function moveFallback(chain: readonly string[], index: number, delta: -1 | 1): string[] {
 	const target = index + delta;
@@ -96,8 +133,10 @@ export function removeFallback(chain: readonly string[], index: number): string[
  * omp's model hub (`/model` in the terminal UI): the model roles (`default`, `smol`, `slow`, `plan`, `commit`, …) and
  * their `retry.fallbackChains`, which are omp settings shared with every session and the terminal UI. A role or
  * fallback entry is changed by picking a model and its thinking setting (`inherit`, `off`, `auto`, its efforts), or
- * cleared; saved to the global settings. Setting the default role also switches this session, as the terminal UI does.
- * Switching this session to a role is the status line's role menu.
+ * cleared; saved to the global settings, or to the model preset the session is on. Setting the default role also
+ * switches this session, as the terminal UI does. Its preset menu switches the session's preset (`/modelpreset switch`
+ * / `clear`) and saves the session's roles to it or to another preset (`/modelpreset save`). Switching this session to
+ * a role is the status line's role menu.
  */
 export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onRun, onClose }: Props): ReactNode {
 	const [roles, setRoles] = useState<ModelRolesWire | null>(() => getCachedModelRoles(client, machine));
@@ -110,6 +149,8 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [warning, setWarning] = useState<string | null>(null);
+	/** The "Save as" name being typed; null while that form is closed. */
+	const [saveAs, setSaveAs] = useState<string | null>(null);
 	const sheet = useRef<HTMLDivElement>(null);
 	const onModalKeyDown = useModalFocus(sheet);
 
@@ -134,11 +175,12 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key !== "Escape") return;
 			if (editor !== null) setEditor(null);
+			else if (saveAs !== null) setSaveAs(null);
 			else onClose();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [editor, onClose]);
+	}, [editor, saveAs, onClose]);
 
 	/** Opens the editor on the role's current model and thinking, so the thinking alone can be changed. */
 	const editRole = (role: string, selector: string | undefined): void => {
@@ -195,9 +237,39 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 		}
 	};
 
+	const preset = presetInEffect(roles);
+	const presetNames = useMemo(
+		() => Object.keys(roles?.presets ?? {}).sort((a, b) => a.localeCompare(b)),
+		[roles?.presets],
+	);
+	const shownRoles = useMemo(() => (roles ? effectiveRoles(roles) : []), [roles]);
+
+	/** Runs a `/modelpreset` command in the session, then rereads the roles it decides. */
+	const runPreset = (command: string): Promise<void> =>
+		act(async () => {
+			const ran = await onRun(command);
+			if (!ran.ok) return ran.error ?? "command failed";
+			setEditor(null);
+			setSaveAs(null);
+			await loadRoles();
+			return null;
+		});
+
+	const saveAsName = saveAs?.trim() ?? "";
+	const saveAsValid = MODEL_PRESET_NAME.test(saveAsName);
+	const submitSaveAs = (): void => {
+		if (saveAsValid && !busy) void runPreset(`/modelpreset save ${saveAsName}`);
+	};
+
 	const saveRole = (role: string, selector: string | null): Promise<void> =>
 		act(async () => {
-			const ack = await client.request(machine, { t: "session.set_role", sessionId, role, selector });
+			const ack = await client.request(machine, {
+				t: "session.set_role",
+				sessionId,
+				role,
+				selector,
+				...(preset !== undefined ? { preset } : {}),
+			});
 			if (!ack.ok) return ack.error;
 			invalidateCachedModelRoles(client, machine);
 			const data = ack.data as { warning?: string } | undefined;
@@ -238,7 +310,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 	const search = useMemo(() => {
 		const list = models ?? [];
 		const roleModels = [
-			...(roles?.roles ?? []).flatMap(role => {
+			...shownRoles.flatMap(role => {
 				const parsed = role.selector ? parseRoleSelector(role.selector, list) : null;
 				return parsed ? [refOf(parsed.model)] : [];
 			}),
@@ -250,7 +322,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 			),
 		];
 		return new ModelSearch(list, { roleModels, currentModel: model });
-	}, [models, roles, fallbackChains, model]);
+	}, [models, shownRoles, fallbackChains, model]);
 	const shown = useMemo(() => search.rank(filter), [search, filter]);
 	const pickedRef = picked ? refOf(picked) : null;
 	const fallbackSelector = pickedWildcard ?? (pickedRef ? selectorOf(pickedRef, thinking) : null);
@@ -428,7 +500,7 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 				onKeyDown={onModalKeyDown}
 			>
 				<div className="handoff-head">
-					<h2>Global model roles</h2>
+					<h2>{preset === undefined ? "Global model roles" : `Model roles · ${preset}`}</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />
 				</div>
 				<div className="handoff-title">
@@ -436,9 +508,108 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 						This session: <span className="mono">{model ?? "no model"}</span>
 						{thinkingLevel && <span className="mono"> · think: {thinkingLevel}</span>}
 					</div>
+					{roles && (
+						<div className="model-preset" data-testid="model-preset">
+							<div className="model-preset-row">
+								<label className="model-preset-pick">
+									<span className="faint">Preset</span>
+									<select
+										name="model-preset"
+										value={preset ?? ""}
+										disabled={busy}
+										onChange={e =>
+											void runPreset(
+												e.target.value === ""
+													? "/modelpreset clear"
+													: `/modelpreset switch ${e.target.value}`,
+											)
+										}
+									>
+										<option value="">No preset (global roles)</option>
+										{preset !== undefined && !presetNames.includes(preset) && (
+											<option value={preset}>{preset} (deleted)</option>
+										)}
+										{presetNames.map(name => (
+											<option key={name} value={name}>
+												{name}
+											</option>
+										))}
+									</select>
+								</label>
+								{preset !== undefined && roles.preset?.edited && (
+									<span className="chip model-hub-warning" title="Not saved to the preset yet">
+										unsaved edits
+									</span>
+								)}
+								{preset !== undefined && (
+									<button
+										type="button"
+										className="btn btn--small"
+										disabled={busy}
+										title={`Save this session's roles and thinking level to ${preset}`}
+										onClick={() => void runPreset(`/modelpreset save ${preset}`)}
+									>
+										Save to {preset}
+									</button>
+								)}
+								<button
+									type="button"
+									className={`btn btn--small${saveAs !== null ? " btn--on" : ""}`}
+									disabled={busy}
+									aria-expanded={saveAs !== null}
+									onClick={() => setSaveAs(saveAs === null ? "" : null)}
+								>
+									<Plus size={12} aria-hidden="true" /> Save as preset
+								</button>
+							</div>
+							{saveAs !== null && (
+								<div className="model-role-save">
+									<input
+										name="model-preset-name"
+										value={saveAs}
+										onChange={e => setSaveAs(e.target.value)}
+										onKeyDown={e => {
+											if (e.key === "Enter") submitSaveAs();
+										}}
+										placeholder="New or existing preset name"
+										aria-label="Preset name"
+										list="model-preset-names"
+										autoComplete="off"
+										autoFocus
+									/>
+									<datalist id="model-preset-names">
+										{presetNames.map(name => (
+											<option key={name} value={name} />
+										))}
+									</datalist>
+									<button
+										type="button"
+										className="btn btn--primary btn--small"
+										disabled={busy || !saveAsValid}
+										onClick={submitSaveAs}
+									>
+										{presetNames.includes(saveAsName) ? `Overwrite ${saveAsName}` : "Create"}
+									</button>
+									<button
+										type="button"
+										className="btn btn--small"
+										disabled={busy}
+										onClick={() => setSaveAs(null)}
+									>
+										Cancel
+									</button>
+									{saveAsName !== "" && !saveAsValid && (
+										<span className="model-hub-warning">Use a letter, then letters, digits, - or _.</span>
+									)}
+								</div>
+							)}
+						</div>
+					)}
 					<div className="model-hub-warning">
-						Changes save to global settings, not to a preset. Project settings and session presets can override
-						roles. Saving the default role also switches this session.
+						{preset === undefined
+							? "Changes save to global settings. Project settings can override roles."
+							: `Changes save to preset ${preset} in global settings; roles it leaves out come from the global roles.`}{" "}
+						Saving the default role also switches this session.
 					</div>
 				</div>
 				<div className="handoff-body">
@@ -450,123 +621,126 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 					{warning && <div className="model-hub-warning">{warning}</div>}
 					{!roles && !error && <div className="faint">Loading…</div>}
 					<ul className="model-roles" aria-label="Model roles">
-						{roles?.roles.map(role => {
-							const editingRole = editor?.kind === "role" && editor.role === role.id;
-							const addingFallback =
-								editor?.kind === "fallback" && editor.key === role.id && editor.index === null;
-							return (
-								<li key={role.id} className="model-role" data-role={role.id}>
-									<div className="model-role-row">
-										<span
-											className="model-role-name"
-											style={role.color ? { color: ompText(role.color) } : undefined}
-										>
-											{role.name}
-											{role.name.toLowerCase() !== role.id && <span className="faint"> {role.id}</span>}
-											{roles.cycle.includes(role.id) && (
-												<span className="chip model-role-cycle" title="In omp's quick-switch cycle">
-													cycle
-												</span>
-											)}
-										</span>
-										<span className={`model-role-selector mono${role.selector ? "" : " faint"}`}>
-											{role.selector ?? "unset"}
-										</span>
-										<span className="model-role-actions">
-											<button
-												type="button"
-												className={`btn btn--small${editingRole ? " btn--on" : ""}`}
-												disabled={busy}
-												aria-expanded={editingRole}
-												onClick={() => (editingRole ? setEditor(null) : editRole(role.id, role.selector))}
+						{roles &&
+							shownRoles.map(role => {
+								const editingRole = editor?.kind === "role" && editor.role === role.id;
+								const addingFallback =
+									editor?.kind === "fallback" && editor.key === role.id && editor.index === null;
+								return (
+									<li key={role.id} className="model-role" data-role={role.id}>
+										<div className="model-role-row">
+											<span
+												className="model-role-name"
+												style={role.color ? { color: ompText(role.color) } : undefined}
 											>
-												Change
-											</button>
-											<button
-												type="button"
-												className={`btn btn--small${addingFallback ? " btn--on" : ""}`}
-												disabled={busy}
-												aria-expanded={addingFallback}
-												title={`Add retry fallback model for ${role.name}`}
-												onClick={() => (addingFallback ? setEditor(null) : editFallback(role.id, null))}
-											>
-												<Plus size={12} aria-hidden="true" /> Fallback
-											</button>
-										</span>
-									</div>
-									{editingRole && (
-										<div className="model-role-editor">
-											<input
-												className="chip-filter"
-												name="role-model-filter"
-												value={filter}
-												onChange={e => setFilter(e.target.value)}
-												placeholder={models ? `Filter ${models.length} models` : "Loading models…"}
-												aria-label={`Filter models for ${role.name}`}
-												autoFocus
-											/>
-											<div className="chip-list model-role-models" role="listbox" aria-label="Models">
-												{shown.map(m => (
-													<button
-														key={refOf(m)}
-														type="button"
-														role="option"
-														aria-selected={refOf(m) === pickedRef}
-														className="chip-option"
-														onClick={() => pickModel(m)}
-													>
-														{refOf(m)}
-													</button>
-												))}
-												{models && shown.length === 0 && <div className="faint">No match</div>}
-											</div>
-											{picked && picked.thinking.length > 0 && (
-												<div className="model-role-thinking" role="radiogroup" aria-label="Thinking">
-													<span className="faint">Thinking</span>
-													{picked.thinking.map(option => (
-														<button
-															key={option.value}
-															type="button"
-															role="radio"
-															aria-checked={option.value === thinking}
-															className={`chip chip--button${option.value === thinking ? " chip--on" : ""}`}
-															style={thinkingStyle(option.value)}
-															title={option.description}
-															onClick={() => setThinking(option.value)}
-														>
-															{option.label}
-														</button>
-													))}
-												</div>
-											)}
-											<div className="model-role-save">
+												{role.name}
+												{role.name.toLowerCase() !== role.id && <span className="faint"> {role.id}</span>}
+												{roles.cycle.includes(role.id) && (
+													<span className="chip model-role-cycle" title="In omp's quick-switch cycle">
+														cycle
+													</span>
+												)}
+											</span>
+											<span className={`model-role-selector mono${role.selector ? "" : " faint"}`}>
+												{role.selector ?? "unset"}
+											</span>
+											<span className="model-role-actions">
 												<button
 													type="button"
-													className="btn btn--primary btn--small"
-													disabled={busy || pickedRef === null}
+													className={`btn btn--small${editingRole ? " btn--on" : ""}`}
+													disabled={busy}
+													aria-expanded={editingRole}
 													onClick={() =>
-														pickedRef && void saveRole(role.id, selectorOf(pickedRef, thinking))
+														editingRole ? setEditor(null) : editRole(role.id, role.selector)
 													}
 												>
-													Save{pickedRef ? ` ${selectorOf(pickedRef, thinking)}` : ""}
+													Change
 												</button>
-												{role.selector && (
+												<button
+													type="button"
+													className={`btn btn--small${addingFallback ? " btn--on" : ""}`}
+													disabled={busy}
+													aria-expanded={addingFallback}
+													title={`Add retry fallback model for ${role.name}`}
+													onClick={() => (addingFallback ? setEditor(null) : editFallback(role.id, null))}
+												>
+													<Plus size={12} aria-hidden="true" /> Fallback
+												</button>
+											</span>
+										</div>
+										{editingRole && (
+											<div className="model-role-editor">
+												<input
+													className="chip-filter"
+													name="role-model-filter"
+													value={filter}
+													onChange={e => setFilter(e.target.value)}
+													placeholder={models ? `Filter ${models.length} models` : "Loading models…"}
+													aria-label={`Filter models for ${role.name}`}
+													autoFocus
+												/>
+												<div className="chip-list model-role-models" role="listbox" aria-label="Models">
+													{shown.map(m => (
+														<button
+															key={refOf(m)}
+															type="button"
+															role="option"
+															aria-selected={refOf(m) === pickedRef}
+															className="chip-option"
+															onClick={() => pickModel(m)}
+														>
+															{refOf(m)}
+														</button>
+													))}
+													{models && shown.length === 0 && <div className="faint">No match</div>}
+												</div>
+												{picked && picked.thinking.length > 0 && (
+													<div className="model-role-thinking" role="radiogroup" aria-label="Thinking">
+														<span className="faint">Thinking</span>
+														{picked.thinking.map(option => (
+															<button
+																key={option.value}
+																type="button"
+																role="radio"
+																aria-checked={option.value === thinking}
+																className={`chip chip--button${option.value === thinking ? " chip--on" : ""}`}
+																style={thinkingStyle(option.value)}
+																title={option.description}
+																onClick={() => setThinking(option.value)}
+															>
+																{option.label}
+															</button>
+														))}
+													</div>
+												)}
+												<div className="model-role-save">
 													<button
 														type="button"
-														className="btn btn--small"
-														disabled={busy}
-														onClick={() => void saveRole(role.id, null)}
+														className="btn btn--primary btn--small"
+														disabled={busy || pickedRef === null}
+														onClick={() =>
+															pickedRef && void saveRole(role.id, selectorOf(pickedRef, thinking))
+														}
 													>
-														Clear
+														Save{pickedRef ? ` ${selectorOf(pickedRef, thinking)}` : ""}
 													</button>
-												)}
+													{role.selector && (
+														<button
+															type="button"
+															className="btn btn--small"
+															disabled={busy}
+															onClick={() => void saveRole(role.id, null)}
+														>
+															Clear
+														</button>
+													)}
+												</div>
 											</div>
-										</div>
-									)}
-									{renderFallbackList(role.id, role.name)}
-								</li>
-							);
-						})}
+										)}
+										{renderFallbackList(role.id, role.name)}
+									</li>
+								);
+							})}
 					</ul>
 					{roles && (
 						<section className="model-chains-section" aria-label="Model fallback chains">

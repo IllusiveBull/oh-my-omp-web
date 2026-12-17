@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Ack, ModelRolesWire, SessionOptions } from "@omp-web/protocol";
 import {
 	applyFallbackEdit,
+	effectiveRoles,
 	isWildcardSelector,
 	ModelHub,
 	moveFallback,
@@ -9,7 +10,7 @@ import {
 	removeFallback,
 } from "../src/components/model-hub";
 import { type ClientRequest, DaemonClient } from "../src/store/daemon-client";
-import { type FakeDom, installFakeDom } from "./fake-dom";
+import { FakeElement, type FakeDom, installFakeDom, makeEvent } from "./fake-dom";
 
 const ROLES: ModelRolesWire = {
 	roles: [
@@ -86,6 +87,28 @@ describe("parseRoleSelector", () => {
 		expect(parseRoleSelector("a/small", OPTIONS.models)).toEqual({ model: small, thinking: "inherit" });
 		expect(parseRoleSelector("a/small:high", OPTIONS.models)).toBeNull();
 		expect(parseRoleSelector("z/unknown", OPTIONS.models)).toBeNull();
+	});
+});
+
+const ON_PRESET: ModelRolesWire = {
+	...ROLES,
+	presets: { fast: { default: "b/other:high", slow: null, scout: "a/small" }, deep: {} },
+	preset: { name: "fast", edits: { smol: "a/big" }, edited: true },
+};
+
+describe("effectiveRoles", () => {
+	test("on a preset: session edits, then the preset (null unsets), then the configured roles", () => {
+		expect(effectiveRoles(ON_PRESET).map(r => [r.id, r.selector])).toEqual([
+			["default", "b/other:high"],
+			["smol", "a/big"],
+			["slow", undefined],
+			["scout", "a/small"],
+		]);
+	});
+
+	test("a deleted preset without edits leaves the configured roles", () => {
+		const gone: ModelRolesWire = { ...ROLES, presets: {}, preset: { name: "fast", edited: false } };
+		expect(effectiveRoles(gone)).toBe(gone.roles);
 	});
 });
 
@@ -256,6 +279,65 @@ describe("ModelHub", () => {
 			key: "b/*",
 			chain: ["a/*"],
 		});
+		await view.unmount();
+	});
+
+	test("the preset menu switches, clears and saves presets; role edits go to the preset the session is on", async () => {
+		const client = new RolesClient("ws://x/ws", ON_PRESET);
+		const ran: string[] = [];
+		const view = await dom.mount(hub(client, ran, { n: 0 }));
+		await view.until(() => view.queryAll("[data-role]").length === 4);
+		expect(view.query("h2")?.textContent).toBe("Model roles · fast");
+		expect(view.queryAll("select[name=model-preset] option").map(o => o.textContent)).toEqual([
+			"No preset (global roles)",
+			"deep",
+			"fast",
+		]);
+		expect(view.query("[data-testid=model-preset]")?.textContent).toContain("unsaved edits");
+
+		const choose = (value: string) =>
+			view.act(() => {
+				const select = view.query("select[name=model-preset]")!;
+				Object.getOwnPropertyDescriptor(FakeElement.prototype, "value")?.set?.call(select, value);
+				select.dispatchEvent(makeEvent("change"));
+			});
+		await choose("deep");
+		await view.until(() => ran.length === 1);
+		expect(ran).toEqual(["/modelpreset switch deep"]);
+		await choose("");
+		await view.until(() => ran.length === 2);
+		expect(ran.at(-1)).toBe("/modelpreset clear");
+
+		const saveTo = view.queryAll("[data-testid=model-preset] button").find(b => b.textContent === "Save to fast");
+		await view.act(() => saveTo!.click());
+		await view.until(() => ran.length === 3);
+		expect(ran.at(-1)).toBe("/modelpreset save fast");
+
+		// Save as: a new name creates, an existing one overwrites, an invalid one cannot be saved.
+		const saveAs = view
+			.queryAll("[data-testid=model-preset] button")
+			.find(b => b.textContent?.includes("Save as preset"));
+		await view.act(() => saveAs!.click());
+		const submit = () => view.query("[data-testid=model-preset] .model-role-save .btn--primary")!;
+		await view.type("input[name=model-preset-name]", "9bad");
+		expect(submit().getAttribute("disabled")).not.toBeNull();
+		await view.type("input[name=model-preset-name]", "deep");
+		expect(submit().textContent).toBe("Overwrite deep");
+		await view.type("input[name=model-preset-name]", "night-1");
+		expect(submit().textContent).toBe("Create");
+		await view.act(() => submit().click());
+		await view.until(() => ran.length === 4);
+		expect(ran.at(-1)).toBe("/modelpreset save night-1");
+
+		// A role edit on a preset names it.
+		await view.click("[data-role=slow] .model-role-actions button");
+		await view.type("input[name=role-model-filter]", "small");
+		await view.click("[data-role=slow] .chip-option");
+		await view.click("[data-role=slow] .btn--primary");
+		await view.until(() => client.requests.some(r => r.t === "session.set_role"));
+		expect(client.requests.filter(r => r.t === "session.set_role")).toEqual([
+			{ t: "session.set_role", sessionId: "s", role: "slow", selector: "a/small", preset: "fast" },
+		]);
 		await view.unmount();
 	});
 

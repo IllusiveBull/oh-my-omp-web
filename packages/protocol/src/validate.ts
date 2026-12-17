@@ -3,6 +3,7 @@ import {
 	type ClientMessage,
 	type ImageWire,
 	MAX_MESSAGE_IMAGE_CHARS,
+	MODEL_PRESET_NAME,
 	type PermissionMode,
 	type ReadMessage,
 	type SessionBackend,
@@ -229,7 +230,17 @@ function parseClientRecord(raw: Rec): ClientMessage {
 				throw new Error('session.set_role: "selector" must be a non-empty string or null');
 			const role = str(raw, "role");
 			if (!/^[\w-]+$/.test(role)) throw new Error('session.set_role: "role" must be a role name');
-			return { t: "session.set_role", reqId, sessionId: str(raw, "sessionId"), role, selector };
+			const preset = raw.preset;
+			if (preset !== undefined && (typeof preset !== "string" || !MODEL_PRESET_NAME.test(preset)))
+				throw new Error('session.set_role: "preset" must be a preset name');
+			return {
+				t: "session.set_role",
+				reqId,
+				sessionId: str(raw, "sessionId"),
+				role,
+				selector,
+				...(preset !== undefined ? { preset } : {}),
+			};
 		}
 		case "session.set_fallback_chain": {
 			const key = str(raw, "key");
