@@ -1,10 +1,4 @@
-import type {
-	GatewaySessionInfo,
-	MachineSummary,
-	SessionAttention,
-	SessionBackend,
-	SessionPhase,
-} from "@omp-web/protocol";
+import type { GatewaySessionInfo, MachineSummary, SessionBackend } from "@omp-web/protocol";
 import { Check, CircleDot, Ellipsis, KeyRound, Lock, Pencil, Play, Search, SquarePen, Trash2, X } from "lucide-react";
 import {
 	type FormEvent,
@@ -33,6 +27,7 @@ import {
 } from "../lib/environment";
 import type { SessionRef } from "../lib/route";
 import { environmentLabel, listedSessions } from "../lib/handoff";
+import { type DotCounts, DOT_LABEL, sessionDot } from "../lib/session-dot";
 import { sessionLabel } from "../lib/session-label";
 import { searchSessions } from "../lib/session-search";
 import { formatAbsolute, formatStamp } from "../lib/time";
@@ -71,17 +66,6 @@ const NO_SESSIONS: readonly GatewaySessionInfo[] = [];
 const INITIAL_VISIBLE = 80;
 const VISIBLE_STEP = 80;
 const MORE_TRIGGER_PX = 240;
-
-/** The session's dot: what it waits on a human for, else its phase (herdr's blocked / working / idle). */
-const DOT_LABEL: Record<SessionAttention | SessionPhase, string> = {
-	input: "waiting for your answer",
-	error: "stopped with an error",
-	starting: "starting",
-	working: "working",
-	idle: "idle",
-	closed: "closed",
-	stored: "not running",
-};
 
 /** A row's second line: where it ran, with what, and when it was created. Parts a session lacks leave no dangling separator. */
 function SessionSub({
@@ -286,9 +270,9 @@ const SessionRow = memo(function SessionRow({
 					title={displayPath(s.cwd, machine)}
 				>
 					<span
-						className={`dot dot--${s.attention ?? s.phase}`}
-						aria-label={DOT_LABEL[s.attention ?? s.phase]}
-						title={DOT_LABEL[s.attention ?? s.phase]}
+						className={`dot dot--${sessionDot(s)}`}
+						aria-label={DOT_LABEL[sessionDot(s)]}
+						title={DOT_LABEL[sessionDot(s)]}
 					/>
 					<span className="side-name">
 						{s.access === "held" && <Lock size={12} aria-label="open in another omp process" />} {sessionLabel(s)}
@@ -574,10 +558,15 @@ export function SessionList({
 	const activeCounts = useMemo(
 		() =>
 			Object.fromEntries(
-				machines.map(m => [
-					m.id,
-					listedSessions(sessions[m.id] ?? NO_SESSIONS).filter(s => s.access === "hosted").length,
-				]),
+				machines.map(m => {
+					const counts: DotCounts = {};
+					for (const s of listedSessions(sessions[m.id] ?? NO_SESSIONS)) {
+						if (s.access !== "hosted") continue;
+						const dot = sessionDot(s);
+						counts[dot] = (counts[dot] ?? 0) + 1;
+					}
+					return [m.id, counts];
+				}),
 			),
 		[machines, sessions],
 	);

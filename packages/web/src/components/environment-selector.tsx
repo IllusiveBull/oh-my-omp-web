@@ -2,6 +2,7 @@ import { type GatewaySessionInfo, MACHINES_API, MACHINE_NICKNAME_MAX, type Machi
 import { Pencil } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Selection, selectMachine } from "../lib/environment";
+import { type DotCounts, DOT_LABEL, DOT_ORDER } from "../lib/session-dot";
 import type { DaemonClient } from "../store/daemon-client";
 import { ProjectPicker } from "./project-picker";
 import { IconButton } from "./ui/icon-button";
@@ -12,8 +13,8 @@ interface Props {
 	selection: Selection;
 	/** The focused machine's listed sessions (the project menu offers the directories of those outside every project). */
 	sessions: readonly GatewaySessionInfo[];
-	/** Per machine id: its listed sessions an omp process of that daemon runs (`hosted`). */
-	activeCounts: Readonly<Record<string, number>>;
+	/** Per machine id: its listed sessions an omp process of that daemon runs (`hosted`), counted per dot. */
+	activeCounts: Readonly<Record<string, DotCounts>>;
 	onSelection(next: Selection): void;
 }
 
@@ -94,7 +95,7 @@ export function EnvironmentSelector({
 								<span className="machine-name">{m.name}</span>
 								{m.gateway && <span className="machine-tag">gateway</span>}
 								<span className="machine-state">
-									{m.online ? activeLabel(activeCounts[m.id] ?? 0) : "offline · cached"}
+									{m.online ? <ActiveDots counts={activeCounts[m.id]} /> : "offline · cached"}
 								</span>
 							</button>
 						)}
@@ -139,6 +140,22 @@ export function EnvironmentSelector({
 	);
 }
 
-function activeLabel(count: number): string {
-	return `${count} active session${count === 1 ? "" : "s"}`;
+/** One session dot per kind with its count, most urgent first (e.g. one working, four idle). */
+function ActiveDots({ counts }: { counts: DotCounts | undefined }): ReactNode {
+	const parts = DOT_ORDER.flatMap(dot => {
+		const n = counts?.[dot] ?? 0;
+		return n > 0 ? [{ dot, n }] : [];
+	});
+	if (parts.length === 0) return "no active sessions";
+	const label = parts.map(({ dot, n }) => `${n} ${DOT_LABEL[dot]}`).join(", ");
+	return (
+		<span className="machine-dots" role="img" aria-label={label} title={label}>
+			{parts.map(({ dot, n }) => (
+				<span key={dot} className="machine-dots-part">
+					<span className={`dot dot--${dot}`} aria-hidden />
+					{n}
+				</span>
+			))}
+		</span>
+	);
 }
