@@ -1,6 +1,6 @@
 import { dlopen } from "bun:ffi";
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readSecret } from "../packages/daemon/src/secrets";
 
 interface ServiceConfig {
@@ -54,7 +54,21 @@ const kernel = dlopen("kernel32.dll", {
 	GetLastError: { args: [], returns: "u32" },
 	OpenProcess: { args: ["u32", "i32", "u32"], returns: "ptr" },
 	WaitForSingleObject: { args: ["ptr", "u32"], returns: "u32" },
+	CreateMutexW: { args: ["ptr", "i32", "ptr"], returns: "ptr" },
 });
+// One runner per state dir: a second one would fail to bind the gateway port forever and overwrite the shared status
+// file. The handle is never closed; Windows releases the mutex when this process exits.
+const ERROR_ALREADY_EXISTS = 183;
+const stateKey = new Bun.CryptoHasher("sha256").update(resolve(config.stateDir).toLowerCase()).digest("hex");
+const mutexName = `Local\\omp-web-runner-${stateKey}`;
+const mutex = kernel.symbols.CreateMutexW(null, 0, Buffer.from(`${mutexName}\0`, "utf16le"));
+if (!mutex) throw new Error(`CreateMutexW failed: ${kernel.symbols.GetLastError()}`);
+if (kernel.symbols.GetLastError() === ERROR_ALREADY_EXISTS) {
+	log(
+		`${new Date().toISOString()} runner pid=${process.pid} exiting: another runner already serves ${config.stateDir}\n`,
+	);
+	process.exit(0);
+}
 const jobName = `Local\\omp-web-${crypto.randomUUID()}`;
 const job = kernel.symbols.CreateJobObjectW(null, Buffer.from(`${jobName}\0`, "utf16le"));
 if (!job) throw new Error(`CreateJobObjectW failed: ${kernel.symbols.GetLastError()}`);
