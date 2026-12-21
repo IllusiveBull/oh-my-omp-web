@@ -58,6 +58,7 @@ describe("parseClientMessage", () => {
 			{ t: "antigravity.auth.status", reqId: "1" },
 			{ t: "antigravity.auth.login", reqId: "1", methodId: "oauth-personal" },
 			{ t: "antigravity.usage", reqId: "1" },
+			{ t: "omp.usage", reqId: "1" },
 			{ t: "unsubscribe", reqId: "1", sessionId: "s" },
 			{ t: "prompt", reqId: "1", sessionId: "s", message: "hi" },
 			{ t: "steer", reqId: "1", sessionId: "s", message: "hi" },

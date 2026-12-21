@@ -6,6 +6,7 @@ import type {
 	AttentionEvent,
 	BrokerLinkConfig,
 	DaemonHello,
+	OmpUsageAck,
 	ProjectInfo,
 	SessionInfo,
 	UiRequest,
@@ -19,6 +20,7 @@ import type { SessionManager } from "./manager";
 import { FileError } from "./file-path";
 import { FileService } from "./file-service";
 import { locateOmpUrl, sessionArtifactsDir } from "./omp-urls";
+import { OmpUsageProbe } from "./omp-usage";
 import { ProjectError, type Attribution, type ProjectRegistry } from "./projects";
 import { replicaFileId } from "./replica-files";
 import type { ReplicaSource } from "./replica-env";
@@ -56,6 +58,8 @@ export interface EnvHostOptions extends EnvClientOptions {
 	terminals?: TerminalService;
 	/** Executes the gateway's environment-switch operations; without one the daemon refuses them. */
 	handoff?: HandoffPort;
+	/** Provider usage probe for this machine (default: `OmpUsageProbe` using `broker` or local `agent.db`). */
+	ompUsage?: OmpUsageProbe;
 	now?: () => number;
 }
 
@@ -124,6 +128,7 @@ export class EnvHost implements ClientHost {
 	readonly #attributions = new Map<string, Attribution | null>();
 	readonly #policy: ReplicaPolicy;
 	readonly #now: () => number;
+	readonly #ompUsage: OmpUsageProbe;
 	readonly #unsubscribe: (() => void)[];
 	#pushing = false;
 	/** The push running now, or the last one. */
@@ -167,6 +172,8 @@ export class EnvHost implements ClientHost {
 	) {
 		this.#policy = options.replica ?? DEFAULT_REPLICA_POLICY;
 		this.#now = options.now ?? Date.now;
+		this.#ompUsage =
+			options.ompUsage ?? new OmpUsageProbe({ broker: () => options.broker?.config ?? null, now: this.#now });
 		this.handoff = options.handoff;
 		this.terminals =
 			options.terminals ??
@@ -241,7 +248,12 @@ export class EnvHost implements ClientHost {
 		this.options.broker?.setGateway(config);
 	}
 
+	ompUsage(): Promise<OmpUsageAck> {
+		return this.#ompUsage.probe();
+	}
+
 	close(): void {
+		this.#ompUsage.dispose();
 		this.handoff?.close();
 		for (const off of this.#unsubscribe) off();
 		for (const endpoint of Array.from(this.#endpoints)) this.detach(endpoint);

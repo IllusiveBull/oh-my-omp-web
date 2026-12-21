@@ -3,7 +3,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { disabledMessage } from "../lib/terminal";
 import { parseRoute, routeHash, type TerminalRef } from "../lib/route";
-import { antigravityEntries, usageOf } from "../lib/usage";
+import { antigravityEntries, ompUsageEntries, usageOf } from "../lib/usage";
 import type { AuthViewState, DaemonClient } from "../store/daemon-client";
 import { terminalsOf } from "../store/terminal-client";
 import { AccountList } from "./accounts/account-list";
@@ -11,7 +11,7 @@ import { AntigravityCard, AntigravityUsageList } from "./accounts/antigravity-ca
 import { BrokerCard } from "./accounts/broker-card";
 import { LoginFlowCard } from "./accounts/login-flow";
 import { ProviderList } from "./accounts/providers";
-import { UsageSection, useHidePrivate } from "./accounts/usage";
+import { MachineOmpUsageList, UsageSection, useHidePrivate } from "./accounts/usage";
 
 interface Props {
 	client: DaemonClient;
@@ -46,27 +46,36 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 	const [now, setNow] = useState(() => Date.now());
 	const hidePrivate = useHidePrivate();
 	const store = usageOf(client);
-	const machineUsage = useSyncExternalStore(store.subscribe, store.getSnapshot).antigravity;
-	const latestMachines = useRef(machines);
-	latestMachines.current = machines;
+	const usageState = useSyncExternalStore(store.subscribe, store.getSnapshot);
+	const machineUsage = usageState.antigravity;
+	const { broker, accounts, flow, usage } = auth;
+	const disabled = broker?.phase === "disabled";
+	const latest = useRef({ machines, disabled });
+	latest.current = { machines, disabled };
 	useEffect(() => {
 		client.setAccountsOpen(true);
 		const timer = setInterval(() => {
 			setNow(Date.now());
-			store.refreshAntigravity(latestMachines.current, 300_000);
+			store.refreshAntigravity(latest.current.machines, 300_000);
+			store.refreshOmp(latest.current.machines, latest.current.disabled, 300_000);
 		}, 15_000);
 		return () => {
 			clearInterval(timer);
 			client.setAccountsOpen(false);
 		};
 	}, [client, store]);
-	// Antigravity sign-ins and quotas: fresh on opening, and when a machine comes online.
-	useEffect(() => store.refreshAntigravity(machines, 60_000), [store, machines]);
+	// Machine-local quotas (Antigravity, and omp when the gateway broker is off): fresh on opening and when machines connect.
+	useEffect(() => {
+		store.refreshAntigravity(machines, 60_000);
+		store.refreshOmp(machines, disabled, 60_000);
+	}, [store, machines, disabled]);
 
-	const { broker, accounts, flow, usage } = auth;
-	const disabled = broker?.phase === "disabled";
 	const flowRunning = flow?.status === "running";
 	const agyEntries = useMemo(() => antigravityEntries(machineUsage, machines), [machineUsage, machines]);
+	const ompEntries = useMemo(
+		() => ompUsageEntries(usageState.omp, machines, { onlyLocalBroker: !disabled }),
+		[usageState.omp, machines, disabled],
+	);
 	const agyAvailable = machines.some(m => m.antigravity?.available === true);
 
 	const startSignIn = (provider: LoginProviderWire): Promise<string | null> =>
@@ -83,6 +92,7 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 		failure(client.authRequest({ t: "auth.logout", providerId: a.provider, credentialId: a.credentialId }));
 	const refreshUsage = async (): Promise<string | null> => {
 		store.refreshAntigravity(machines, 0);
+		store.refreshOmp(machines, disabled, 0);
 		if (disabled) return null;
 		const ack = await client.authRequest({ t: "auth.usage.refresh" });
 		if (!ack.ok) return ack.error;
@@ -145,7 +155,7 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 					onOpenTerminal={openTerminal}
 				/>
 			)}
-			{(!disabled || agyAvailable) && (
+			{(!disabled || agyAvailable || ompEntries.length > 0) && (
 				<UsageSection usage={disabled ? null : usage} now={now} onRefresh={refreshUsage}>
 					{!disabled && (
 						<AccountList
@@ -158,6 +168,7 @@ export function AccountsPanel({ client, auth, machines, onClose, onOpenTerminal 
 							onLogout={logout}
 						/>
 					)}
+					<MachineOmpUsageList entries={ompEntries} now={now} hidePrivate={hidePrivate} />
 					<AntigravityUsageList entries={agyEntries} now={now} hidePrivate={hidePrivate} />
 				</UsageSection>
 			)}

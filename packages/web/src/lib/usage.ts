@@ -1,6 +1,7 @@
 import type {
 	AntigravityUsageAck,
 	MachineSummary,
+	OmpUsageAck,
 	UsageLimitWire,
 	UsageReportWire,
 	UsageWire,
@@ -16,20 +17,33 @@ export interface MachineUsage {
 	error: string | null;
 }
 
+/** The last `omp.usage` answer of one machine; a failed probe keeps the previous reports. */
+export interface MachineOmpUsage {
+	/** When it was last asked (epoch ms), success or not: what throttles the next probe. */
+	checkedAt: number;
+	generatedAt: number | null;
+	reports: UsageReportWire[];
+	error: string | null;
+}
+
 export interface UsageState {
 	/** Per machine id, the machines whose Antigravity CLI is available. */
 	antigravity: Readonly<Record<string, MachineUsage>>;
+	/** Per machine id, provider usage read from each machine's local omp credentials or local broker. */
+	omp: Readonly<Record<string, MachineOmpUsage>>;
 	/** Requests in flight (machine probes and the broker refresh). */
 	pending: number;
-	/** Machine ids with a probe in flight. */
+	/** Machine ids with an Antigravity probe in flight. */
 	probing: ReadonlySet<string>;
 }
 
 /** The gateway rate-limits `auth.usage.refresh` to one per 15 s itself; asking sooner only earns a refusal. */
 const BROKER_MIN_INTERVAL_MS = 15_000;
 const ANTIGRAVITY_TIMEOUT_MS = 35_000;
-/** The broker refresh's key among the in-flight sources (machine ids are never empty-prefixed). */
+const OMP_TIMEOUT_MS = 35_000;
+/** Keys for non-Antigravity sources in `#inFlight` (machine ids are never null-prefixed). */
 const BROKER_KEY = "\0broker";
+const OMP_KEY_PREFIX = "\0omp:";
 
 /**
  * Usage across every source, independent of which backend a session runs: the broker's provider reports (omp) and
@@ -37,7 +51,7 @@ const BROKER_KEY = "\0broker";
  * {@link ensure}, and only sources older than that are asked again.
  */
 export class UsageStore {
-	#state: UsageState = { antigravity: {}, pending: 0, probing: new Set() };
+	#state: UsageState = { antigravity: {}, omp: {}, pending: 0, probing: new Set() };
 	#listeners = new Set<() => void>();
 	/** Requests running per source (a machine id, or the broker), so a forced probe can overlap a periodic one. */
 	#inFlight = new Map<string, number>();
@@ -58,6 +72,7 @@ export class UsageStore {
 	 */
 	ensure(auth: AuthViewState, machines: readonly MachineSummary[], maxAgeMs: number, now = Date.now()): void {
 		this.refreshAntigravity(machines, maxAgeMs, now);
+		this.refreshOmp(machines, auth.broker?.phase === "disabled", maxAgeMs, now);
 		const fetchedAt = auth.usage.fetchedAt;
 		if (
 			auth.broker?.phase === "running" &&
@@ -68,6 +83,43 @@ export class UsageStore {
 			this.#brokerAskedAt = now;
 			void this.#track(BROKER_KEY, this.client.authRequest({ t: "auth.usage.refresh" }));
 		}
+	}
+
+	/** Re-probes online machines that use local omp credentials (gateway broker disabled) or their own local broker. */
+	refreshOmp(machines: readonly MachineSummary[], brokerDisabled: boolean, maxAgeMs: number, now = Date.now()): void {
+		for (const machine of machines) {
+			if (!machine.online || (!brokerDisabled && machine.broker?.source !== "local")) continue;
+			const key = `${OMP_KEY_PREFIX}${machine.id}`;
+			if (this.#inFlight.has(key)) continue;
+			const last = this.#state.omp[machine.id];
+			if (last && now - last.checkedAt < maxAgeMs) continue;
+			void this.probeOmp(machine.id, now);
+		}
+	}
+
+	/** Asks one machine for its local omp provider usage reports. */
+	async probeOmp(machineId: string, now = Date.now()): Promise<void> {
+		const ack = await this.#track(
+			`${OMP_KEY_PREFIX}${machineId}`,
+			this.client.request(machineId, { t: "omp.usage" }, OMP_TIMEOUT_MS),
+		);
+		const previous = this.#state.omp[machineId];
+		if (previous && previous.checkedAt > now) return;
+		const data = ack.ok ? (ack.data as OmpUsageAck | undefined) : undefined;
+		const next: MachineOmpUsage = ack.ok
+			? {
+					checkedAt: now,
+					generatedAt: typeof data?.generatedAt === "number" ? data.generatedAt : null,
+					reports: Array.isArray(data?.reports) ? data.reports : [],
+					error: null,
+				}
+			: {
+					checkedAt: now,
+					generatedAt: previous?.generatedAt ?? null,
+					reports: previous?.reports ?? [],
+					error: ack.error,
+				};
+		this.#set({ omp: { ...this.#state.omp, [machineId]: next } });
 	}
 
 	/** Re-probes every online Antigravity machine whose quota is older than `maxAgeMs`. */
@@ -121,7 +173,10 @@ export class UsageStore {
 	#publishInFlight(): void {
 		let pending = 0;
 		for (const count of this.#inFlight.values()) pending += count;
-		this.#set({ pending, probing: new Set([...this.#inFlight.keys()].filter(k => k !== BROKER_KEY)) });
+		this.#set({
+			pending,
+			probing: new Set([...this.#inFlight.keys()].filter(k => !k.startsWith("\0"))),
+		});
 	}
 
 	#set(patch: Partial<UsageState>): void {
@@ -256,11 +311,70 @@ export function antigravityEntries(
 	return entries;
 }
 
-/** Every account with usage: the broker's reports, then each machine's Antigravity quota. */
+/**
+ * Machine-local omp provider usage (when the gateway has no broker, or a machine uses its own local broker).
+ * Identical `(provider, identity)` accounts reported by multiple machines collapse into one entry with the newest report.
+ */
+export function ompUsageEntries(
+	omp: Readonly<Record<string, MachineOmpUsage>>,
+	machines: readonly MachineSummary[],
+	options: { onlyLocalBroker?: boolean } = {},
+): UsageEntry[] {
+	const byAccount = new Map<string, { entry: UsageEntry; fetchedAt: number }>();
+	for (const machine of machines) {
+		if (options.onlyLocalBroker && machine.broker?.source !== "local") continue;
+		const state = omp[machine.id];
+		if (!state) continue;
+		for (const [index, report] of state.reports.entries()) {
+			const key = report.identity
+				? `omp:${report.provider}:${report.identity}`
+				: `omp:${report.provider}@${machine.id}:${index}`;
+			const fetchedAt = report.fetchedAt;
+			const prior = byAccount.get(key);
+			const names = prior ? [...new Set([...prior.entry.machines, machine.name])] : [machine.name];
+			if (prior && prior.fetchedAt >= fetchedAt) {
+				prior.entry.machines = names;
+				continue;
+			}
+			byAccount.set(key, {
+				entry: {
+					key,
+					provider: report.provider,
+					name: providerName(report.provider),
+					report,
+					origin: null,
+					note: null,
+					signIn: null,
+					machines: names,
+				},
+				fetchedAt,
+			});
+		}
+	}
+	const entries = [...byAccount.values()].map(({ entry }) => entry);
+	const machineSetsByProvider = new Map<string, Set<string>>();
+	for (const entry of entries) {
+		const label = entry.machines.join(", ");
+		const sets = machineSetsByProvider.get(entry.name) ?? new Set<string>();
+		sets.add(label);
+		machineSetsByProvider.set(entry.name, sets);
+	}
+	return entries.map(entry => ({
+		...entry,
+		// Only tag with the machine name when accounts of the same provider differ by machine; same-machine accounts get numbered ("Claude 2").
+		origin:
+			(machineSetsByProvider.get(entry.name)?.size ?? 0) > 1 && entry.machines.length > 0
+				? entry.machines.join(", ")
+				: null,
+	}));
+}
+
+/** Every account with usage: the broker's reports, machine-local omp quotas, then each machine's Antigravity quota. */
 export function usageEntries(
 	usage: UsageWire,
 	antigravity: Readonly<Record<string, MachineUsage>>,
 	machines: readonly MachineSummary[],
+	omp: Readonly<Record<string, MachineOmpUsage>> = {},
 ): UsageEntry[] {
 	const entries: UsageEntry[] = usage.reports.map((report, i) => ({
 		key: `broker:${i}:${report.provider}:${report.identity ?? ""}`,
@@ -272,6 +386,7 @@ export function usageEntries(
 		signIn: null,
 		machines: [],
 	}));
+	entries.push(...ompUsageEntries(omp, machines, { onlyLocalBroker: usage.reports.length > 0 }));
 	entries.push(...antigravityEntries(antigravity, machines));
 
 	const totals = new Map<string, number>();

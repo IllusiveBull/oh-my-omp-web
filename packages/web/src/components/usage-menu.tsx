@@ -217,10 +217,15 @@ export function UsageMenu({ client, auth, machines, provider, pin, onSeeAll }: P
 	const store = usageOf(client);
 	const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
 	const brokerOn = auth.broker !== null && auth.broker.phase !== "disabled";
+	const brokerDisabled = auth.broker?.phase === "disabled";
 	const agyOn = machines.some(m => m.online && m.antigravity?.available === true);
 	const brokerRunning = auth.broker?.phase === "running";
 	const agyMachines = machines
 		.filter(m => m.online && m.antigravity?.available === true)
+		.map(m => m.id)
+		.join("\0");
+	const ompMachines = machines
+		.filter(m => m.online && (brokerDisabled || m.broker?.source === "local"))
 		.map(m => m.id)
 		.join("\0");
 
@@ -232,13 +237,13 @@ export function UsageMenu({ client, auth, machines, provider, pin, onSeeAll }: P
 		ensure();
 		const timer = setInterval(ensure, 60_000);
 		return () => clearInterval(timer);
-	}, [store, brokerRunning, agyMachines]);
+	}, [store, brokerRunning, brokerDisabled, agyMachines, ompMachines]);
 
 	const entries = useMemo(
-		() => usageEntries(auth.usage, state.antigravity, machines),
-		[auth.usage, state.antigravity, machines],
+		() => usageEntries(auth.usage, state.antigravity, machines, state.omp),
+		[auth.usage, state.antigravity, machines, state.omp],
 	);
-	if (!brokerOn && !agyOn) return null;
+	if (!brokerOn && !agyOn && entries.length === 0) return null;
 
 	// Accounts with usage, and Antigravity sign-ins that are gone (those would otherwise vanish from the pill silently).
 	const shown = entries.filter(e => e.report !== null || e.signIn?.tone === "bad");

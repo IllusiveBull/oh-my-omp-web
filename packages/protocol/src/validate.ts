@@ -356,6 +356,8 @@ function parseClientRecord(raw: Rec): ClientMessage {
 		}
 		case "antigravity.usage":
 			return { t: "antigravity.usage", reqId };
+		case "omp.usage":
+			return { t: "omp.usage", reqId };
 		default:
 			throw new Error(`unknown message type: ${raw.t}`);
 	}
