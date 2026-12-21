@@ -79,6 +79,8 @@ export interface HarnessOptions {
 	heartbeat?: GatewayServerOptions["heartbeat"];
 	push?: GatewayServerOptions["push"];
 	handshakeTimeoutMs?: number;
+	loginRateLimit?: GatewayServerOptions["loginRateLimit"];
+	now?: () => number;
 	/** Replica policy of the gateway machine's environment (default: the daemon's). */
 	replica?: ReplicaPolicy;
 	/** The notifier the gateway reports attention events to. */
@@ -192,6 +194,8 @@ export class Harness {
 			heartbeat: options.heartbeat,
 			handshakeTimeoutMs: options.handshakeTimeoutMs,
 			loginFailureDelayMs: 0,
+			loginRateLimit: options.loginRateLimit,
+			now: options.now,
 			push: options.push,
 		});
 		return new Harness(

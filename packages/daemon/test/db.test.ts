@@ -286,6 +286,19 @@ describe("browser logins", () => {
 		s.deleteAuthSession(second);
 		expect(s.authSessionValid(second)).toBe(false);
 	});
+
+	test("binding sessions to a token scope invalidates cookies issued under an older scope", () => {
+		const s = store(() => 1_000);
+		s.setAuthScope("token-v1");
+		const cookie = s.createAuthSession(5_000);
+		expect(s.authSessionValid(cookie)).toBe(true);
+		s.setAuthScope("token-v2");
+		expect(s.authSessionValid(cookie)).toBe(false);
+		const fresh = s.createAuthSession(5_000);
+		expect(s.authSessionValid(fresh)).toBe(true);
+		s.deleteAllAuthSessions();
+		expect(s.authSessionValid(fresh)).toBe(false);
+	});
 });
 
 describe("environment switches: schema 4", () => {

@@ -65,6 +65,8 @@ export interface FileConfig {
 		allowOrigins?: string[];
 		/** Contact URL (`mailto:` or `https:`) the push services see in the VAPID claim (default `mailto:omp-web@localhost`). */
 		pushSubject?: string;
+		/** Also host a local environment on the gateway machine (default true; set false for a relay-only gateway without omp). */
+		localEnv?: boolean;
 	};
 	/** The transcript replica this machine's environment offers its gateway. */
 	replica?: {
@@ -162,7 +164,7 @@ const HANDOFF_KEYS = [
 ];
 const TERMINAL_KEYS = ["enabled", "max", "shell", "ringKiB", "scrollbackLines"];
 const BROKER_KEYS = ["enabled", "bind", "home", "advertiseUrl", "url", "tokenFile"];
-const GATEWAY_KEYS = ["bind", "port", "webDir", "allowOrigins", "pushSubject"];
+const GATEWAY_KEYS = ["bind", "port", "webDir", "allowOrigins", "pushSubject", "localEnv"];
 const REPLICA_KEYS = ["retentionDays", "maxFileMiB", "scanSeconds"];
 const ENV_KEYS = ["gatewayUrl", "credentialFile"];
 
@@ -243,6 +245,7 @@ export function parseFileConfig(raw: unknown, file = "config.json"): FileConfig 
 			webDir: optional(gateway, "webDir", "gateway", isString, "a non-empty string"),
 			allowOrigins: optional(gateway, "allowOrigins", "gateway", isStrings, "an array of origins"),
 			pushSubject: optional(gateway, "pushSubject", "gateway", isContactUrl, "a mailto: or https: URL"),
+			localEnv: optional(gateway, "localEnv", "gateway", isBoolean, "true or false"),
 		},
 		replica: replica && {
 			retentionDays: optional(replica, "retentionDays", "replica", isPositive, "a positive number"),
@@ -313,6 +316,7 @@ export interface Flags {
 	port?: string;
 	webDir?: string;
 	allowOrigin?: string[];
+	noLocalEnv?: boolean;
 	gatewayUrl?: string;
 	credentialFile?: string;
 	broker?: boolean;
@@ -347,7 +351,14 @@ export interface DaemonConfig extends Dirs {
 		mode?: string;
 		permissionMode?: PermissionMode;
 	};
-	gateway: { bind: string; port: number; webDir: string; allowOrigins: string[]; pushSubject: string };
+	gateway: {
+		bind: string;
+		port: number;
+		webDir: string;
+		allowOrigins: string[];
+		pushSubject: string;
+		localEnv: boolean;
+	};
 	replica: ReplicaPolicy;
 	env: { gatewayUrl?: string; credentialFile: string };
 	/** Persistent shells; `enabled` is false unless the operator turned them on for this machine. */
@@ -390,6 +401,7 @@ export function resolveConfig(flags: Flags, file: FileConfig, dirs: Dirs, defaul
 		flags.bind !== undefined ||
 		flags.port !== undefined ||
 		flags.webDir !== undefined ||
+		flags.noLocalEnv !== undefined ||
 		(flags.allowOrigin?.length ?? 0) > 0 ||
 		file.gateway !== undefined;
 	const config: DaemonConfig = {
@@ -413,6 +425,7 @@ export function resolveConfig(flags: Flags, file: FileConfig, dirs: Dirs, defaul
 			webDir: resolve(flags.webDir ?? file.gateway?.webDir ?? defaults.webDir),
 			allowOrigins: flags.allowOrigin ?? file.gateway?.allowOrigins ?? [],
 			pushSubject: file.gateway?.pushSubject ?? "mailto:omp-web@localhost",
+			localEnv: flags.noLocalEnv ? false : (file.gateway?.localEnv ?? true),
 		},
 		replica: {
 			retentionDays: file.replica?.retentionDays ?? DEFAULT_REPLICA_POLICY.retentionDays,
@@ -492,6 +505,18 @@ export function resolveConfig(flags: Flags, file: FileConfig, dirs: Dirs, defaul
 			);
 		if (config.broker.advertiseUrl !== undefined && !config.broker.enabled)
 			throw new ConfigError("broker.advertiseUrl is set but the broker is not enabled (broker.enabled / --broker)");
+		if (!config.gateway.localEnv) {
+			if (config.broker.enabled) {
+				throw new ConfigError(
+					"a relay-only gateway (--no-local-env / gateway.localEnv: false) cannot host the auth broker: the broker requires omp on the gateway machine",
+				);
+			}
+			if (config.terminal.enabled) {
+				throw new ConfigError(
+					"a relay-only gateway (--no-local-env / gateway.localEnv: false) has no local environment for --terminal",
+				);
+			}
+		}
 	}
 	return config;
 }

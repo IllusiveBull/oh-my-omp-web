@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { dirname } from "node:path";
-import { Harness, TOKEN, makeRepo } from "./gateway-harness";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { AUTH_COOKIE, Harness, TOKEN, makeRepo } from "./gateway-harness";
 import { secretsEqual } from "../src/secrets";
 
 let repo: string;
@@ -166,6 +167,16 @@ describe("auth gate: WebSocket", () => {
 		await client.waitFor(m => m.t === "hello");
 	});
 
+	test("a revoked login cannot keep sending non-terminal requests over an open WebSocket", async () => {
+		const cookie = await h.login();
+		const client = await h.connect(undefined, cookie);
+		await client.waitFor(m => m.t === "hello");
+		h.store.deleteAuthSession(cookie.slice(AUTH_COOKIE.length + 1));
+		client.raw(JSON.stringify({ t: "sessions.list", m: client.machine, reqId: "r1" }));
+		await client.until(() => client.closedWith !== null);
+		expect(client.closedWith?.reason).toBe("signed out");
+	});
+
 	test("the registration endpoint refuses browsers (any Origin) and is not reachable with a session cookie instead of a key", async () => {
 		const cookie = await h.login();
 		const res = await fetch(`${h.http}/env`, { headers: { ...UPGRADE, cookie, Origin: h.http } });
@@ -181,4 +192,120 @@ describe("constant-time token comparison", () => {
 		expect(secretsEqual("", "")).toBe(true);
 		expect(secretsEqual("", "a")).toBe(false);
 	});
+});
+
+describe("auth hardening", () => {
+	test("HTTP responses carry defensive security headers", async () => {
+		for (const res of [
+			await fetch(`${h.http}/login/`),
+			await fetch(`${h.http}/api/session`),
+			await fetch(`${h.http}/manifest.json`),
+		]) {
+			expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+			expect(res.headers.get("x-frame-options")).toBe("DENY");
+			expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+		}
+	});
+
+	test("repeated login failures are rate-limited per client and recover once the window passes", async () => {
+		let now = 10_000;
+		const limited = await Harness.start({
+			repo,
+			loginRateLimit: { maxFailures: 2, windowMs: 60_000 },
+			now: () => now,
+		});
+		try {
+			const post = (body: unknown, ip: string) =>
+				fetch(`${limited.http}/api/login`, {
+					method: "POST",
+					headers: { "x-real-ip": ip },
+					body: JSON.stringify(body),
+				});
+			expect((await post({ token: "wrong" }, "198.51.100.1")).status).toBe(401);
+			expect((await post({ token: "wrong" }, "198.51.100.1")).status).toBe(401);
+			const blocked = await post({ token: TOKEN }, "198.51.100.1");
+			expect(blocked.status).toBe(429);
+			expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+
+			// another client IP is unaffected
+			expect((await post({ token: TOKEN }, "198.51.100.2")).status).toBe(204);
+
+			// after the window expires, the first client can sign in again
+			now += 60_001;
+			expect((await post({ token: TOKEN }, "198.51.100.1")).status).toBe(204);
+		} finally {
+			await limited.stop();
+		}
+	});
+
+	test("rotating the gateway token invalidates existing session cookies on the same store", async () => {
+		const cookie = await h.login();
+		expect((await fetch(`${h.http}/api/session`, { headers: { cookie } })).status).toBe(204);
+		h.store.setAuthScope("rotated-token-".padEnd(48, "y"));
+		expect((await fetch(`${h.http}/api/session`, { headers: { cookie } })).status).toBe(401);
+	});
+
+	test("relay-only gateway (--no-local-env) boots and authenticates without omp installed", async () => {
+		const root = mkdtempSync(join(tmpdir(), "ompweb-relay-"));
+		const cfg = join(root, "cfg");
+		const state = join(root, "state");
+		const webDir = join(root, "web");
+		await Bun.write(join(webDir, "index.html"), "<html>app</html>");
+		await Bun.write(join(webDir, "login", "index.html"), "<html>login</html>");
+		const entry = resolve(import.meta.dir, "../src/index.ts");
+		const proc = Bun.spawn(
+			[
+				process.execPath,
+				entry,
+				"--no-local-env",
+				"--port",
+				"0",
+				"--config-dir",
+				cfg,
+				"--state-dir",
+				state,
+				"--web-dir",
+				webDir,
+				"--omp",
+				join(root, "missing-omp"),
+			],
+			{ stdout: "pipe", stderr: "pipe", env: { ...Bun.env, OMP_BIN: join(root, "missing-omp") } },
+		);
+		try {
+			const reader = proc.stdout.getReader();
+			const decoder = new TextDecoder();
+			let output = "";
+			let port: number | null = null;
+			const timer = setTimeout(() => void reader.cancel(), 10_000);
+			try {
+				while (port === null) {
+					const { done, value } = await reader.read();
+					if (value) {
+						output += decoder.decode(value, { stream: true });
+						const m = /listening on http:\/\/127\.0\.0\.1:(\d+) \(relay-only/.exec(output);
+						if (m) port = Number(m[1]);
+					}
+					if (done) break;
+				}
+			} finally {
+				clearTimeout(timer);
+				reader.releaseLock();
+			}
+			expect(port).not.toBeNull();
+			const base = `http://127.0.0.1:${port}`;
+			expect((await fetch(`${base}/login/`)).status).toBe(200);
+			const token = (await Bun.file(join(cfg, "token")).text()).trim();
+			const loginRes = await fetch(`${base}/api/login`, {
+				method: "POST",
+				body: JSON.stringify({ token }),
+			});
+			expect(loginRes.status).toBe(204);
+			const cookie = (loginRes.headers.get("set-cookie") ?? "").split(";")[0]!;
+			expect((await fetch(`${base}/api/session`, { headers: { cookie } })).status).toBe(204);
+		} finally {
+			proc.kill();
+			await proc.exited;
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 15_000);
 });

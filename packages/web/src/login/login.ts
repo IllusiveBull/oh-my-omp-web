@@ -36,7 +36,13 @@ async function signIn(): Promise<void> {
 			location.replace("/");
 			return;
 		}
-		fail(res.status === 401 ? "Wrong token." : `Sign-in failed (${res.status}).`);
+		fail(
+			res.status === 401
+				? "Wrong token."
+				: res.status === 429
+					? "Too many attempts. Try again later."
+					: `Sign-in failed (${res.status}).`,
+		);
 	} catch {
 		fail("Cannot reach the gateway.");
 	} finally {

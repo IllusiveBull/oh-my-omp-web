@@ -5,7 +5,6 @@ import {
 	parseClientFrame,
 	parseEnvLinkMessage,
 	isTerminalOneway,
-	isTerminalType,
 	tagFrame,
 	type AuthFrame,
 	type AuthMessage,
@@ -343,6 +342,11 @@ export class BrowserConn {
 	/** One text frame from the browser. */
 	async receive(text: string): Promise<void> {
 		if (this.#heartbeat.receive(text)) return;
+		// A login that signed out or expired while the socket stayed open cannot keep issuing requests.
+		if (this.identity && !this.identity.valid()) {
+			this.kick("signed out");
+			return;
+		}
 		let parsed: ParsedBrowserMessage;
 		try {
 			parsed = parseBrowserMessage(text);
@@ -417,11 +421,6 @@ export class BrowserConn {
 			return;
 		}
 		const { machine, message } = parsed;
-		// A shell is as good as the login: a sign-out or an expiry that happened while this socket stayed open ends it here.
-		if (isTerminalType(message.t) && this.identity && !this.identity.valid()) {
-			this.kick("signed out");
-			return;
-		}
 		const oneway = isTerminalOneway(message.t);
 		const peer = this.gateway.peerOf(machine);
 		if (peer === "unknown") {

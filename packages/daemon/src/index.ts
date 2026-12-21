@@ -92,6 +92,7 @@ Options:
   --port <n>                listen port (default 7777)
   --web-dir <dir>           built web assets to serve (default: packages/web/dist)
   --allow-origin <url>      extra browser Origin allowed (repeatable)
+  --no-local-env            relay-only gateway: serve the web app and remote env nodes without hosting a local environment (no omp required)
   --broker                  host the credential broker (\`omp auth-broker serve\`) as a child; off by default. Turning it on switches
                             every environment's omp to the broker's credentials (log in through the web, or migrate)
   --broker-bind <host:port> where the broker listens (default 127.0.0.1:8765; no wildcard; the tailscale address for other machines)
@@ -182,6 +183,7 @@ async function run(args: string[]): Promise<void> {
 			port: { type: "string" },
 			"web-dir": { type: "string" },
 			"allow-origin": { type: "string", multiple: true },
+			"no-local-env": { type: "boolean" },
 			"gateway-url": { type: "string" },
 			"credential-file": { type: "string" },
 			broker: { type: "boolean" },
@@ -213,6 +215,7 @@ async function run(args: string[]): Promise<void> {
 			port: values.port,
 			webDir: values["web-dir"],
 			allowOrigin: values["allow-origin"],
+			noLocalEnv: values["no-local-env"],
 			gatewayUrl: values["gateway-url"],
 			credentialFile: values["credential-file"],
 			broker: values.broker,
@@ -227,6 +230,30 @@ async function run(args: string[]): Promise<void> {
 		dirs,
 		{ webDir: resolve(import.meta.dir, "../../web/dist") },
 	);
+
+	const installShutdown = (shutdown: () => Promise<void>): void => {
+		let stopping: Promise<void> | null = null;
+		const stopOnce = (): void => {
+			stopping ??= shutdown();
+		};
+		process.on("SIGINT", stopOnce);
+		process.on("SIGTERM", stopOnce);
+		if (process.platform === "win32") {
+			// What a Windows console actually delivers (Bun 1.4.4, measured): Ctrl-C is SIGINT, Ctrl-Break is SIGBREAK; closing the
+			// console window is CTRL_CLOSE_EVENT, mapped to SIGHUP [INFERENCE: could not be triggered here]. SIGTERM never arrives.
+			process.on("SIGBREAK", stopOnce);
+			process.on("SIGHUP", stopOnce);
+		}
+	};
+
+	if (config.role === "gateway" && !config.gateway.localEnv) {
+		const stop = await runGateway(config, null);
+		installShutdown(async () => {
+			await stop();
+			process.exit(0);
+		});
+		return;
+	}
 
 	const omp = await locateOmp(config.omp);
 	const antigravity = await locateAntigravity(config.antigravity);
@@ -323,43 +350,32 @@ async function run(args: string[]): Promise<void> {
 
 	const stop =
 		config.role === "gateway"
-			? await runGateway(config, host, base, omp.path, terminalWiring)
+			? await runGateway(config, { host, base, ompPath: omp.path, terminalWiring })
 			: await runEnv(config, host, base, terminalWiring);
-	const shutdown = async (): Promise<void> => {
+	installShutdown(async () => {
 		await stop();
 		broker.stop();
 		host.close();
 		await terminals.close(); // every shell gets SIGHUP/SIGTERM (then SIGKILL) before the daemon exits
 		await manager.closeAll();
 		process.exit(0);
-	};
-	let stopping: Promise<void> | null = null;
-	const stopOnce = (): void => {
-		stopping ??= shutdown();
-	};
-	process.on("SIGINT", stopOnce);
-	process.on("SIGTERM", stopOnce);
-	if (process.platform === "win32") {
-		// What a Windows console actually delivers (Bun 1.4.4, measured): Ctrl-C is SIGINT, Ctrl-Break is SIGBREAK; closing the
-		// console window is CTRL_CLOSE_EVENT, mapped to SIGHUP [INFERENCE: could not be triggered here]. SIGTERM never arrives.
-		process.on("SIGBREAK", stopOnce);
-		process.on("SIGHUP", stopOnce);
-	}
+	});
 }
 
-/** The gateway role: database, in-process environment, HTTP listener. Returns the function that stops them. */
-async function runGateway(
-	config: DaemonConfig,
-	host: EnvHost,
-	base: Omit<EnvIdentity, "machineId">,
-	ompPath: string,
-	terminalWiring: TerminalWiring,
-): Promise<() => Promise<void>> {
+interface LocalGatewayEnv {
+	host: EnvHost;
+	base: Omit<EnvIdentity, "machineId">;
+	ompPath: string;
+	terminalWiring: TerminalWiring;
+}
+
+/** The gateway role: database, optional in-process environment, HTTP listener. Returns the function that stops them. */
+async function runGateway(config: DaemonConfig, localEnv: LocalGatewayEnv | null): Promise<() => Promise<void>> {
 	const { token, created } = await loadToken(join(config.configDir, "token"));
 	assertBindAllowed(config.gateway.bind, token);
 	const store = GatewayStore.open(join(config.stateDir, "gateway.db"));
-	const identity: EnvIdentity = { ...base, machineId: await loadMachineId(config.stateDir) };
-	terminalWiring.machineId = identity.machineId;
+	const machineId = await loadMachineId(config.stateDir);
+	if (localEnv) localEnv.terminalWiring.machineId = machineId;
 	// The notifier asks the gateway who is looking at what, and the gateway reports to the notifier: one of them is built first.
 	const wiring: { gateway?: Gateway } = {};
 	const push = await createPush({
@@ -370,34 +386,36 @@ async function runGateway(
 		machineName: machine => wiring.gateway?.nameOf(machine) ?? machine,
 	});
 	// Credentials: the managed broker (when enabled) and the service that lists accounts and drives sign-ins.
-	const supervisor = config.broker.enabled
-		? new BrokerSupervisor({
-				ompPath,
-				bind: parseBrokerBind(config.broker.bind),
-				home: config.broker.home,
-				advertiseUrl: config.broker.advertiseUrl,
-				...(testMs("OMP_WEB_BROKER_RESTART_MS") === undefined
-					? {}
-					: {
-							backoff: {
-								minMs: testMs("OMP_WEB_BROKER_RESTART_MS")!,
-								maxMs: testMs("OMP_WEB_BROKER_RESTART_MS")!,
-								stableMs: 30_000,
-							},
-						}),
-			})
-		: null;
+	const supervisor =
+		localEnv && config.broker.enabled
+			? new BrokerSupervisor({
+					ompPath: localEnv.ompPath,
+					bind: parseBrokerBind(config.broker.bind),
+					home: config.broker.home,
+					advertiseUrl: config.broker.advertiseUrl,
+					...(testMs("OMP_WEB_BROKER_RESTART_MS") === undefined
+						? {}
+						: {
+								backoff: {
+									minMs: testMs("OMP_WEB_BROKER_RESTART_MS")!,
+									maxMs: testMs("OMP_WEB_BROKER_RESTART_MS")!,
+									stableMs: 30_000,
+								},
+							}),
+				})
+			: null;
 	if (supervisor) await mkdirPrivate(config.broker.home);
 	const authCwd = join(config.stateDir, "auth-cwd");
 	const auth = new AuthService({
 		supervisor,
-		selfMachineId: identity.machineId,
+		selfMachineId: machineId,
 		publish: frame => wiring.gateway?.publish(frame),
 		brokerConfigChanged: () => wiring.gateway?.brokerConfigChanged(),
 		createProcess: async env => {
+			if (!localEnv) throw new Error("the auth broker is disabled on a relay-only gateway");
 			await mkdirPrivate(authCwd);
 			const process = new OmpAuthProcess({
-				ompPath,
+				ompPath: localEnv.ompPath,
 				cwd: authCwd,
 				env,
 				agentDir: join(config.stateDir, "auth-agent"),
@@ -410,7 +428,7 @@ async function runGateway(
 	});
 	const gateway = new Gateway({
 		store,
-		selfMachineId: identity.machineId,
+		selfMachineId: machineId,
 		gatewayVersion: pkg.version,
 		replicaDir: join(config.stateDir, "replicas"),
 		attention: push.notifier,
@@ -425,9 +443,13 @@ async function runGateway(
 		},
 	});
 	wiring.gateway = gateway;
-	terminalWiring.launch = (purpose, shell) =>
-		purpose.kind === "broker-login" ? auth.brokerLoginTerminal(purpose.provider, shell) : null;
-	const local = registerLocalEnv(gateway, host, identity, config.name);
+	if (localEnv) {
+		localEnv.terminalWiring.launch = (purpose, shell) =>
+			purpose.kind === "broker-login" ? auth.brokerLoginTerminal(purpose.provider, shell) : null;
+	}
+	const local = localEnv
+		? registerLocalEnv(gateway, localEnv.host, { ...localEnv.base, machineId }, config.name)
+		: null;
 	auth.start();
 	supervisor?.start();
 	const server = startGatewayServer({
@@ -446,8 +468,11 @@ async function runGateway(
 			`omp-webd: generated the gateway token (shown once, stored in ${join(config.configDir, "token")}, ${OWNER_ONLY}):\n${token}`,
 		);
 	}
+	const summary = localEnv
+		? `machine "${config.name}", omp ${localEnv.base.hello.omp.version}`
+		: "relay-only, no local environment";
 	console.log(
-		`omp-webd gateway listening on http://${config.gateway.bind}:${server.port} (machine "${config.name}", omp ${base.hello.omp.version}); sign in with the token`,
+		`omp-webd gateway listening on http://${config.gateway.bind}:${server.port} (${summary}); sign in with the token`,
 	);
 	if (supervisor) {
 		console.log(
@@ -457,8 +482,8 @@ async function runGateway(
 	return async () => {
 		await server.stop(true);
 		await auth.stop(); // SIGINT to the broker child (its graceful path), then the omp process that drove sign-ins
-		local.close();
-		await new Promise<void>(resolve => setImmediate(resolve)); // the in-process link reports its end asynchronously, to a still-open store
+		local?.close();
+		if (local) await new Promise<void>(resolve => setImmediate(resolve)); // the in-process link reports its end asynchronously, to a still-open store
 		gateway.close();
 		store.close();
 	};
