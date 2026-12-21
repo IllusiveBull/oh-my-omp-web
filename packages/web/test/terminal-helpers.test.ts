@@ -4,14 +4,18 @@ import { parseSessionHash, parseTerminalHash, terminalHash } from "../src/lib/ro
 import {
 	disabledMessage,
 	exitText,
+	isMissingCwdError,
 	neighborTab,
+	openTerminal,
 	restartedMessage,
 	tabsOf,
 	tabTitle,
+	terminalFallbackCwds,
 	terminalTarget,
 	terminalViewState,
 	themeFromTokens,
 } from "../src/lib/terminal";
+import { worktree } from "./fixtures";
 import {
 	applyCtrl,
 	countLines,
@@ -232,6 +236,71 @@ describe("new terminal target", () => {
 		const elsewhere = terminalTarget(home, selection({ machine: "other" }));
 		expect(elsewhere.ok).toBe(false);
 		expect(!elsewhere.ok && elsewhere.reason).toContain("Home");
+	});
+
+	test("falls back from a vanished followed worktree to the session's worktree and main worktree", async () => {
+		const multi = machineSummary({
+			id: "home",
+			name: "Home",
+			projects: [
+				project("/work/app", [
+					worktree("/work/app", { main: true }),
+					worktree("/work/app-session", { branch: "feat" }),
+					worktree("/work/app-release", { branch: "rel" }),
+				]),
+			],
+		});
+		const sel = selection({ worktree: "/work/app-release" });
+		expect(terminalFallbackCwds(multi, sel, "/work/app-release", "/work/app-session")).toEqual([
+			"/work/app-session",
+			"/work/app",
+		]);
+		expect(terminalFallbackCwds(multi, sel, "/work/app", "/work/app")).toEqual([]);
+		expect(isMissingCwdError("cwd does not exist: C:\\Users\\x\\rel")).toBe(true);
+		expect(isMissingCwdError("terminal limit reached")).toBe(false);
+
+		const tried: string[] = [];
+		let refreshed = 0;
+		const ok = await openTerminal(
+			{
+				open: async (_m, opts) => {
+					const cwd = opts?.cwd ?? "";
+					tried.push(cwd);
+					if (cwd === "/work/app-release") return { ok: false, error: `cwd does not exist: ${cwd}` };
+					return { ok: true, terminal: terminalInfo("t1", { cwd }) };
+				},
+			},
+			"home",
+			"/work/app-release",
+			{
+				fallbacks: ["/work/app-session", "/work/app"],
+				onMissingCwd: () => refreshed++,
+			},
+		);
+		expect(ok).toMatchObject({ ok: true, terminal: { id: "t1", cwd: "/work/app-session" } });
+		expect(tried).toEqual(["/work/app-release", "/work/app-session"]);
+		expect(refreshed).toBe(1);
+
+		// Non-missing-cwd errors do not retry fallbacks or request a refresh.
+		const triedOther: string[] = [];
+		let refreshedOther = 0;
+		const refused = await openTerminal(
+			{
+				open: async (_m, opts) => {
+					triedOther.push(opts?.cwd ?? "");
+					return { ok: false, error: "terminal limit reached" };
+				},
+			},
+			"home",
+			"/work/app-release",
+			{
+				fallbacks: ["/work/app"],
+				onMissingCwd: () => refreshedOther++,
+			},
+		);
+		expect(refused).toEqual({ ok: false, error: "terminal limit reached" });
+		expect(triedOther).toEqual(["/work/app-release"]);
+		expect(refreshedOther).toBe(0);
 	});
 });
 

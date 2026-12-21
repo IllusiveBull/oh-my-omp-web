@@ -111,6 +111,39 @@ export function withWorktree(machine: MachineSummary | undefined, target: Select
 	return { machine: target.machine, project: project ? target.project : "", worktree };
 }
 
+/**
+ * What the dock works on: the open session's machine and worktree (when the session is in a registered project), else
+ * the environment selector's. Within the session's project it follows `workRoot` (the worktree of the file the session
+ * changed last) only while that worktree is still listed, then falls back to the session's own worktree (while still
+ * listed) and finally the project's main worktree.
+ */
+export function resolveDockContext(options: {
+	selected: { machine: string; id: string } | null;
+	info: Pick<GatewaySessionInfo, "projectRoot" | "worktreeRoot"> | undefined;
+	machine: MachineSummary | undefined;
+	workRoot: { machine: string; id: string; root: string | null } | null;
+	selection: Selection;
+}): Selection {
+	const { selected, info, machine, workRoot, selection } = options;
+	if (!selected) return selection;
+	if (!info?.projectRoot || !info.worktreeRoot) return { ...selection, machine: selected.machine };
+	const project = findProject(machine, info.projectRoot);
+	if (!project) {
+		return machine
+			? { ...selection, machine: selected.machine }
+			: { machine: selected.machine, project: info.projectRoot, worktree: info.worktreeRoot };
+	}
+	const has = (path: string | null | undefined): path is string =>
+		Boolean(path && project.worktrees.some(w => w.path === path));
+	const followed =
+		workRoot?.machine === selected.machine && workRoot.id === selected.id && has(workRoot.root)
+			? workRoot.root
+			: undefined;
+	const own = has(info.worktreeRoot) ? info.worktreeRoot : undefined;
+	const main = project.worktrees.find(w => w.main)?.path ?? project.worktrees[0]?.path;
+	return { machine: selected.machine, project: info.projectRoot, worktree: followed ?? own ?? main ?? "" };
+}
+
 export type NewSessionTarget = { ok: true; cwd: string } | { ok: false; reason: string };
 
 /** Where "New session" would create one, or why it cannot. */

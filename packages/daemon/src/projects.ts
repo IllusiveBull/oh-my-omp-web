@@ -198,9 +198,11 @@ export class ProjectRegistry {
 	 */
 	async resolveCwd(cwd: string, confirmedTakeover = false): Promise<string> {
 		if (!isAbsolute(cwd)) throw new ProjectError("cwd must be absolute");
-		const real = await realpath(cwd).catch(() => {
+		const real = await realpath(cwd).catch(() => null);
+		if (real === null) {
+			await this.#rescanIfMissingWorktree(cwd).catch(() => {});
 			throw new ProjectError(`cwd does not exist: ${cwd}`);
-		});
+		}
 		// Registered roots need no Git lookup. Only external worktrees require a live scan.
 		if (this.#stored.some(project => isInside(project.root, real))) return real;
 		const scan = await this.#scanAll();
@@ -219,9 +221,11 @@ export class ProjectRegistry {
 	 */
 	async resolveWorktreeRoot(root: string): Promise<string> {
 		if (!isAbsolute(root)) throw new ProjectError("the worktree root must be an absolute path");
-		const real = await realpath(root).catch(() => {
+		const real = await realpath(root).catch(() => null);
+		if (real === null) {
+			await this.#rescanIfMissingWorktree(root).catch(() => {});
 			throw new ProjectError(`no such directory: ${root}`);
-		});
+		}
 		const known = (scan: Scanned[]): boolean => scan.some(s => s.roots.some(r => fold(r) === fold(real)));
 		if (this.#scan !== null && known(this.#scan)) return real;
 		this.#scan = await this.#scanAll();
@@ -253,6 +257,19 @@ export class ProjectRegistry {
 		return best && { projectRoot: best.projectRoot, worktreeRoot: best.worktreeRoot };
 	}
 
+	/**
+	 * When a path inside a worktree of the last scan no longer exists, rescan so the removed worktree leaves the list
+	 * and listeners push the update to clients. Stays quiet when the list did not change (a missing subdirectory inside
+	 * a worktree that still exists).
+	 */
+	async #rescanIfMissingWorktree(path: string): Promise<void> {
+		if (this.#scan === null) return;
+		if (!this.#scan.some(s => s.info.worktrees.some(w => isInside(w.path, path)))) return;
+		const before = JSON.stringify(this.#scan.map(s => s.info));
+		this.#scan = await this.#scanAll();
+		if (JSON.stringify(this.#scan.map(s => s.info)) !== before) this.#notify();
+	}
+
 	async #scanAll(): Promise<Scanned[]> {
 		return Promise.all(this.#stored.map(project => this.#scanOne(project)));
 	}
@@ -260,8 +277,9 @@ export class ProjectRegistry {
 	async #scanOne(project: StoredProject): Promise<Scanned> {
 		if (project.directory) {
 			const { id, name, root } = project;
-			const worktrees = [{ path: root, main: true, branch: null, directory: true }];
-			return { info: { id, name, root, worktrees }, roots: [root] };
+			const real = await realpath(root).catch(() => null);
+			const worktrees = real === null ? [] : [{ path: real, main: true, branch: null, directory: true }];
+			return { info: { id, name, root, worktrees }, roots: [real ?? root] };
 		}
 		let worktrees: WorktreeInfo[] = [];
 		try {

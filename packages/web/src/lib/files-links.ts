@@ -23,11 +23,10 @@ export interface ResolvedToolPath {
 	line?: number;
 }
 
-/** The roots a machine's Files views accept: project roots and the worktrees of every project. */
+/** The roots a machine's Files views accept: the present worktrees of every registered project. */
 export function rootsOfMachine(machine: MachineSummary | undefined): string[] {
 	const roots = new Set<string>();
 	for (const project of machine?.projects ?? []) {
-		roots.add(project.root);
 		for (const worktree of project.worktrees) roots.add(worktree.path);
 	}
 	return [...roots];

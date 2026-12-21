@@ -7,11 +7,13 @@ import {
 	exitText,
 	neighborTab,
 	OFFLINE_MESSAGE,
+	openTerminal,
 	restartedMessage,
 	copyToClipboard,
 	readClipboard,
 	tabsOf,
 	tabTitle,
+	terminalFallbackCwds,
 	terminalTarget,
 	terminalViewState,
 } from "../../lib/terminal";
@@ -31,6 +33,10 @@ interface Props {
 	terminalId: string;
 	/** The sidebar's selection: "New terminal" opens in its worktree. */
 	selection: Selection;
+	/** Fallbacks to try if the target worktree disappeared on disk before the machine rescanned. */
+	fallbackCwds?: readonly string[];
+	/** Called when `term.open` fails because the working directory no longer exists on disk. */
+	onMissingCwd?(): void;
 	/** Shows another terminal, or (null) leaves for the list. Never ends a shell. */
 	onSelect(id: string | null): void;
 }
@@ -66,7 +72,16 @@ function usePageVisible(): boolean {
  * what became of the shell (exited, ended with its daemon, dismissed elsewhere, machine offline, terminals disabled).
  * Attached only while this view is mounted and the page is visible.
  */
-export function TerminalView({ terminals, machine, machineInfo, terminalId, selection, onSelect }: Props): ReactNode {
+export function TerminalView({
+	terminals,
+	machine,
+	machineInfo,
+	terminalId,
+	selection,
+	fallbackCwds,
+	onMissingCwd,
+	onSelect,
+}: Props): ReactNode {
 	const state = useSyncExternalStore(terminals.subscribe, terminals.getSnapshot);
 	const handle = useRef<ScreenHandle | null>(null);
 	const ctrl = useRef(false);
@@ -194,7 +209,11 @@ export function TerminalView({ terminals, machine, machineInfo, terminalId, sele
 				onSelect={id => onSelect(id)}
 				onCreate={async () => {
 					if (!target.ok) return target.reason;
-					const result = await terminals.open(machine, { cwd: target.cwd, size: terminals.preferredSize });
+					const result = await openTerminal(terminals, machine, target.cwd, {
+						size: terminals.preferredSize,
+						fallbacks: fallbackCwds ?? terminalFallbackCwds(machineInfo, selection, target.cwd),
+						onMissingCwd,
+					});
 					if (!result.ok) return result.code === "terminal_disabled" ? disabledMessage(name) : result.error;
 					onSelect(result.terminal.id);
 					return null;

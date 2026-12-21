@@ -6,6 +6,7 @@ import {
 	displayPath,
 	loadSelection,
 	newSessionTarget,
+	resolveDockContext,
 	resolveSelection,
 	saveSelection,
 	scopeSessions,
@@ -293,5 +294,76 @@ describe("ack data", () => {
 		expect(ackedProject(added)).toEqual(added);
 		expect(ackedProject({ root: "/p/app" })).toBeNull();
 		expect(ackedProject(null)).toBeNull();
+	});
+});
+
+describe("resolveDockContext", () => {
+	const app = project("/p/app", [worktree("/p/app", { main: true }), worktree("/wt/rel", { branch: "rel" })]);
+	const gone = project("/p/gone", []);
+	const machine = machineSummary({ id: "m1", projects: [app, gone] });
+	const sidebar = { machine: "m1", project: "/p/app", worktree: "/p/app" };
+	const selected = { machine: "m1", id: "s1" };
+
+	test("follows the session's last-changed worktree while it exists, else falls back to the session's own and main", () => {
+		const info = gatewaySession({ id: "s1", projectRoot: "/p/app", worktreeRoot: "/p/app" });
+		expect(
+			resolveDockContext({
+				selected,
+				info,
+				machine,
+				workRoot: { machine: "m1", id: "s1", root: "/wt/rel" },
+				selection: sidebar,
+			}),
+		).toEqual({ machine: "m1", project: "/p/app", worktree: "/wt/rel" });
+
+		// Removed worktree: falls back to the session's own worktree.
+		expect(
+			resolveDockContext({
+				selected,
+				info,
+				machine,
+				workRoot: { machine: "m1", id: "s1", root: "/wt/deleted" },
+				selection: sidebar,
+			}),
+		).toEqual({ machine: "m1", project: "/p/app", worktree: "/p/app" });
+
+		// Session's own worktree vanished too: falls back to the project's main worktree.
+		expect(
+			resolveDockContext({
+				selected,
+				info: gatewaySession({ id: "s1", projectRoot: "/p/app", worktreeRoot: "/wt/deleted" }),
+				machine,
+				workRoot: null,
+				selection: sidebar,
+			}),
+		).toEqual({ machine: "m1", project: "/p/app", worktree: "/p/app" });
+
+		// Vanished project root (worktrees: []): never follows the missing root.
+		expect(
+			resolveDockContext({
+				selected,
+				info: gatewaySession({ id: "s1", projectRoot: "/p/gone", worktreeRoot: "/p/gone" }),
+				machine,
+				workRoot: { machine: "m1", id: "s1", root: "/p/gone" },
+				selection: sidebar,
+			}),
+		).toEqual({ machine: "m1", project: "/p/gone", worktree: "" });
+	});
+
+	test("ignores workRoot from another session and falls back to sidebar when no session or project matches", () => {
+		const info = gatewaySession({ id: "s1", projectRoot: "/p/app", worktreeRoot: "/p/app" });
+		expect(
+			resolveDockContext({
+				selected,
+				info,
+				machine,
+				workRoot: { machine: "m1", id: "other", root: "/wt/rel" },
+				selection: sidebar,
+			}),
+		).toEqual({ machine: "m1", project: "/p/app", worktree: "/p/app" });
+
+		expect(
+			resolveDockContext({ selected: null, info: undefined, machine, workRoot: null, selection: sidebar }),
+		).toEqual(sidebar);
 	});
 });
