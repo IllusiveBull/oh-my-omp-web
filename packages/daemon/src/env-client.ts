@@ -6,6 +6,7 @@ import {
 	type EnvFrame,
 	type FilesClientMessage,
 	type ImageWire,
+	type OmpUsageAck,
 	type ProjectInfo,
 	type SequencedEvent,
 	type SessionSearchAck,
@@ -49,6 +50,8 @@ export interface ClientHost {
 	projectsRefreshed(projects: ProjectInfo[]): void;
 	/** The gateway handed over (or withdrew) the credential broker this machine's omp processes should use. */
 	brokerConfig(config: BrokerLinkConfig | null): void;
+	/** Provider usage reports from this machine's local broker or local omp credential store. */
+	ompUsage?(): Promise<OmpUsageAck>;
 	/**
 	 * Resolves once the session list changes made so far went out: a request that changed the list is acked after it, so
 	 * the browser never sees the ack (the row's pending mark gone) with the old list.
@@ -452,6 +455,8 @@ export class EnvClient {
 				return await manager.antigravityAuthLogin(msg.methodId);
 			case "antigravity.usage":
 				return await manager.antigravityUsage();
+			case "omp.usage":
+				return this.host.ompUsage ? await this.host.ompUsage() : { generatedAt: Date.now(), reports: [] };
 			case "files.list":
 			case "files.read":
 			case "files.bytes":

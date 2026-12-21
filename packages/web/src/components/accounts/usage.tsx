@@ -1,8 +1,16 @@
 import type { UsageReportWire, UsageWire } from "@omp-web/protocol";
 import { Eye, EyeOff, RefreshCw, Sparkles } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { barWidth, limitText, loadHidePrivate, percent, setHidePrivate, subscribeHidePrivate } from "../../lib/accounts";
+import {
+	barWidth,
+	limitText,
+	loadHidePrivate,
+	percent,
+	setHidePrivate,
+	subscribeHidePrivate,
+} from "../../lib/accounts";
 import { formatCountdown } from "../../lib/time";
+import { providerName, type UsageEntry } from "../../lib/usage";
 import { Moment } from "../moment";
 
 /** "Claude 5 Hour", not "Claude 5 Hour · 5 Hour": the window label only when the label does not already say it. */
@@ -82,7 +90,9 @@ export function HidePrivateButton({ iconSize = 14 }: { iconSize?: number }): Rea
 			className="btn btn--small btn--ghost"
 			data-action="hide-private"
 			aria-pressed={hidePrivate}
-			title={hidePrivate ? "Show emails, account ids and organizations" : "Hide emails, account ids and organizations"}
+			title={
+				hidePrivate ? "Show emails, account ids and organizations" : "Hide emails, account ids and organizations"
+			}
 			onClick={() => setHidePrivate(!hidePrivate)}
 		>
 			{hidePrivate ? <EyeOff size={iconSize} aria-hidden="true" /> : <Eye size={iconSize} aria-hidden="true" />}
@@ -239,5 +249,72 @@ export function ProviderCapacity({ reports }: { reports: readonly UsageReportWir
 					</span>
 				))}
 		</p>
+	);
+}
+
+/** Machine-local omp quotas grouped by provider, shown under Accounts & usage when no gateway broker is hosting them. */
+export function MachineOmpUsageList({
+	entries,
+	now,
+	hidePrivate,
+}: {
+	entries: readonly UsageEntry[];
+	now: number;
+	hidePrivate: boolean;
+}): ReactNode {
+	if (entries.length === 0) return null;
+	const groups = new Map<string, UsageEntry[]>();
+	for (const entry of entries) {
+		const list = groups.get(entry.provider) ?? [];
+		list.push(entry);
+		groups.set(entry.provider, list);
+	}
+	return (
+		<>
+			{[...groups].map(([provider, group]) => {
+				const reports = group.flatMap(entry => (entry.report ? [entry.report] : []));
+				return (
+					<div key={provider} className="acct-group" data-provider={provider}>
+						<h4>
+							{providerName(provider)}
+							<span className="acct-count">
+								{group.length} {group.length === 1 ? "account" : "accounts"}
+							</span>
+						</h4>
+						<ProviderCapacity reports={reports} />
+						<ul className="acct-accounts">
+							{group.map(entry => {
+								const report = entry.report;
+								const identity = report?.identity;
+								return (
+									<li key={entry.key} className="acct-account" data-testid={`omp-usage-${entry.key}`}>
+										<div className="acct-account-row">
+											<span className="acct-account-label">
+												<span className="acct-account-name">
+													{identity
+														? hidePrivate
+															? "Hidden account"
+															: identity
+														: entry.machines.join(", ") || entry.name}
+												</span>
+												{report?.planType && <span className="chip">{report.planType}</span>}
+											</span>
+										</div>
+										{entry.machines.length > 0 && <p className="acct-meta">on {entry.machines.join(", ")}</p>}
+										<SavedResets report={report} now={now} />
+										{report && <LimitBars report={report} now={now} />}
+										{report && (
+											<p className="acct-meta">
+												Quota updated <Moment at={report.fetchedAt} now={now} />
+											</p>
+										)}
+									</li>
+								);
+							})}
+						</ul>
+					</div>
+				);
+			})}
+		</>
 	);
 }

@@ -64,6 +64,12 @@ export interface AntigravityUsageAck {
 	};
 }
 
+/** Ack data of `omp.usage`: provider usage reports read from this machine's local omp credentials or local broker. */
+export interface OmpUsageAck {
+	generatedAt: number;
+	reports: UsageReportWire[];
+}
+
 /** Which agent RPC backend drives a session (`omp --mode rpc-ui` or `agy acp`). Absent means `"omp"`. */
 export type SessionBackend = "omp" | "antigravity";
 
@@ -901,6 +907,8 @@ export type ClientMessage =
 	| { t: "antigravity.auth.login"; reqId: string; methodId: string }
 	/** Queries Antigravity subscription quota limits on this machine. Acks {@link AntigravityUsageAck}. */
 	| { t: "antigravity.usage"; reqId: string }
+	/** Queries omp provider usage limits on this machine (local credentials or local broker). Acks {@link OmpUsageAck}. */
+	| { t: "omp.usage"; reqId: string }
 	/** Persistent shells (`term.*`), see terminal.ts. */
 	| TerminalClientMessage
 	/** Read-only file browsing of a registered worktree (`files.*`), see files.ts. */
