@@ -587,6 +587,50 @@ textarea:focus-visible {
 	flex-direction: column;
 	gap: 8px;
 }
+/* omp's question panel is capped so the transcript stays visible; its content scrolls with Cancel below it. The top
+ * edge drags the cap (an inline max-height once dragged). The ask tool card keeps the whole form (`.uireq-record`). */
+.uireq {
+	position: relative;
+	max-height: min(45dvh, 520px);
+}
+.uireq-resize {
+	position: absolute;
+	top: -4px;
+	right: 0;
+	left: 0;
+	z-index: 5;
+	height: 8px;
+	cursor: row-resize;
+	touch-action: none;
+}
+.uireq-resize:hover,
+.uireq-resize:active {
+	background: var(--ring-soft);
+}
+.uireq-resize:focus-visible {
+	background: var(--ring-soft);
+	outline: 2px solid var(--ring);
+	outline-offset: -1px;
+}
+.uireq-scroll {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.uireq-foot {
+	flex: none;
+}
+/* A form's Submit stays in view at the bottom of the scrolled content. */
+.uireq-submit {
+	position: sticky;
+	bottom: 0;
+	padding-top: 6px;
+	background: var(--panel);
+}
 .composer-row {
 	display: flex;
 	gap: 8px;
@@ -735,14 +779,10 @@ textarea:focus-visible {
 .uireq-input {
 	width: 100%;
 }
-/* omp's `form` dialog (the ask tool) can be long: it scrolls, Submit and Cancel stay in view. Kept short so the
- * transcript stays visible; the ask tool card keeps the whole form (`.uireq-record`). */
 .uireq-form {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	max-height: min(36dvh, 420px);
-	overflow-y: auto;
 }
 /* The answered form inside the ask tool card: full length, read-only. */
 .uireq-record {
@@ -1012,6 +1052,8 @@ ol.uireq-text {
 	.composer,
 	.uireq {
 		padding: 8px 12px 10px;
+	}
+	.composer {
 		max-height: 45dvh;
 		overflow-y: auto;
 	}

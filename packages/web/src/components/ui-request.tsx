@@ -1,5 +1,5 @@
 import type { AskQuestion, UiRequest, UiResponseBody } from "@omp-web/protocol";
-import { type ReactNode, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { FormRequest } from "./form-request";
 
 interface Props {
@@ -7,33 +7,147 @@ interface Props {
 	onRespond(response: UiResponseBody): void;
 }
 
-/** Answers one omp `extension_ui_request` (select, confirm, input, editor, ask, form). */
+const HEIGHT_KEY = "omp-web.uireq-height";
+const MIN_HEIGHT = 120;
+/** The tallest the panel may be dragged: the session header and a strip of transcript stay above it. */
+const maxHeight = (): number => Math.max(MIN_HEIGHT, Math.round(window.innerHeight * 0.85));
+
+/** The dragged height cap, or null for the stylesheet's default. */
+function storedHeight(): number | null {
+	try {
+		const n = Number(localStorage.getItem(HEIGHT_KEY));
+		return Number.isFinite(n) && n >= MIN_HEIGHT ? n : null;
+	} catch {
+		return null;
+	}
+}
+
+function saveHeight(next: number | null): void {
+	try {
+		if (next === null) localStorage.removeItem(HEIGHT_KEY);
+		else localStorage.setItem(HEIGHT_KEY, String(next));
+	} catch {
+		// storage disabled: the height lasts for this page only
+	}
+}
+
+/**
+ * Answers one omp `extension_ui_request` (select, confirm, input, editor, ask, form). The panel is capped in height
+ * and its content scrolls, Cancel (and a form's Submit) staying in view; its top edge drags (or arrow keys move) the
+ * cap up and down, remembered per browser; a double click returns it to the default.
+ */
 export function UiRequestDialog({ request, onRespond }: Props): ReactNode {
 	const cancel = (): void => onRespond({ cancelled: true });
+	const panel = useRef<HTMLDivElement>(null);
+	const [height, setHeight] = useState(storedHeight);
+	const [, setViewport] = useState(0);
+	const dragCleanup = useRef<(() => void) | null>(null);
+
+	useEffect(() => () => dragCleanup.current?.(), []);
+	useEffect(() => {
+		const onResize = (): void => setViewport(window.innerHeight);
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
+
+	const max = maxHeight();
+	const cap = height === null ? null : Math.min(height, max);
+	const current = (): number => panel.current?.offsetHeight ?? cap ?? MIN_HEIGHT;
+	const clamp = (n: number): number => Math.min(maxHeight(), Math.max(MIN_HEIGHT, Math.round(n)));
+
+	const onResizeKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+		const step = e.shiftKey ? 64 : 24;
+		let next: number | null = null;
+		if (e.key === "ArrowUp") next = clamp(current() + step);
+		else if (e.key === "ArrowDown") next = clamp(current() - step);
+		else if (e.key === "Home") next = max;
+		else if (e.key === "End") next = MIN_HEIGHT;
+		if (next === null) return;
+		e.preventDefault();
+		setHeight(next);
+		saveHeight(next);
+	};
+
+	const startResize = (e: PointerEvent<HTMLDivElement>): void => {
+		if (e.button !== 0) return;
+		e.preventDefault();
+		dragCleanup.current?.();
+		const handle = e.currentTarget;
+		handle.setPointerCapture?.(e.pointerId);
+		const startY = e.clientY;
+		const startHeight = current();
+		let next = startHeight;
+		const move = (ev: globalThis.PointerEvent): void => {
+			next = clamp(startHeight + startY - ev.clientY);
+			setHeight(next);
+		};
+		const cleanup = (): void => {
+			handle.removeEventListener("pointermove", move);
+			handle.removeEventListener("pointerup", end);
+			handle.removeEventListener("pointercancel", end);
+			handle.removeEventListener("lostpointercapture", end);
+			dragCleanup.current = null;
+		};
+		const end = (): void => {
+			cleanup();
+			saveHeight(next);
+		};
+		dragCleanup.current = cleanup;
+		handle.addEventListener("pointermove", move);
+		handle.addEventListener("pointerup", end);
+		handle.addEventListener("pointercancel", end);
+		handle.addEventListener("lostpointercapture", end);
+	};
+
 	return (
-		<div className="uireq" role="dialog" aria-label="omp is asking">
-			{request.method === "select" && <SelectRequest request={request} onRespond={onRespond} />}
-			{request.method === "confirm" && (
-				<>
-					<div className="uireq-title">{request.title}</div>
-					<div className="uireq-body">{request.message}</div>
-					<div className="uireq-options">
-						<button type="button" className="btn btn--primary" onClick={() => onRespond({ confirmed: true })}>
-							Yes
-						</button>
-						<button type="button" className="btn" onClick={() => onRespond({ confirmed: false })}>
-							No
-						</button>
-					</div>
-				</>
-			)}
-			{(request.method === "input" || request.method === "editor") && (
-				<TextRequest request={request} onRespond={onRespond} />
-			)}
-			{request.method === "ask" && <AskRequest questions={request.questions} onRespond={onRespond} />}
-			{request.method === "form" && (
-				<FormRequest html={request.html} images={request.images} onRespond={onRespond} />
-			)}
+		<div
+			ref={panel}
+			className="uireq"
+			role="dialog"
+			aria-label="omp is asking"
+			style={cap === null ? undefined : { maxHeight: cap }}
+		>
+			<div
+				className="uireq-resize"
+				role="separator"
+				tabIndex={0}
+				aria-orientation="horizontal"
+				aria-label="Resize the question panel"
+				aria-valuemin={MIN_HEIGHT}
+				aria-valuemax={max}
+				aria-valuenow={cap ?? undefined}
+				title="Drag to resize; double-click to reset"
+				onPointerDown={startResize}
+				onKeyDown={onResizeKey}
+				onDoubleClick={() => {
+					setHeight(null);
+					saveHeight(null);
+				}}
+			/>
+			<div className="uireq-scroll">
+				{request.method === "select" && <SelectRequest request={request} onRespond={onRespond} />}
+				{request.method === "confirm" && (
+					<>
+						<div className="uireq-title">{request.title}</div>
+						<div className="uireq-body">{request.message}</div>
+						<div className="uireq-options">
+							<button type="button" className="btn btn--primary" onClick={() => onRespond({ confirmed: true })}>
+								Yes
+							</button>
+							<button type="button" className="btn" onClick={() => onRespond({ confirmed: false })}>
+								No
+							</button>
+						</div>
+					</>
+				)}
+				{(request.method === "input" || request.method === "editor") && (
+					<TextRequest request={request} onRespond={onRespond} />
+				)}
+				{request.method === "ask" && <AskRequest questions={request.questions} onRespond={onRespond} />}
+				{request.method === "form" && (
+					<FormRequest html={request.html} images={request.images} onRespond={onRespond} />
+				)}
+			</div>
 			<div className="uireq-foot">
 				<button type="button" className="btn btn--ghost" onClick={cancel}>
 					Cancel
@@ -147,7 +261,7 @@ function TextRequest({
 					aria-label={request.title}
 				/>
 			)}
-			<div className="uireq-options">
+			<div className="uireq-options uireq-submit">
 				<button type="button" className="btn btn--primary" onClick={() => onRespond({ value: text })}>
 					Submit
 				</button>
@@ -208,7 +322,7 @@ function AskRequest({
 					/>
 				</fieldset>
 			))}
-			<div className="uireq-options">
+			<div className="uireq-options uireq-submit">
 				<button
 					type="button"
 					className="btn btn--primary"
