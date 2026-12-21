@@ -20,7 +20,7 @@ import { BrowserConn, type Gateway, type GatewayHeartbeat } from "./gateway";
 import { EnvAcceptor } from "./gateway-link";
 import type { LinkEnd } from "./link-end";
 import { parseSubscribeRequest, subscriptionInfo } from "./push/subscriptions";
-import { secretsEqual, type MachineKeys } from "./secrets";
+import { isLoopback, secretsEqual, type MachineKeys } from "./secrets";
 
 export interface GatewayServerOptions {
 	gateway: Gateway;
@@ -41,6 +41,10 @@ export interface GatewayServerOptions {
 	sessionTtlMs?: number;
 	/** Pause after a wrong token, to make guessing slow. Default 250 ms. */
 	loginFailureDelayMs?: number;
+	/** Per-client sliding window for failed login attempts. Default 10 failures per 5 minutes. */
+	loginRateLimit?: { maxFailures: number; windowMs: number };
+	/** Clock override for tests. */
+	now?: () => number;
 	/**
 	 * Web Push: the VAPID public key `GET /api/push/key` serves, and how a test notification is sent to one device.
 	 * Without it the push routes answer 404.
@@ -64,6 +68,8 @@ const MIME: Record<string, string> = {
 };
 
 const DEFAULT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DEFAULT_LOGIN_RATE_LIMIT = { maxFailures: 10, windowMs: 5 * 60 * 1000 };
+const LOGIN_TRACKER_MAX = 1024;
 const MAX_LOGIN_BODY = 4096;
 const MAX_SUBSCRIBE_BODY = 8 * 1024;
 /** Text-like static files worth compressing on the wire; PNG/ICO are already compressed. */
@@ -163,6 +169,23 @@ function sessionCookie(value: string, maxAgeSeconds: number, secure: boolean): s
 	return `${AUTH_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`;
 }
 
+function withSecurityHeaders(res: Response): Response {
+	res.headers.set("x-content-type-options", "nosniff");
+	res.headers.set("x-frame-options", "DENY");
+	res.headers.set("referrer-policy", "no-referrer");
+	return res;
+}
+
+/** Identifies the client for login throttling; honors proxy headers only when the direct peer is loopback. */
+function clientKey(req: Request, peerAddress: string | undefined): string {
+	const direct = (peerAddress ?? "unknown").replace(/^::ffff:/i, "");
+	if (!isLoopback(direct)) return direct;
+	const realIp = req.headers.get("x-real-ip")?.trim();
+	if (realIp) return realIp;
+	const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+	return forwarded || direct;
+}
+
 /** Serves `rel` from `root`; an extensionless path that does not exist is a client-side route and gets `fallback` (a file under `root`). */
 async function serveFrom(
 	req: Request,
@@ -233,9 +256,13 @@ function serverLink(ws: Bun.ServerWebSocket<GatewaySocketData>): LinkEnd {
  */
 export function startGatewayServer(options: GatewayServerOptions): Bun.Server<GatewaySocketData> {
 	const { gateway, store, webDir } = options;
+	store.setAuthScope(options.token);
 	const loginDir = join(webDir, "login");
 	const sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
 	const failureDelayMs = options.loginFailureDelayMs ?? 250;
+	const rateLimit = options.loginRateLimit ?? DEFAULT_LOGIN_RATE_LIMIT;
+	const now = options.now ?? Date.now;
+	const loginFailures = new Map<string, number[]>();
 	const assetCache = new Map<string, CachedAsset>();
 
 	const authed = (req: Request): boolean => {
@@ -292,8 +319,20 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 	const unauthorized = (req: Request, url: URL): Promise<Response> | Response =>
 		isNavigation(req, url) ? loginPage(req, 401) : Response.json({ error: "unauthorized" }, { status: 401 });
 
-	const login = async (req: Request, url: URL): Promise<Response> => {
+	const login = async (req: Request, url: URL, client: string): Promise<Response> => {
 		if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
+		const at = now();
+		const cutoff = at - rateLimit.windowMs;
+		const recent = (loginFailures.get(client) ?? []).filter(ts => ts > cutoff);
+		if (recent.length >= rateLimit.maxFailures) {
+			loginFailures.set(client, recent);
+			const retryAfter = Math.max(1, Math.ceil((recent[0]! + rateLimit.windowMs - at) / 1000));
+			console.warn(`omp-webd: rate-limited login attempts from ${client}`);
+			return Response.json(
+				{ error: "too many attempts" },
+				{ status: 429, headers: { "retry-after": String(retryAfter) } },
+			);
+		}
 		const body = await req.text();
 		let token: unknown;
 		try {
@@ -302,9 +341,14 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 			token = undefined;
 		}
 		if (typeof token !== "string" || !secretsEqual(token, options.token)) {
+			recent.push(at);
+			if (loginFailures.size >= LOGIN_TRACKER_MAX && !loginFailures.has(client)) loginFailures.clear();
+			loginFailures.set(client, recent);
+			console.warn(`omp-webd: rejected login attempt from ${client} (${recent.length}/${rateLimit.maxFailures})`);
 			await Bun.sleep(failureDelayMs);
 			return Response.json({ error: "wrong token" }, { status: 401 });
 		}
+		loginFailures.delete(client);
 		const cookie = store.createAuthSession(sessionTtlMs);
 		return new Response(null, {
 			status: 204,
@@ -386,84 +430,86 @@ export function startGatewayServer(options: GatewayServerOptions): Bun.Server<Ga
 		}
 	};
 
+	const handleFetch = async (req: Request, srv: Bun.Server<GatewaySocketData>): Promise<Response | undefined> => {
+		const url = new URL(req.url);
+		const path = url.pathname;
+		if (path === ENV_WS_PATH) {
+			// Daemons are not browsers; a browser page opening this socket is a cross-site attempt.
+			if (req.headers.has("origin")) return new Response("forbidden", { status: 403 });
+			return srv.upgrade(req, { data: { kind: "env", acceptor: null } satisfies GatewaySocketData })
+				? undefined
+				: new Response("upgrade failed", { status: 400 });
+		}
+		if (path === LOGIN_API && req.method === "POST")
+			return login(req, url, clientKey(req, srv.requestIP(req)?.address));
+		if (path === LOGOUT_API && req.method === "POST") return logout(req, url);
+		if (path === LOGIN_PREFIX || path.startsWith(`${LOGIN_PREFIX}/`)) {
+			if (path === LOGIN_PREFIX || path === `${LOGIN_PREFIX}/`) return loginPage(req, 200);
+			try {
+				return serveFrom(req, loginDir, decodeURIComponent(path.slice(LOGIN_PREFIX.length)), null, {
+					isPublic: true,
+					cache: assetCache,
+				});
+			} catch {
+				return new Response("bad request", { status: 400 });
+			}
+		}
+		if (PUBLIC_ASSET.test(path)) return serveApp(req, path, true);
+		if (!authed(req)) return unauthorized(req, url);
+		if (path === SESSION_API) return new Response(null, { status: 204 });
+		if (path.startsWith(`${MACHINES_API}/`)) {
+			if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
+			if (req.method !== "PATCH") return new Response(null, { status: 405 });
+			const text = await readBounded(req, 4096);
+			if (text === null) return Response.json({ error: "body too large" }, { status: 413 });
+			let body: unknown;
+			try {
+				body = JSON.parse(text);
+			} catch {
+				return Response.json({ error: "invalid JSON" }, { status: 400 });
+			}
+			const nickname = body && typeof body === "object" && "nickname" in body ? body.nickname : undefined;
+			if (typeof nickname !== "string" || nickname.trim().length > MACHINE_NICKNAME_MAX) {
+				return Response.json(
+					{ error: `nickname must be a string of at most ${MACHINE_NICKNAME_MAX} characters` },
+					{ status: 400 },
+				);
+			}
+			let id: string;
+			try {
+				id = decodeURIComponent(path.slice(MACHINES_API.length + 1));
+			} catch {
+				return Response.json({ error: "invalid machine id" }, { status: 400 });
+			}
+			return gateway.setMachineNickname(id, nickname.trim() || null)
+				? new Response(null, { status: 204 })
+				: Response.json({ error: "unknown machine" }, { status: 404 });
+		}
+		if (path === PUSH_KEY_API || path === PUSH_SUBSCRIPTIONS_API || path.startsWith(`${PUSH_SUBSCRIPTIONS_API}/`)) {
+			return pushRoute(req, url);
+		}
+		if (path === BROWSER_WS_PATH) {
+			if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
+			return srv.upgrade(req, {
+				data: {
+					kind: "browser",
+					conn: null,
+					cookie: readCookie(req, AUTH_COOKIE),
+					resumesLists: url.searchParams.has(SESSIONS_HAVE_PARAM),
+				} satisfies GatewaySocketData,
+			})
+				? undefined
+				: new Response("upgrade failed", { status: 400 });
+		}
+		return serveApp(req, path);
+	};
+
 	return Bun.serve<GatewaySocketData>({
 		hostname: options.bind,
 		port: options.port,
 		async fetch(req, srv) {
-			const url = new URL(req.url);
-			const path = url.pathname;
-			if (path === ENV_WS_PATH) {
-				// Daemons are not browsers; a browser page opening this socket is a cross-site attempt.
-				if (req.headers.has("origin")) return new Response("forbidden", { status: 403 });
-				return srv.upgrade(req, { data: { kind: "env", acceptor: null } satisfies GatewaySocketData })
-					? undefined
-					: new Response("upgrade failed", { status: 400 });
-			}
-			if (path === LOGIN_API && req.method === "POST") return login(req, url);
-			if (path === LOGOUT_API && req.method === "POST") return logout(req, url);
-			if (path === LOGIN_PREFIX || path.startsWith(`${LOGIN_PREFIX}/`)) {
-				if (path === LOGIN_PREFIX || path === `${LOGIN_PREFIX}/`) return loginPage(req, 200);
-				try {
-					return serveFrom(req, loginDir, decodeURIComponent(path.slice(LOGIN_PREFIX.length)), null, {
-						isPublic: true,
-						cache: assetCache,
-					});
-				} catch {
-					return new Response("bad request", { status: 400 });
-				}
-			}
-			if (PUBLIC_ASSET.test(path)) return serveApp(req, path, true);
-			if (!authed(req)) return unauthorized(req, url);
-			if (path === SESSION_API) return new Response(null, { status: 204 });
-			if (path.startsWith(`${MACHINES_API}/`)) {
-				if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
-				if (req.method !== "PATCH") return new Response(null, { status: 405 });
-				const text = await readBounded(req, 4096);
-				if (text === null) return Response.json({ error: "body too large" }, { status: 413 });
-				let body: unknown;
-				try {
-					body = JSON.parse(text);
-				} catch {
-					return Response.json({ error: "invalid JSON" }, { status: 400 });
-				}
-				const nickname = body && typeof body === "object" && "nickname" in body ? body.nickname : undefined;
-				if (typeof nickname !== "string" || nickname.trim().length > MACHINE_NICKNAME_MAX) {
-					return Response.json(
-						{ error: `nickname must be a string of at most ${MACHINE_NICKNAME_MAX} characters` },
-						{ status: 400 },
-					);
-				}
-				let id: string;
-				try {
-					id = decodeURIComponent(path.slice(MACHINES_API.length + 1));
-				} catch {
-					return Response.json({ error: "invalid machine id" }, { status: 400 });
-				}
-				return gateway.setMachineNickname(id, nickname.trim() || null)
-					? new Response(null, { status: 204 })
-					: Response.json({ error: "unknown machine" }, { status: 404 });
-			}
-			if (
-				path === PUSH_KEY_API ||
-				path === PUSH_SUBSCRIPTIONS_API ||
-				path.startsWith(`${PUSH_SUBSCRIPTIONS_API}/`)
-			) {
-				return pushRoute(req, url);
-			}
-			if (path === BROWSER_WS_PATH) {
-				if (!originAllowed(req, url)) return new Response("forbidden origin", { status: 403 });
-				return srv.upgrade(req, {
-					data: {
-						kind: "browser",
-						conn: null,
-						cookie: readCookie(req, AUTH_COOKIE),
-						resumesLists: url.searchParams.has(SESSIONS_HAVE_PARAM),
-					} satisfies GatewaySocketData,
-				})
-					? undefined
-					: new Response("upgrade failed", { status: 400 });
-			}
-			return serveApp(req, path);
+			const res = await handleFetch(req, srv);
+			return res ? withSecurityHeaders(res) : undefined;
 		},
 		websocket: {
 			maxPayloadLength: 16 * 1024 * 1024,

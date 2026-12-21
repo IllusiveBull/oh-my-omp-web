@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { chmodSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -323,10 +323,20 @@ export class HandoffConflictError extends Error {}
 export class GatewayStore {
 	readonly #db: Database;
 	readonly #now: () => number;
+	#authScope = "";
 
 	private constructor(db: Database, now: () => number) {
 		this.#db = db;
 		this.#now = now;
+	}
+
+	/** Binds stored browser-login digests to `scope` (e.g. the gateway token) so rotating it invalidates prior cookies. */
+	setAuthScope(scope: string): void {
+		this.#authScope = scope;
+	}
+
+	#authDigest(cookie: string): string {
+		return this.#authScope ? createHmac("sha256", this.#authScope).update(cookie).digest("hex") : sha256(cookie);
 	}
 
 	/** Opens (creating, readable by this user only) and migrates the database at `file`; `:memory:` for tests. */
@@ -584,20 +594,26 @@ export class GatewayStore {
 		const cookie = randomBytes(32).toString("base64url");
 		this.#db
 			.query("INSERT INTO auth_sessions (token_hash, expires_at) VALUES (?, ?)")
-			.run(sha256(cookie), this.#now() + ttlMs);
+			.run(this.#authDigest(cookie), this.#now() + ttlMs);
 		this.#db.query("DELETE FROM auth_sessions WHERE expires_at <= ?").run(this.#now());
 		return cookie;
 	}
 
 	authSessionValid(cookie: string): boolean {
-		const row = this.#db.query("SELECT expires_at FROM auth_sessions WHERE token_hash = ?").get(sha256(cookie)) as {
+		const row = this.#db
+			.query("SELECT expires_at FROM auth_sessions WHERE token_hash = ?")
+			.get(this.#authDigest(cookie)) as {
 			expires_at: number;
 		} | null;
 		return row !== null && row.expires_at > this.#now();
 	}
 
 	deleteAuthSession(cookie: string): void {
-		this.#db.query("DELETE FROM auth_sessions WHERE token_hash = ?").run(sha256(cookie));
+		this.#db.query("DELETE FROM auth_sessions WHERE token_hash = ?").run(this.#authDigest(cookie));
+	}
+
+	deleteAllAuthSessions(): void {
+		this.#db.query("DELETE FROM auth_sessions").run();
 	}
 
 	// -- transcript replicas ---------------------------------------------------

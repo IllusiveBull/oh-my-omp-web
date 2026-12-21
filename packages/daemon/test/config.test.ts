@@ -159,6 +159,22 @@ describe("config surface", () => {
 		expect(() => resolveConfig({ port: "70000" }, {}, dirs, defaults)).toThrow("--port");
 	});
 
+	test("relay-only gateway (gateway.localEnv: false / --no-local-env) disables local environment and rejects broker or terminal", () => {
+		expect(resolveConfig({}, {}, dirs, defaults).gateway.localEnv).toBe(true);
+		expect(resolveConfig({ noLocalEnv: true }, {}, dirs, defaults).gateway.localEnv).toBe(false);
+		expect(
+			resolveConfig({}, parseFileConfig({ gateway: { localEnv: false } }), dirs, defaults).gateway.localEnv,
+		).toBe(false);
+		expect(() => parseFileConfig({ gateway: { localEnv: "no" } })).toThrow("gateway.localEnv");
+		expect(() => resolveConfig({ noLocalEnv: true, broker: true }, {}, dirs, defaults)).toThrow("relay-only gateway");
+		expect(() => resolveConfig({ noLocalEnv: true, terminal: true }, {}, dirs, defaults)).toThrow(
+			"relay-only gateway",
+		);
+		expect(() =>
+			resolveConfig({ role: "env", gatewayUrl: "wss://gw/env", noLocalEnv: true }, {}, dirs, defaults),
+		).toThrow("listens on no port");
+	});
+
 	test("config.json is validated: wrong types and unknown keys (typos) are errors, not silent defaults", () => {
 		expect(parseFileConfig({ role: "env", env: { gatewayUrl: "ws://x/env" } })).toMatchObject({ role: "env" });
 		expect(() => parseFileConfig({ rol: "env" })).toThrow('unknown key "rol"');
