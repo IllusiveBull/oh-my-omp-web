@@ -213,12 +213,21 @@ describe("TerminalNav", () => {
 		transport.setLink("home", "1:1");
 		const terminals = new TerminalClient(transport);
 		const opened: TerminalRef[] = [];
-		const mount = (patch: { selection?: Selection; selected?: TerminalRef | null } = {}) =>
+		const mount = (
+			patch: {
+				selection?: Selection;
+				selected?: TerminalRef | null;
+				fallbackCwds?: readonly string[];
+				onMissingCwd?: () => void;
+			} = {},
+		) =>
 			dom.mount(
 				<TerminalNav
 					terminals={terminals}
 					machine={home}
 					selection={patch.selection ?? selection}
+					fallbackCwds={patch.fallbackCwds}
+					onMissingCwd={patch.onMissingCwd}
 					selected={patch.selected ?? null}
 					onOpen={ref => opened.push(ref)}
 				/>,
@@ -256,6 +265,34 @@ describe("TerminalNav", () => {
 		await view.until(() => r.opened.length === 1);
 		expect(r.opened).toEqual([{ machine: "home", id: "n1" }]);
 		expect(r.transport.sent("term.open")[0]!.request).toMatchObject({ t: "term.open", cwd: "/work/app" });
+		await view.unmount();
+	});
+
+	test("New terminal falls back when the followed worktree disappeared on disk", async () => {
+		const r = rig([]);
+		r.transport.answer = ({ request }) => {
+			if (request.t !== "term.open") return undefined;
+			if (request.cwd === "/work/app-release") {
+				return { t: "ack", reqId: "", ok: false, error: "cwd does not exist: /work/app-release" };
+			}
+			return { t: "ack", reqId: "", ok: true, data: { terminal: terminalInfo("n2", { cwd: request.cwd }) } };
+		};
+		let refreshed = 0;
+		const view = await r.mount({
+			selection: { machine: "home", project: "/work/app", worktree: "/work/app-release" },
+			fallbackCwds: ["/work/app"],
+			onMissingCwd: () => refreshed++,
+		});
+		await view.until(() => !view.query("[data-role=term-new]")!.hasAttribute("disabled"));
+		await view.click("[data-role=term-new]");
+		await view.until(() => r.opened.length === 1);
+		expect(r.opened).toEqual([{ machine: "home", id: "n2" }]);
+		expect(r.transport.sent("term.open").map(m => m.request)).toMatchObject([
+			{ t: "term.open", cwd: "/work/app-release" },
+			{ t: "term.open", cwd: "/work/app" },
+		]);
+		expect(refreshed).toBe(1);
+		expect(view.query("[data-role=term-error]")).toBeNull();
 		await view.unmount();
 	});
 

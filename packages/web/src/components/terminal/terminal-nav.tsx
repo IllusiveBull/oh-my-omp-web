@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { basename, displayPath, type Selection } from "../../lib/environment";
 import type { TerminalRef } from "../../lib/route";
-import { disabledMessage, tabsOf, terminalTarget } from "../../lib/terminal";
+import { disabledMessage, openTerminal, tabsOf, terminalFallbackCwds, terminalTarget } from "../../lib/terminal";
 import type { TerminalClient } from "../../store/terminal-client";
 
 interface NavProps {
@@ -11,6 +11,10 @@ interface NavProps {
 	/** The machine in context: the open session's, else the one the environment selector points at. */
 	machine: MachineSummary | undefined;
 	selection: Selection;
+	/** Fallbacks to try if the target worktree disappeared on disk before the machine rescanned. */
+	fallbackCwds?: readonly string[];
+	/** Called when `term.open` fails because the working directory no longer exists on disk. */
+	onMissingCwd?(): void;
 	/** The terminal on screen, if any. */
 	selected: TerminalRef | null;
 	onOpen(ref: TerminalRef): void;
@@ -41,7 +45,15 @@ export function TerminalNotices({ terminals, machine }: { terminals: TerminalCli
  * The dock's terminal list: start a shell in the worktree in context and list the machine's terminals with their
  * state. Says plainly when the machine has terminals disabled.
  */
-export function TerminalNav({ terminals, machine, selection, selected, onOpen }: NavProps): ReactNode {
+export function TerminalNav({
+	terminals,
+	machine,
+	selection,
+	fallbackCwds,
+	onMissingCwd,
+	selected,
+	onOpen,
+}: NavProps): ReactNode {
 	const state = useSyncExternalStore(terminals.subscribe, terminals.getSnapshot);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -64,7 +76,10 @@ export function TerminalNav({ terminals, machine, selection, selected, onOpen }:
 		if (!target.ok) return;
 		setBusy(true);
 		setError(null);
-		const result = await terminals.open(machine.id, { cwd: target.cwd });
+		const result = await openTerminal(terminals, machine.id, target.cwd, {
+			fallbacks: fallbackCwds ?? terminalFallbackCwds(machine, selection, target.cwd),
+			onMissingCwd,
+		});
 		setBusy(false);
 		if (!result.ok) setError(result.code === "terminal_disabled" ? disabledMessage(machine.name) : result.error);
 		else onOpen({ machine: machine.id, id: result.terminal.id });

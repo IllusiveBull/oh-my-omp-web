@@ -203,6 +203,53 @@ describe("where omp may run", () => {
 		await registry.remove(gone);
 		expect(dirname(gone)).toContain("ompweb-projects-");
 	});
+
+	test("a plain directory project whose directory vanished reports no worktrees", async () => {
+		const plain = join(scratch, "plain-gone");
+		mkdirSync(plain);
+		const registry = await open();
+		await registry.add(plain);
+		rmSync(plain, { recursive: true });
+		const [listed] = await registry.list();
+		expect(listed).toMatchObject({ root: plain, worktrees: [] });
+		await expect(registry.resolveCwd(plain)).rejects.toThrow("cwd does not exist");
+	});
+
+	test("missing a worktree that was in the last scan rescans and notifies listeners once", async () => {
+		const dir = await makeRepo(scratch, "wt-vanish");
+		const registry = await open();
+		await registry.add(dir);
+		const wt = join(scratch, "wt-vanish-rel");
+		await git(dir, "worktree", "add", "-q", "-b", "rel", wt);
+		const wtReal = realpathSync(wt);
+		await registry.list();
+
+		let changes = 0;
+		registry.onChange(() => changes++);
+
+		// A missing subdirectory inside an existing worktree does not trigger a change notification.
+		await expect(registry.resolveCwd(join(dir, "no-such-subdir"))).rejects.toThrow("cwd does not exist");
+		expect(changes).toBe(0);
+
+		// Removing the worktree behind the registry's back: resolveCwd rescans and notifies once.
+		await git(dir, "worktree", "remove", "--force", wt);
+		await expect(registry.resolveCwd(wtReal)).rejects.toThrow("cwd does not exist");
+		expect(changes).toBe(1);
+		// A second attempt for the same gone path does not notify again.
+		await expect(registry.resolveCwd(wtReal)).rejects.toThrow("cwd does not exist");
+		expect(changes).toBe(1);
+
+		// Same for resolveWorktreeRoot when another worktree disappears.
+		const wt2 = join(scratch, "wt-vanish-rel2");
+		await git(dir, "worktree", "add", "-q", "-b", "rel2", wt2);
+		const wt2Real = realpathSync(wt2);
+		await registry.list();
+		rmSync(wt2, { recursive: true, force: true });
+		await expect(registry.resolveWorktreeRoot(wt2Real)).rejects.toThrow("no such directory");
+		expect(changes).toBe(2);
+		const [listed] = await registry.list();
+		expect(listed!.worktrees.map(w => w.path)).toEqual([dir]);
+	});
 });
 
 describe("the file browser's scope (worktree roots, not directories inside them)", () => {

@@ -24,9 +24,9 @@ import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
 import { listedSessions } from "./lib/handoff";
 import {
-	findProject,
 	isDirectoryRoot,
 	loadSelection,
+	resolveDockContext,
 	resolveSelection,
 	type Selection,
 	saveSelection,
@@ -49,6 +49,7 @@ import { loadBackendPreference, saveBackendPreference } from "./lib/new-session"
 import { usePresence } from "./lib/use-presence";
 import type { AgentCounts } from "./lib/subagents";
 import { useWorktreeStatus } from "./lib/use-worktree-status";
+import { terminalFallbackCwds } from "./lib/terminal";
 import type { DaemonClient } from "./store/daemon-client";
 import { terminalsOf } from "./store/terminal-client";
 
@@ -224,26 +225,20 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	// What the dock works on: the open session's machine and worktree (when the session is in a registered one), else
 	// the environment selector's. The worktree is the one of the session's project where it changed a file last (an
 	// agent that made a worktree and works there), else the session's own.
-	const workProject =
-		selected && info?.projectRoot && workRoot?.machine === selected.machine && workRoot.id === selected.id
-			? findProject(
-					daemon.machines.find(m => m.id === selected.machine),
-					info.projectRoot,
-				)
-			: undefined;
-	const followed =
-		workProject && workRoot?.root
-			? workRoot.root === workProject.root
-				? workProject.root
-				: workProject.worktrees.find(w => w.path === workRoot.root)?.path
-			: undefined;
-	const context: Selection =
-		selected && info?.projectRoot && info.worktreeRoot
-			? { machine: selected.machine, project: info.projectRoot, worktree: followed ?? info.worktreeRoot }
-			: selected
-				? { ...selection, machine: selected.machine }
-				: selection;
+	const selectedMachine = selected ? daemon.machines.find(m => m.id === selected.machine) : undefined;
+	const context = resolveDockContext({ selected, info, machine: selectedMachine, workRoot, selection });
 	const contextMachine = daemon.machines.find(m => m.id === context.machine);
+	const sessionWorktree =
+		selected && info?.worktreeRoot && selected.machine === context.machine ? info.worktreeRoot : null;
+	const terminalFallbacks = context.worktree
+		? terminalFallbackCwds(contextMachine, context, context.worktree, sessionWorktree)
+		: [];
+	const refreshProjects = useCallback(
+		(machineId: string): void => {
+			void client.request(machineId, { t: "project.list" }).catch(() => {});
+		},
+		[client],
+	);
 	// Locate the open session's artifacts directory (`local://`) when the Artifacts tab is open; re-grants after reconnect.
 	type ArtifactLocate =
 		| { key: string; status: "loading" }
@@ -252,7 +247,6 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	const [artifactLocate, setArtifactLocate] = useState<ArtifactLocate | null>(null);
 	const [artifactRetry, setArtifactRetry] = useState(0);
 	const artifactReadyRef = useRef<string | null>(null);
-	const selectedMachine = selected ? daemon.machines.find(m => m.id === selected.machine) : undefined;
 	const selectedOnline = selectedMachine?.online !== false;
 	const selectedLinkId = selectedMachine?.linkId ?? 0;
 	const artifactKey = selected ? `${selected.machine}\0${selected.id}\0${selectedLinkId}` : null;
@@ -493,6 +487,8 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						machineInfo={daemon.machines.find(m => m.id === terminalRef.machine)}
 						terminalId={terminalRef.id}
 						selection={context}
+						fallbackCwds={terminalRef.machine === context.machine ? terminalFallbacks : undefined}
+						onMissingCwd={() => refreshProjects(terminalRef.machine)}
 						onSelect={id =>
 							showDock({ tab: "terminal", ref: id === null ? null : { machine: terminalRef.machine, id } })
 						}
@@ -503,6 +499,8 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 					terminals={terminals}
 					machine={contextMachine}
 					selection={context}
+					fallbackCwds={terminalFallbacks}
+					onMissingCwd={() => refreshProjects(contextMachine.id)}
 					selected={null}
 					onOpen={ref => showDock({ tab: "terminal", ref })}
 				/>

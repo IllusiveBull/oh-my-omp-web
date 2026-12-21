@@ -147,9 +147,13 @@ describe("resolveToolPath", () => {
 });
 
 describe("rootsOfMachine", () => {
-	test("lists project roots and every worktree once", () => {
+	test("lists present worktrees once and skips projects whose directory vanished", () => {
 		const machine = machineSummary({
-			projects: [project("/p/app", [worktree("/p/app", { main: true }), worktree("/p/app-wt")]), project("/p/solo")],
+			projects: [
+				project("/p/app", [worktree("/p/app", { main: true }), worktree("/p/app-wt")]),
+				project("/p/solo"),
+				project("/p/gone", []),
+			],
 		});
 		expect(rootsOfMachine(machine)).toEqual(["/p/app", "/p/app-wt", "/p/solo"]);
 		expect(rootsOfMachine(undefined)).toEqual([]);

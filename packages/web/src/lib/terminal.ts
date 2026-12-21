@@ -1,5 +1,6 @@
 import type { MachineSummary, TerminalExit, TerminalInfo } from "@omp-web/protocol";
-import { newSessionTarget, type Selection } from "./environment";
+import type { OpenResult, TerminalClient } from "../store/terminal-client";
+import { findProject, newSessionTarget, type Selection } from "./environment";
 import { formatAbsolute } from "./time";
 
 /** Why terminals cannot be used on a machine, in the words the operator needs. */
@@ -88,6 +89,56 @@ export function terminalTarget(machine: MachineSummary | undefined, selection: S
 		return { ok: false, reason: `Pick a project and worktree on ${machine.name} in the sidebar.` };
 	}
 	return newSessionTarget(machine, selection);
+}
+
+/** True when the daemon refused `term.open` because the requested working directory no longer exists on disk. */
+export function isMissingCwdError(error: string): boolean {
+	return error.startsWith("cwd does not exist:");
+}
+
+/**
+ * Fallback directories to try when `term.open` fails with {@link isMissingCwdError}: the session's own worktree (when
+ * the dock was following a worktree the session last edited that has since been removed), then the project's main
+ * worktree. Each candidate is distinct from `primary` and from earlier candidates.
+ */
+export function terminalFallbackCwds(
+	machine: MachineSummary | undefined,
+	selection: Selection,
+	primary: string,
+	sessionWorktree?: string | null,
+): string[] {
+	const out: string[] = [];
+	const push = (cwd: string | null | undefined): void => {
+		if (cwd && cwd !== primary && !out.includes(cwd)) out.push(cwd);
+	};
+	push(sessionWorktree);
+	const project = findProject(machine, selection.project);
+	push(project?.worktrees.find(w => w.main)?.path);
+	return out;
+}
+
+/**
+ * Opens a terminal in `cwd`. When that directory has vanished on disk since the machine's last worktree scan, notifies
+ * `onMissingCwd` (so the project list refreshes) and retries each fallback in order.
+ */
+export async function openTerminal(
+	terminals: Pick<TerminalClient, "open">,
+	machine: string,
+	cwd: string,
+	options: {
+		size?: { cols: number; rows: number };
+		fallbacks?: readonly string[];
+		onMissingCwd?: () => void;
+	} = {},
+): Promise<OpenResult> {
+	let result = await terminals.open(machine, { cwd, size: options.size });
+	if (result.ok || !isMissingCwdError(result.error)) return result;
+	options.onMissingCwd?.();
+	for (const fallback of options.fallbacks ?? []) {
+		result = await terminals.open(machine, { cwd: fallback, size: options.size });
+		if (result.ok || !isMissingCwdError(result.error)) return result;
+	}
+	return result;
 }
 
 /** The 16 ANSI colors of the terminal palette, as CSS custom properties defined in terminal.css. */
