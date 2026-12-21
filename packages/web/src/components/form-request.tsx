@@ -193,7 +193,7 @@ function ParsedForm({
 			<div className="uireq-form">
 				<Sections form={form} images={images} renderField={renderField} />
 			</div>
-			<div className="uireq-options">
+			<div className="uireq-options uireq-submit">
 				<button type="button" className="btn btn--primary" onClick={submit}>
 					Submit
 				</button>
