@@ -6,6 +6,7 @@ import type {
 	AntigravityAuthStatusAck,
 	AntigravityUsageAck,
 	ModelRolesWire,
+	OmpSettingWire,
 	OmpThemeWire,
 	PermissionMode,
 	SessionBackend,
@@ -30,6 +31,7 @@ import { settledState, type SettledState, type SettledStateOptions } from "./cac
 import { removeSessionCopy } from "./handoff-session";
 import { probeLeases, type LeaseReport } from "./lease";
 import { ompConfigRunner, ompModelRoles, type ModelRoleStore } from "./model-roles";
+import { ompSettings, type SettingsStore } from "./omp-settings";
 import { ompTheme } from "./omp-theme";
 import { MemoryOwnedSessions, type OwnedSessions } from "./owned";
 import { OmpRpcSource } from "./omp-source";
@@ -123,6 +125,8 @@ export interface ManagerOptions {
 	createSource?: (spec: SessionSpec) => Promise<RpcSource>;
 	/** Test seam: replaces `omp session lease --json`. */
 	probeLeases?: (ids: readonly string[]) => Promise<LeaseReport>;
+	/** Test seam: replaces `omp config` for the settings menu. */
+	settings?: SettingsStore;
 	/** Test seam: replaces `omp config` for the model roles. */
 	modelRoles?: ModelRoleStore;
 	/** Test seam: replaces `omp config get <key>` (theme names; goal continuation modes, as seen from a session's `cwd`). */
@@ -159,6 +163,7 @@ export class SessionManager {
 	#probeFailure = "";
 
 	readonly #roles: ModelRoleStore;
+	readonly #settings: SettingsStore;
 	readonly #readSetting: (key: string, cwd?: string) => Promise<unknown>;
 	readonly #antigravityUsage: AntigravityUsageProbe;
 	#themeCache: { value: OmpThemeWire; expiresAt: number } | null = null;
@@ -168,6 +173,7 @@ export class SessionManager {
 		this.#owned = options.owned ?? new MemoryOwnedSessions();
 		const config = ompConfigRunner(options.ompPath, () => options.childEnv?.() ?? {});
 		this.#roles = options.modelRoles ?? ompModelRoles(config);
+		this.#settings = options.settings ?? ompSettings(config);
 		this.#readSetting =
 			options.readSetting ??
 			(async (key, cwd = process.cwd()) => {
@@ -275,6 +281,22 @@ export class SessionManager {
 			return Promise.reject(new Error("This session backend does not use omp model roles."));
 		}
 		return this.#roles.writeFallbackChain(session.info.cwd, key, chain);
+	}
+
+	/** omp's settings menu as the session's directory sees it. */
+	settings(id: string): Promise<OmpSettingWire[]> {
+		return this.#settings.list(this.#settingsCwd(id));
+	}
+
+	/** Writes one of its settings to omp's global settings (null removes it); running omp processes pick it up themselves. */
+	async setSetting(id: string, key: string, value: string | null): Promise<{ value?: unknown; warning?: string }> {
+		return await this.#settings.write(this.#settingsCwd(id), key, value);
+	}
+
+	#settingsCwd(id: string): string {
+		const session = this.get(id);
+		if (session.backend !== "omp") throw new Error("This session backend does not use omp's settings.");
+		return session.info.cwd;
 	}
 
 	/** Fires when this daemon starts hosting a session (created, resumed or forked). Returns the unsubscribe. */

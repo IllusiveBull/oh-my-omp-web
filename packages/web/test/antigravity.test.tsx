@@ -173,6 +173,7 @@ describe("Antigravity web UI", () => {
 				onOpenHandoff={noop}
 				onNewSession={async () => null}
 				onShowDock={noop}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 		try {
@@ -259,6 +260,7 @@ describe("Antigravity web UI", () => {
 				onOpenHandoff={noop}
 				onNewSession={async () => null}
 				onShowDock={noop}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 		try {
@@ -290,7 +292,20 @@ describe("Antigravity web UI", () => {
 			reason: "Environment switching is not supported for Antigravity sessions",
 		});
 		const agyCommands = withWebCommands([], caps).map(c => c.name);
-		expect(agyCommands).toEqual(["new", "btw", "queue", "copy", "hub", "loop", "exit"]);
+		expect(agyCommands).toEqual([
+			"new",
+			"btw",
+			"queue",
+			"copy",
+			"hub",
+			"loop",
+			"login",
+			"git",
+			"local",
+			"resume",
+			"delete",
+			"exit",
+		]);
 		expect(parseWebCommand("/btw hi", [], caps)).toEqual({ name: "btw", args: "hi" });
 		expect(parseWebCommand("/goal ship", [], caps)).toBeNull();
 		expect(parseWebCommand("/queue next", [], caps)).toEqual({ name: "queue", args: "next" });
@@ -685,6 +700,7 @@ describe("Antigravity web UI", () => {
 				onOpenHandoff={noop}
 				onNewSession={async () => null}
 				onShowDock={noop}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 		try {

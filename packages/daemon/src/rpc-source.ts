@@ -68,6 +68,15 @@ export interface RpcSource {
 	getModeState?(): { agentMode?: string; agentModeName?: string; permissionMode?: PermissionMode };
 	/** Custom `/context`-style text report when the backend generates it without running omp's `/context` slash command. */
 	getContextReport?(): Promise<string>;
+	/** Runs a builtin text-mode slash command and returns what it printed, off the side channel. One at a time. */
+	runCommand?(command: string): Promise<string>;
+	/** omp's `!command`: runs it in the session's directory and records it in the transcript (after a running turn). */
+	bash?(command: string, exclude: boolean): Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
+	abortBash?(): Promise<void>;
+	/** Moves the leaf to `entryId` (before it, for a user message, whose text is returned). */
+	navigateTree?(entryId: string, summarize: boolean): Promise<{ cancelled: boolean; text?: string }>;
+	/** Empties the model's context, keeping the session. */
+	clearContext?(): Promise<void>;
 	/** Resolves when the compaction ended (it can take a minute); failures reject. */
 	compact(instructions?: string): Promise<void>;
 	prompt(message: string, images?: ImageContent[]): Promise<void>;

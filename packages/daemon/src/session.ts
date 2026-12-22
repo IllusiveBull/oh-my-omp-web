@@ -14,6 +14,7 @@ import type { AgentEvent } from "@oh-my-pi/pi-wire";
 import {
 	activeBranchIds,
 	attentionOf,
+	type BashRunWire,
 	type BtwRecordWire,
 	type GoalWire,
 	compareBranches,
@@ -30,6 +31,7 @@ import {
 	type SessionOptions,
 	type SessionPresetWire,
 	type SessionStatus,
+	type SessionTreeNode,
 	type StatusPatch,
 	type SubagentTranscript,
 	type UiRequest,
@@ -43,7 +45,8 @@ import { ViewChannel, type SessionHandle, type SessionListener, type SubscribeRe
 import { mapUiRequest, toRpcUiResponse } from "./ui-request";
 import { serializeWireEvent, toWireEntries } from "./wire-entries";
 import { SubagentTracker, toModelOptions, toQueue, toSlashCommands, toTodos } from "./wire-map";
-import { terminalOnlyCommand } from "./terminal-commands";
+import { isTextModeBuiltin, terminalOnlyCommand } from "./terminal-commands";
+import { sessionTree } from "./session-tree";
 import { gitSummary } from "./git-summary";
 import { addSpend, emptySpend, type Spend, SubagentTree } from "./spend";
 import { readTranscriptForward, readTranscriptPage } from "./subagent-transcript";
@@ -115,6 +118,9 @@ function toGoalWire(state: RpcSessionState["goal"]): GoalWire | undefined {
 	};
 }
 
+/** How much of a `!` command's output its ack carries when the transcript does not show it yet. */
+const PENDING_OUTPUT_CHARS = 20_000;
+
 /** How often `get_state` is asked again while omp has background work pending (see `#trackBackground`). */
 const BACKGROUND_POLL_MS = 5_000;
 
@@ -184,8 +190,9 @@ export class HostedSession implements SessionHandle {
 	#treeScan: Promise<void> | undefined;
 	#treeDirty = false;
 	#footerRunning = false;
-	/** Takes the next builtin command output instead of the shared notices (a report one client asked for). */
-	#captureOutput: ((text: string) => void) | undefined;
+	/** A `!` command runs (see {@link bash}). */
+	#bashRunning = false;
+	/** Slash commands whose output one client asked for, one after the other (see {@link #print}). */
 	#reports: Promise<unknown> = Promise.resolve();
 	/** Status line `time_spent`: closed run windows, and the start of the open one. */
 	#activeMs = 0;
@@ -284,10 +291,7 @@ export class HostedSession implements SessionHandle {
 		source.onAvailableCommands(commands => this.#emit({ k: "commands", commands: toSlashCommands(commands) }));
 		source.onSideChannel(frame => {
 			if (frame.type !== "command_output") void this.#refreshStatus();
-			else if (this.#captureOutput) {
-				this.#captureOutput(frame.text);
-				this.#captureOutput = undefined;
-			} else this.#emit({ k: "notify", level: "info", message: frame.text });
+			else this.#emit({ k: "notify", level: "info", message: frame.text });
 		});
 		source.onSubagentProgress(payload => {
 			if (this.#panelOwners.size > 0)
@@ -460,35 +464,85 @@ export class HostedSession implements SessionHandle {
 		return (await this.#source.removeQueuedMessage(message, queue)).removed;
 	}
 
-	/**
-	 * omp's `/context` report, for the client that asked only: the command's output is taken off the side channel
-	 * instead of becoming a notice everyone sees. One report at a time.
-	 */
+	/** omp's `/context` report, for the client that asked only. */
 	context(): Promise<string> {
 		this.#assertOpen();
 		if (!this.#capabilities.context) {
 			return Promise.reject(new Error("This session backend does not provide an omp /context report."));
 		}
-		if (this.#source.getContextReport) {
-			return this.#source.getContextReport();
-		}
-		const run = this.#reports.then(async () => {
-			const output = new Promise<string>(resolve => {
-				this.#captureOutput = resolve;
-			});
-			try {
-				await this.#source.prompt("/context");
-				// The output frame and the command's answer travel separately: give the frame a moment.
-				const timeout = Bun.sleep(5_000).then(() => {
-					throw new Error("omp did not report the context");
-				});
-				return await Promise.race([output, timeout]);
-			} finally {
-				this.#captureOutput = undefined;
-			}
+		return this.#source.getContextReport?.() ?? this.#print("/context");
+	}
+
+	/** Runs a slash command whose output goes to the caller instead of everyone's notices; one after the other. */
+	#print(command: string): Promise<string> {
+		const run = this.#reports.then(() => {
+			if (!this.#source.runCommand) throw new Error("This session backend does not run omp slash commands.");
+			return this.#source.runCommand(command);
 		});
 		this.#reports = run.catch(() => {});
 		return run;
+	}
+
+	/** One of omp's text-mode slash commands; returns what it printed (`share`: shown to every client instead). */
+	async command(command: string, share: boolean): Promise<string> {
+		this.#assertOpen();
+		if (!(await isTextModeBuiltin(command))) {
+			throw new Error(`${command.split(/\s/, 1)[0]} is not a command omp runs outside its terminal UI`);
+		}
+		const output = await this.#print(command);
+		this.#afterLocalCommand();
+		if (!share) return output;
+		if (output !== "") this.#emit({ k: "notify", level: "info", message: output });
+		return "";
+	}
+
+	/** omp's `!command`. While a turn runs omp records it only afterwards, so the caller gets its output directly. */
+	async bash(command: string, exclude: boolean): Promise<BashRunWire> {
+		this.#assertOpen();
+		if (!this.#source.bash) throw new Error("This session backend does not run shell commands.");
+		if (this.#bashRunning) throw new Error("A shell command is already running: stop it first.");
+		this.#bashRunning = true;
+		try {
+			const { output, ...result } = await this.#source.bash(command, exclude);
+			this.#prompted = true;
+			this.#afterLocalCommand();
+			await this.#syncIdle;
+			const pending = this.#channel.view.working;
+			return { ...result, ...(pending ? { pendingOutput: output.slice(-PENDING_OUTPUT_CHARS) } : {}) };
+		} finally {
+			this.#bashRunning = false;
+		}
+	}
+
+	async abortBash(): Promise<void> {
+		this.#assertOpen();
+		await this.#source.abortBash?.();
+	}
+
+	async tree(): Promise<SessionTreeNode[]> {
+		this.#assertOpen();
+		const { entries, leafId } = await this.#source.getEntries();
+		return sessionTree(entries, leafId);
+	}
+
+	/** Moves to another point of the session tree; resolves once the transcript shows it. */
+	async navigate(entryId: string, summarize: boolean): Promise<{ text?: string }> {
+		this.#assertOpen();
+		if (!this.#source.navigateTree) throw new Error("This session backend has no session tree.");
+		const { cancelled, text } = await this.#source.navigateTree(entryId, summarize);
+		if (cancelled) throw new Error("The navigation was cancelled.");
+		this.#afterLocalCommand();
+		await this.#syncIdle;
+		return text === undefined ? {} : { text };
+	}
+
+	/** omp's `/clear`: the transcript stays, the model starts from an empty context. */
+	async clearContext(): Promise<void> {
+		this.#assertOpen();
+		if (!this.#source.clearContext) throw new Error("This session backend cannot clear its context.");
+		await this.#source.clearContext();
+		this.#afterLocalCommand();
+		await this.#syncIdle;
 	}
 
 	quickSelectors(): Promise<Record<string, string> | undefined> | undefined {

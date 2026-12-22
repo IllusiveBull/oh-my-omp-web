@@ -3,6 +3,7 @@ import { ArrowDown, LoaderCircle } from "lucide-react";
 import {
 	defaultCapabilities,
 	type Ack,
+	type BashRunWire,
 	type GatewaySessionInfo,
 	type HandoffWire,
 	type ImageWire,
@@ -11,6 +12,7 @@ import {
 	type SessionBackend,
 	type SessionOptions,
 	type SessionStatus,
+	type SlashCommandWire,
 } from "@omp-web/protocol";
 import {
 	lazy,
@@ -48,6 +50,8 @@ import { loadPermissionModePreference, savePermissionModePreference } from "../l
 import { useModelRoles } from "../lib/use-model-roles";
 import { useOmpTheme } from "../lib/use-omp-theme";
 import { useReadReport } from "../lib/use-read-report";
+import { commandPanel, type PanelSpec } from "../lib/command-panels";
+import { parseShellCommand, type ShellCommand, shellDraftOf } from "../lib/shell-command";
 import { goalCommand, lastAssistantText, parseWebCommand, withWebCommands } from "../lib/web-commands";
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
 import { AgentsPanel } from "./agents-panel";
@@ -61,6 +65,7 @@ import { useMarkdownImages } from "./markdown-images";
 import { QueueList } from "./queue-list";
 import { ReplicaBanner } from "./replica-banner";
 import { SessionHeader } from "./session-header";
+import { ShellRun, type ShellRunState } from "./shell-run";
 import { Takeover } from "./takeover";
 import { HandoffChip } from "./handoff/handoff-chip";
 import { StatusLine } from "./status-line";
@@ -73,6 +78,9 @@ import { UiRequestDialog } from "./ui-request";
 import { IconButton } from "./ui/icon-button";
 
 const AgentDrawer = lazy(() => import("./agent-drawer").then(m => ({ default: m.AgentDrawer })));
+const CommandPanel = lazy(() => import("./command-panel").then(m => ({ default: m.CommandPanel })));
+const SettingsPanel = lazy(() => import("./settings-panel").then(m => ({ default: m.SettingsPanel })));
+const TreePanel = lazy(() => import("./tree-panel").then(m => ({ default: m.TreePanel })));
 const ContextPanel = lazy(() => import("./context-panel").then(m => ({ default: m.ContextPanel })));
 const ModelHub = lazy(() => import("./model-hub").then(m => ({ default: m.ModelHub })));
 
@@ -99,8 +107,10 @@ interface Props {
 	 * start, else null.
 	 */
 	onNewSession(backend?: SessionBackend): Promise<string | null>;
-	/** Open the dock at this session's Agents or BTW tab. */
-	onShowDock(tab: "agents" | "btw"): void;
+	/** Open the dock at one of its tabs. */
+	onShowDock(tab: "agents" | "btw" | "changes" | "artifacts"): void;
+	/** Leave for the Accounts page (`/login`). */
+	onOpenAccounts(): void;
 	/** The dock's Agents or BTW tab while it is open: the element this view draws that tab into. */
 	dockSlot: { tab: "agents" | "btw"; element: HTMLElement } | null;
 	/**
@@ -133,6 +143,31 @@ interface Props {
 
 /** Slash command output arrives as notices and can be long and multi-line. */
 const NOTICE_MAX_CHARS = 2000;
+/** `/compact`, `/commit`, … answer when they are done; the daemon gives up after 10 min. */
+const COMMAND_TIMEOUT_MS = 620_000;
+/** A `!` command runs until it ends or is stopped. */
+const SHELL_TIMEOUT_MS = 24 * 3_600_000;
+
+/** Commands whose window is a view of this app rather than a {@link commandPanel}. */
+const OWN_WINDOWS: Record<string, true> = {
+	model: true,
+	modelpreset: true,
+	context: true,
+	settings: true,
+	agents: true,
+	tree: true,
+	branch: true,
+	login: true,
+	git: true,
+	local: true,
+	resume: true,
+	move: true,
+};
+type OpenWindow =
+	| { kind: "command"; spec: PanelSpec }
+	| { kind: "settings"; tab?: string }
+	| { kind: "tree"; usersOnly: boolean };
+
 /** Within this distance of the top of the transcript, the page of entries before it is read. */
 const EARLIER_TRIGGER_PX = 80;
 
@@ -151,6 +186,7 @@ export function SessionView({
 	toolbar,
 	onNewSession,
 	onShowDock,
+	onOpenAccounts,
 	machineSessions,
 	onRelocate,
 	onWorkRoot,
@@ -178,6 +214,8 @@ export function SessionView({
 	const promptHistory = useMemo(
 		() =>
 			view.entries.flatMap(entry => {
+				const shell = shellDraftOf(entry);
+				if (shell !== null) return [shell];
 				if (entry.type !== "message" || entry.message.role !== "user") return [];
 				const content = entry.message.content;
 				const text =
@@ -210,6 +248,7 @@ export function SessionView({
 	// omp reports sub-agents to the daemon only while a client watches them: a hosted session on screen does, so the
 	// Agents badge counts them with the list closed.
 	const agentsWatched = !readOnly && caps.subagents;
+	const canShell = backend === "omp";
 	const [modelsOpen, setModelsOpen] = useState(false);
 	const [contextAnchor, setContextAnchor] = useState<HTMLButtonElement | null>(null);
 	// The roles behind the status line's toggles (seeded from cache across session switches; refreshed on hub close).
@@ -373,15 +412,95 @@ export function SessionView({
 	// omp builtins that need its terminal UI (RPC mode refuses them) run here instead: `/new` and `/fork` open another
 	// session, as the terminal does; a session command of the same name (an extension's) still goes to omp.
 	const commands = useMemo(() => withWebCommands(view.commands, caps), [view.commands, caps]);
+	const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
+	const closeWindow = useCallback((): void => setOpenWindow(null), []);
+	const goal = status?.goal;
+	const looping = status?.loop !== undefined;
+	const switchable = switchAction.ok;
+	const hasPanel = useCallback(
+		(command: SlashCommandWire): boolean => {
+			if (command.source !== "builtin") return false;
+			// `/loop` alone turns a running loop off.
+			if (command.name === "loop" && looping) return false;
+			if (command.name === "move") return switchable;
+			return OWN_WINDOWS[command.name] === true || commandPanel(command, goal) !== null;
+		},
+		[goal, looping, switchable],
+	);
+	const openPanel = useCallback(
+		(name: string): void => {
+			switch (name) {
+				case "model":
+				case "modelpreset":
+					return openModels();
+				case "context": {
+					// It hangs from the status line's context segment.
+					const anchor = document.querySelector<HTMLButtonElement>("button.status-context");
+					if (anchor) return setContextAnchor(anchor);
+					break;
+				}
+				case "settings":
+					return setOpenWindow({ kind: "settings" });
+				case "agents":
+					return setOpenWindow({ kind: "settings", tab: "tasks" });
+				case "tree":
+				case "branch":
+					return setOpenWindow({ kind: "tree", usersOnly: name === "branch" });
+				case "login":
+					return onOpenAccounts();
+				case "git":
+					return onShowDock("changes");
+				case "local":
+					return onShowDock("artifacts");
+				case "resume":
+					return onShowList();
+				case "move":
+					return onSwitch();
+			}
+			const command = commands.find(c => c.name === name);
+			const spec = command && commandPanel(command, goal);
+			if (spec) setOpenWindow({ kind: "command", spec });
+		},
+		[commands, goal, openModels, onOpenAccounts, onShowDock, onShowList, onSwitch],
+	);
+	const [shellRun, setShellRun] = useState<ShellRunState | null>(null);
+	const startShell = useCallback(
+		(shell: ShellCommand): void => {
+			setShellRun({ ...shell, running: true });
+			void client.request(machine, { t: "session.bash", sessionId, ...shell }, SHELL_TIMEOUT_MS).then(ack => {
+				if (!ack.ok) return setShellRun({ ...shell, running: false, error: ack.error });
+				const { pendingOutput } = ack.data as BashRunWire;
+				setShellRun(pendingOutput === undefined ? null : { ...shell, running: false, output: pendingOutput });
+			});
+		},
+		[client, machine, sessionId],
+	);
+	// What ran during a turn is in the transcript once the turn ended.
+	useEffect(() => {
+		if (!view.working) setShellRun(run => (run?.output === undefined ? run : null));
+	}, [view.working]);
 	const local = useCallback(
 		(deliver: (message: string, images?: ImageWire[]) => Promise<Ack>) =>
 			async (message: string, images?: ImageWire[]): Promise<Ack> => {
 				// Whatever is sent goes to this session, which then stays: a move still starting is dropped.
 				cancelMove();
-				const command = parseWebCommand(message, view.commands, caps);
-				if (!command) return deliver(message, images);
 				const done: Ack = { t: "ack", reqId: "", ok: true };
 				const failed = (error: string): Ack => ({ t: "ack", reqId: "", ok: false, error });
+				const shell = canShell ? parseShellCommand(message) : null;
+				if (shell) {
+					if (shell.command === "") return failed("type a command after !");
+					if (shellRun?.running) return failed("a shell command is already running: stop it first");
+					startShell(shell);
+					return done;
+				}
+				const word = /^\/(\S+)$/.exec(message.trim())?.[1];
+				const bare = word && commands.find(c => c.name === word || c.aliases?.includes(word));
+				if (bare && hasPanel(bare)) {
+					openPanel(bare.name);
+					return done;
+				}
+				const command = parseWebCommand(message, view.commands, caps);
+				if (!command) return deliver(message, images);
 				switch (command.name) {
 					case "new": {
 						const arg = command.args.trim().toLowerCase();
@@ -432,6 +551,20 @@ export function SessionView({
 					}
 					case "loop":
 						return client.request(machine, { t: "session.loop", sessionId, args: command.args });
+					case "settings":
+					case "agents":
+					case "extensions":
+					case "tree":
+					case "branch":
+					case "clear":
+					case "hotkeys":
+					case "login":
+					case "git":
+					case "local":
+					case "resume":
+					case "delete":
+						// They take no arguments here: without any, their window opened above.
+						return failed(`/${command.name} takes no argument in omp-web`);
 					case "exit": {
 						const ack = await client.request(machine, { t: "session.close", sessionId });
 						if (ack.ok) onShowList();
@@ -447,6 +580,12 @@ export function SessionView({
 			view.entries,
 			caps,
 			status?.goal,
+			commands,
+			canShell,
+			shellRun?.running,
+			startShell,
+			hasPanel,
+			openPanel,
 			cancelMove,
 			onNewSession,
 			onOpen,
@@ -463,12 +602,13 @@ export function SessionView({
 	// Read when a move's new session is ready: the session may have stopped being hosted while it started.
 	const writable = useRef(!readOnly);
 	writable.current = !readOnly;
-	// Failures of the status line's goal and loop actions (the composer shows those of `/goal` and `/loop`).
+	// Failures of the status line's goal and loop actions and of commands run from their window (the composer shows those of typed ones).
 	const [modeError, setModeError] = useState<string | null>(null);
 	const modeAction = (message: ClientRequest): void => {
 		setModeError(null);
-		void client.request(machine, message).then(ack => {
+		void client.request(machine, message, COMMAND_TIMEOUT_MS).then(ack => {
 			if (!ack.ok) setModeError(ack.error);
+			else if (message.t === "session.delete") onShowList();
 		});
 	};
 	const relocate = async (target: Selection, nextBackend: SessionBackend = backend): Promise<void> => {
@@ -724,6 +864,13 @@ export function SessionView({
 							}
 						/>
 					)}
+					{shellRun && !readOnly && (
+						<ShellRun
+							run={shellRun}
+							onStop={() => void client.request(machine, { t: "session.bash_abort", sessionId })}
+							onDismiss={() => setShellRun(null)}
+						/>
+					)}
 					{readOnly ? null : request ? (
 						<div className="ui-request-wrap">
 							<UiRequestDialog
@@ -795,13 +942,14 @@ export function SessionView({
 							onDraftChange={store.setDraft}
 							commands={commands}
 							loadModels={loadModels}
-							onOpenModels={openModels}
+							hasPanel={hasPanel}
+							onOpenPanel={openPanel}
 							onPrompt={onPrompt}
 							onSteer={onSteer}
 							onFollowUp={onFollowUp}
 							onAbort={onAbort}
 							canSteer={caps.steer}
-							canOpenModels={caps.roles}
+							canShell={canShell}
 							agentLabel={backend === "antigravity" ? "Antigravity" : "omp"}
 						/>
 					)}
@@ -933,6 +1081,39 @@ export function SessionView({
 						anchor={contextAnchor}
 						onClose={closeContext}
 					/>
+				</Suspense>
+			)}
+			{openWindow && !readOnly && (
+				<Suspense fallback={null}>
+					{openWindow.kind === "command" ? (
+						<CommandPanel
+							client={client}
+							machine={machine}
+							sessionId={sessionId}
+							spec={openWindow.spec}
+							onRun={modeAction}
+							onClose={closeWindow}
+						/>
+					) : openWindow.kind === "settings" ? (
+						<SettingsPanel
+							client={client}
+							machine={machine}
+							sessionId={sessionId}
+							initialTab={openWindow.tab}
+							onClose={closeWindow}
+						/>
+					) : (
+						<TreePanel
+							client={client}
+							machine={machine}
+							sessionId={sessionId}
+							usersOnly={openWindow.usersOnly}
+							onNavigated={text => {
+								if (text) store.setDraft(appendDraft(store.getSnapshot().draft, text));
+							}}
+							onClose={closeWindow}
+						/>
+					)}
 				</Suspense>
 			)}
 			{modelsOpen && !readOnly && caps.roles && (

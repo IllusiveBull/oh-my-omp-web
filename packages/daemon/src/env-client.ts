@@ -405,6 +405,32 @@ export class EnvClient {
 				const warning = await manager.setFallbackChain(msg.sessionId, msg.key, msg.chain);
 				return warning === undefined ? undefined : { warning };
 			}
+			case "session.command":
+				return { output: await this.#session(msg.sessionId).command(msg.command, msg.share === true) };
+			case "session.bash": {
+				const session = this.#session(msg.sessionId);
+				if (!this.host.terminals.enabled) {
+					throw new Error(
+						"Shell commands need terminals enabled on this machine: start its omp-webd with `--terminal`.",
+					);
+				}
+				this.host.terminals.audit(`bash session=${msg.sessionId}`);
+				return await session.bash(msg.command, msg.exclude === true);
+			}
+			case "session.bash_abort":
+				await this.#session(msg.sessionId).abortBash();
+				return undefined;
+			case "session.tree":
+				return { nodes: await this.#session(msg.sessionId).tree() };
+			case "session.navigate":
+				return await this.#session(msg.sessionId).navigate(msg.entryId, msg.summarize === true);
+			case "session.clear":
+				await this.#session(msg.sessionId).clearContext();
+				return undefined;
+			case "session.settings":
+				return { settings: await manager.settings(msg.sessionId) };
+			case "session.set_setting":
+				return await manager.setSetting(msg.sessionId, msg.key, msg.value);
 			case "session.compact":
 				await this.#session(msg.sessionId).compact(msg.instructions);
 				return undefined;

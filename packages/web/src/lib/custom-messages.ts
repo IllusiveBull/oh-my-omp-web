@@ -20,6 +20,7 @@
 import { formatDuration } from "@oh-my-pi/pi-utils/format";
 import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { rewriteFileLinks } from "./files-links";
+import { shellCard } from "./shell-command";
 
 type CustomEntry = Extract<SessionEntry, { type: "custom_message" }>;
 type MessageEntry = Extract<SessionEntry, { type: "message" }>;
@@ -83,7 +84,12 @@ function presented(entry: SessionEntry): readonly SessionEntry[] | null {
 	if (shown !== undefined) return shown;
 	if (entry.type === "custom_message" && entry.display) shown = present(entry);
 	else if (entry.type === "message" && entry.message.role === "assistant") shown = [presentAssistant(entry)];
-	else return null;
+	else {
+		// A `!` command the user ran: the transcript does not know omp's record of it.
+		const card = shellCard(entry);
+		if (card === null) return null;
+		shown = card;
+	}
 	cache.set(entry, shown);
 	return shown;
 }

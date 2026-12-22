@@ -1276,6 +1276,234 @@ ol.uireq-text {
 	font-size: var(--fs-sm);
 }
 
+/* Windows of slash commands (`CommandPanel`, `SettingsPanel`, `TreePanel`): rows with a badge and buttons, forms, output. */
+.cmd-tabs {
+	display: flex;
+	flex: none;
+	gap: 4px;
+	padding: 0 16px 8px;
+	overflow-x: auto;
+}
+.cmd-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.cmd-rows {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.cmd-row {
+	border-bottom: 1px solid var(--border);
+	padding: 8px 0;
+}
+.cmd-row:last-child {
+	border-bottom: 0;
+}
+.cmd-row-main {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+}
+.cmd-row-text {
+	flex: 1 1 240px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.cmd-row-title {
+	font-weight: 600;
+}
+.cmd-row-detail {
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+	white-space: pre-line;
+}
+.cmd-badge {
+	margin-left: 8px;
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
+.cmd-badge--on {
+	color: var(--ok-text);
+}
+.cmd-form {
+	display: flex;
+	flex: 1 1 100%;
+	flex-direction: column;
+	gap: 10px;
+}
+.cmd-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.cmd-field-label {
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
+.cmd-field--check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.cmd-field select,
+.setting-control select {
+	max-width: 100%;
+}
+.cmd-output,
+.shell-run-output {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.cmd-output--md {
+	font-family: var(--font-ui);
+	white-space: normal;
+}
+.cmd-error {
+	white-space: pre-wrap;
+}
+.cmd-result {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	max-height: 40vh;
+	padding: 8px 12px;
+	border-radius: var(--radius);
+	background: var(--bg-inset);
+	overflow: auto;
+}
+.cmd-result > .cmd-output {
+	flex: 1;
+	min-width: 0;
+}
+.cmd-panel .handoff-body > * {
+	flex-shrink: 0;
+}
+.settings-panel {
+	height: min(760px, 100%);
+}
+.setting-group h3 {
+	margin: 4px 0;
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
+.setting-control {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+}
+.setting-edit {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.setting-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.tree-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+}
+.cmd-panel .tree-nodes {
+	flex: 0 1 auto;
+	min-height: 120px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-y: auto;
+}
+.tree-node {
+	display: flex;
+	gap: 10px;
+	width: 100%;
+	padding: 5px 8px;
+	border: 0;
+	border-radius: var(--radius);
+	background: transparent;
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: var(--fs-md);
+	text-align: left;
+	cursor: pointer;
+}
+.tree-node:hover:not(:disabled),
+.tree-node[aria-expanded="true"] {
+	background: var(--selected);
+}
+.tree-node--active {
+	color: var(--fg);
+}
+.tree-node-kind {
+	flex: 0 0 74px;
+	color: var(--fg-faint);
+	font-size: var(--fs-sm);
+}
+.tree-node-text {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.tree-node-actions {
+	padding: 6px 8px 8px 92px;
+}
+
+/* `!command`: the draft reads as code, and the running command sits above the composer. */
+.composer-input--shell {
+	font-family: var(--font-mono);
+	border-color: var(--omp-warning, var(--warn));
+}
+.composer-shell-note {
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
+.shell-run {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px 16px;
+	border-top: 1px solid var(--border);
+	font-size: var(--fs-sm);
+}
+.shell-run-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.shell-run-command {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-family: var(--font-mono);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.shell-run-output {
+	max-height: 30vh;
+	overflow: auto;
+}
+.shell-run-spin {
+	flex: none;
+	animation: handoff-spin 1s linear infinite;
+}
+
 /* Images attached to the draft; each is an [Image #N] marker in the text. */
 .composer-images {
 	display: flex;

@@ -229,6 +229,10 @@ bun run start
 
 支持长时间推理的模型会在思考菜单中列出 `persistent`。状态栏的角色快捷菜单按当前会话的预设显示。模型角色窗口顶部有预设下拉框：选择预设即切换当前会话；选 `No preset` 退出预设（即 `/modelpreset clear`，同时清除新会话的默认预设）。`Save to <预设>` 和 `Save as preset` 把会话当前的角色和思考级别保存到该预设或新预设。修改角色时，会话在预设上就写入该预设，否则写入全局设置。
 
+斜杠命令在选中或不带参数运行时会打开窗口：`/mcp`、`/plugins`、`/marketplace`、`/ssh`（同一个 Extensions 窗口）、`/settings`、`/tree`、`/branch`、`/compact`、`/jobs`、`/todo`、`/memory`、`/usage`、速度开关等。想手动输入参数时按 Tab 而不是 Enter；带参数的命令照旧直接运行。`/settings` 写入该机器的 `omp` 全局设置，凭据不会显示，也不能在网页上修改。
+
+`!命令` 在会话目录里执行 shell 命令，模型能看到输出；`!!命令` 不进入模型上下文。两者都要求该机器已开启终端（`--terminal`）。`omp` 只在终端界面提供的命令（`/plan`、`/vibe`、`/schedule`、`/secrets`、`/collab` 等）和 `$` Python 命令在网页上不可用。
+
 ---
 
 ## 多机协同

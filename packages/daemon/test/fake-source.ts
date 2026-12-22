@@ -175,6 +175,29 @@ export class FakeSource implements RpcSource {
 		this.thinkingCalls.push(level);
 		this.state.thinkingLevel = level as never;
 	}
+	/** What text-mode slash commands print, by command. */
+	printed = new Map<string, string>();
+	async runCommand(command: string): Promise<string> {
+		this.prompts.push(command);
+		return this.printed.get(command) ?? "";
+	}
+	/** `!` commands run, and how each ends (a test may hold it back). */
+	bashCalls: { command: string; exclude: boolean }[] = [];
+	bashResult: Promise<{ exitCode?: number; cancelled: boolean; output: string }> = Promise.resolve({
+		exitCode: 0,
+		cancelled: false,
+		output: "",
+	});
+	bash(command: string, exclude: boolean): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
+		this.bashCalls.push({ command, exclude });
+		return this.bashResult;
+	}
+	async navigateTree(entryId: string): Promise<{ cancelled: boolean; text?: string }> {
+		const entry = this.committed.find(e => e.id === entryId)!;
+		const user = entry.type === "message" && entry.message.role === "user";
+		this.leafId = user ? entry.parentId : entryId;
+		return { cancelled: false, ...(user ? { text: "asked before" } : {}) };
+	}
 	async compact(instructions?: string): Promise<void> {
 		this.compactions.push(instructions);
 	}

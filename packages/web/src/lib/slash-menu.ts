@@ -18,8 +18,8 @@ export interface SlashItem {
 	fill: string;
 	/** Picking runs it at once: a model is a complete choice, nothing is left to type. */
 	submit: boolean;
-	/** Picking opens the model hub instead (`/model`, as in the terminal UI: roles and their models). */
-	hub?: true;
+	/** Picking opens the command's window instead (`/model`: the model hub, `/mcp`: the servers, …). */
+	panel?: true;
 }
 
 export interface SlashMenu {
@@ -96,12 +96,14 @@ export function applySlashCommand(command: SlashCommandWire): string {
 
 /**
  * What the menu offers for `draft`: matching commands while the command word is typed, then that command's arguments —
- * the session's models (`models`, null while unknown) for a model command, else its declared subcommands.
+ * the session's models (`models`, null while unknown) for a model command, else its declared subcommands. `hasPanel`:
+ * whether a command opens a window when run without arguments.
  */
 export function slashMenu(
 	commands: readonly SlashCommandWire[],
 	draft: string,
 	models: readonly string[] | null,
+	hasPanel: (command: SlashCommandWire) => boolean = () => false,
 ): SlashMenu {
 	if (slashQuery(draft) !== null) {
 		const items = filterSlashCommands(commands, draft).map((command): SlashItem => ({
@@ -111,7 +113,7 @@ export function slashMenu(
 			description: command.description,
 			fill: applySlashCommand(command),
 			submit: false,
-			...(command.name === "model" ? { hub: true as const } : {}),
+			...(hasPanel(command) ? { panel: true as const } : {}),
 		}));
 		return { stage: "command", items, loading: false };
 	}
@@ -142,8 +144,8 @@ export function slashMenu(
 
 /**
  * What Enter does while the menu shows `item`:
- * - a command typed out in full runs, except a model command, which opens the model hub (`/model`) or its model list
- *   (`/switch`): the bare word only prints the current model;
+ * - a command typed out in full runs, except one with a window, which opens it, and a model command, which offers its
+ *   model list (`/switch`): the bare word only prints the current model;
  * - a model is picked (and runs);
  * - a subcommand is completed once the user typed part of it or moved through the list; with nothing typed after the
  *   command (`/compact `) Enter runs the bare command, and once the draft already is the subcommand, Enter runs it.
@@ -156,7 +158,7 @@ export function enterAction(
 ): "pick" | "send" {
 	const typed = draft.trim();
 	if (slashQuery(draft) !== null) {
-		if (typed !== `/${item.key}`) return "pick";
+		if (item.panel || typed !== `/${item.key}`) return "pick";
 		const command = findCommand(commands, item.key);
 		return command && isModelCommand(command) ? "pick" : "send";
 	}
