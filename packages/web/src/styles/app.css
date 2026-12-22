@@ -755,6 +755,18 @@ textarea:focus-visible {
 	flex-wrap: wrap;
 	gap: 8px;
 }
+/* A booldeck card's two sides share its width: easy to hit on a phone. */
+.uireq-verdict {
+	margin-top: 4px;
+}
+.uireq-verdict .btn {
+	flex: 1;
+}
+.uireq-progress {
+	align-self: center;
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
 .uireq-q {
 	border: 1px solid var(--border);
 	border-radius: var(--radius);

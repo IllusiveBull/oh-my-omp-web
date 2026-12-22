@@ -16,6 +16,8 @@ import { QueueList } from "../src/components/queue-list";
 import { ReplicaBanner } from "../src/components/replica-banner";
 import { SessionList, type NewSessionCommand } from "../src/components/session-list";
 import { TodoPanel } from "../src/components/todo-panel";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { FormRecord } from "../src/components/form-request";
 import { UiRequestDialog } from "../src/components/ui-request";
 import type { Selection } from "../src/lib/environment";
 import type { SessionRef } from "../src/lib/route";
@@ -1019,6 +1021,56 @@ describe("UiRequestDialog: ask tool selects", () => {
 		expect(isChecked(view, "SQLite")).toBe(false);
 		await view.click(".uireq-options .btn--primary");
 		expect(answers).toEqual([{ data: { v: "1", db: "mysql", port: 8080 } }]);
+		await view.unmount();
+	});
+
+	const deck = `<form><p>Review</p><booldeck yes="Keep" no="Change">
+		<card name="a"><p>First</p><img src="/tmp/a.png" alt="shot"></card>
+		<card name="b"><p>Second</p></card>
+		<card name="c"><p>Third</p></card>
+		<card name="d"><p>Fourth</p></card>
+	</booldeck></form>`;
+
+	test("a booldeck's cards are answered yes or no; undecided and taken-back ones are left out", async () => {
+		const answers: UiResponseBody[] = [];
+		const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+		const view = await dom.mount(
+			<UiRequestDialog
+				request={{ id: "f-deck", method: "form", html: deck, images: { "/tmp/a.png": dataUrl } }}
+				onRespond={a => answers.push(a)}
+			/>,
+		);
+		expect(view.query("img.uireq-img")?.getAttribute("src")).toBe(dataUrl);
+		const press = async (card: number, label: string): Promise<void> => {
+			const button = view
+				.queryAll(".uireq-verdict")
+				[card]!.querySelectorAll("button")
+				.find(b => b.textContent.includes(label))!;
+			await view.act(() => button.click());
+		};
+		await press(0, "Keep");
+		await press(1, "Keep");
+		await press(1, "Change");
+		await press(2, "Keep");
+		await press(2, "Keep");
+		expect(view.query(".uireq-progress")?.textContent).toBe("2 of 4 answered");
+		await view.click(".uireq-submit .btn--primary");
+		expect(answers).toEqual([{ data: { a: true, b: false } }]);
+		await view.unmount();
+	});
+
+	test("a recorded booldeck calls cards skipped only once answers were submitted", async () => {
+		const form = parseHtmlForm(deck);
+		const view = await dom.mount(<FormRecord form={form} data={null} />);
+		expect(view.queryAll(".uireq-q")).toHaveLength(4);
+		expect(view.queryAll(".uireq-answer")).toHaveLength(0);
+		await view.rerender(<FormRecord form={form} data={{ a: true, b: false }} />);
+		expect(view.queryAll(".uireq-answer").map(el => el.textContent)).toEqual([
+			"✓ Keep",
+			"✗ Change",
+			"— skipped",
+			"— skipped",
+		]);
 		await view.unmount();
 	});
 

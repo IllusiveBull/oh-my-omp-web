@@ -79,6 +79,11 @@ describe("mapUiRequest: form local images", () => {
 		expect(decodedSvg).toContain('width="10" height="10"');
 	});
 
+	test("resolves local images inside booldeck cards", () => {
+		const html = `<form><booldeck><card name="a"><img src="${relativeSrc}" alt="shot"><p>Ship?</p></card></booldeck></form>`;
+		expect(resolveFormImages(html, dir)).toEqual({ [relativeSrc]: PNG_DATA_URL });
+	});
+
 	test("omits images when a form has no resolvable local images", () => {
 		const html = '<form><img src="https://example.com/a.png" alt="web"><input name="x"></form>';
 		const mapped = mapUiRequest({ type: "extension_ui_request", id: "f2", method: "form", html }, { cwd: dir });

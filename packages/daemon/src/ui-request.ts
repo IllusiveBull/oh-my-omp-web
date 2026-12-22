@@ -78,8 +78,8 @@ export function resolveFormImages(
 	let count = 0;
 	let remaining = Math.max(0, maxChars);
 
-	for (const section of form.sections) {
-		for (const block of section.blocks) {
+	for (const { blocks } of [...form.sections, ...form.cards]) {
+		for (const block of blocks) {
 			if (block.kind !== "image" || seen.has(block.src)) continue;
 			seen.add(block.src);
 			if (!isLocalImageSrc(block.src)) continue;
