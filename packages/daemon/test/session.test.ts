@@ -884,14 +884,7 @@ describe("HostedSession controls", () => {
 
 	test("the /context report goes to the client that asked, not into everyone's notices", async () => {
 		const { source, session } = await hosted();
-		source.onPrompt = message => {
-			// omp writes the output frame after answering the command, as the stdout tap may deliver it
-			if (message === "/context")
-				setTimeout(
-					() => source.emitSide({ type: "command_output", text: "Context window: 200000 tokens (3% used)" }),
-					5,
-				);
-		};
+		source.printed.set("/context", "Context window: 200000 tokens (3% used)");
 		expect(await session.context()).toBe("Context window: 200000 tokens (3% used)");
 		expect(source.prompts).toEqual(["/context"]);
 		expect(snapshotOf(session).notices).toEqual([]);

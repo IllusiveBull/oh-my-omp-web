@@ -66,6 +66,7 @@ async function open(scene: Scene): Promise<{ view: Mounted; client: DaemonClient
 			onOpenHandoff={() => {}}
 			onNewSession={async () => null}
 			onShowDock={() => {}}
+			onOpenAccounts={() => {}}
 		/>,
 	);
 	return { view, client };
@@ -209,6 +210,7 @@ test("composer text survives leaving the view, stays session-local, and clears o
 			onOpenHandoff={() => {}}
 			onNewSession={async () => null}
 			onShowDock={() => {}}
+			onOpenAccounts={() => {}}
 		/>
 	);
 	for (const [machine, id] of [
@@ -288,6 +290,7 @@ describe("omp's terminal-only builtins run as omp-web's own actions", () => {
 					return null;
 				}}
 				onShowDock={tab => calls.push(`dock ${tab}`)}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 		await view.type("textarea[name=message]", text);
@@ -420,6 +423,7 @@ describe("SessionView of a fresh session moving to another project or worktree",
 				onOpenHandoff={() => {}}
 				onNewSession={async () => null}
 				onShowDock={() => {}}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 		return { view, client, moved };
@@ -682,6 +686,7 @@ test("switching between hosted omp sessions renders the cached role menu immedia
 			onOpenHandoff={() => {}}
 			onNewSession={async () => null}
 			onShowDock={() => {}}
+			onOpenAccounts={() => {}}
 		/>
 	);
 
@@ -737,6 +742,7 @@ describe("SessionView when a session is unavailable (lost)", () => {
 				onOpenHandoff={() => {}}
 				onNewSession={async () => null}
 				onShowDock={() => {}}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 

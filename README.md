@@ -229,6 +229,10 @@ Since `omp` 19.5, session ownership depends on the shared `omp` daemon, not lock
 
 Models that support long-running reasoning offer `persistent` in the thinking menu. The status line’s quick roles follow the current session’s preset. The model roles window has a preset menu: pick a preset to switch the session to it, or `No preset` to leave it (`/modelpreset clear`, which also clears the default preset for new sessions). `Save to <preset>` and `Save as preset` store the session’s current roles and thinking level in that preset or a new one. Role changes save to the preset the session is on, or to global settings when it is on none.
 
+Slash commands open a window when you pick them or run them without arguments: `/mcp`, `/plugins`, `/marketplace` and `/ssh` (one Extensions window), `/settings`, `/tree` and `/branch`, `/compact`, `/jobs`, `/todo`, `/memory`, `/usage`, the speed switches and more. Press Tab instead of Enter to type arguments; a command with arguments runs as before. `/settings` writes the machine's global `omp` settings; credentials are not shown or editable there.
+
+`!command` runs a shell command in the session's directory, and the model sees its output. `!!command` keeps it out of the model's context. Both need terminals enabled on that machine (`--terminal`). Commands that `omp` only offers in its terminal UI (`/plan`, `/vibe`, `/schedule`, `/secrets`, `/collab`, …) and `$` Python commands are not available on the web.
+
 ---
 
 ## Multi-Machine Setup

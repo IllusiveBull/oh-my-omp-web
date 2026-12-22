@@ -29,7 +29,8 @@ test("recalls prompts in order, respects multiline editing, and restores the dra
 				history={["old prompt", "new prompt\nsecond line"]}
 				commands={[]}
 				loadModels={async () => []}
-				onOpenModels={() => {}}
+				hasPanel={() => false}
+				onOpenPanel={() => {}}
 				onDraftChange={(text, next = NO_ATTACHMENTS) => {
 					setDraft(text);
 					setAttachments(next);

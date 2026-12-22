@@ -52,6 +52,11 @@ function imagesOf(r: Rec): ImageWire[] | undefined {
 	return images;
 }
 
+const optBool = (r: Rec, k: string): boolean | undefined => {
+	const v = r[k];
+	if (v !== undefined && typeof v !== "boolean") throw new Error(`${String(r.t)}: "${k}" must be a boolean`);
+	return v;
+};
 const optStr = (r: Rec, k: string): string | undefined => {
 	const v = r[k];
 	if (v === undefined) return undefined;
@@ -263,6 +268,49 @@ function parseClientRecord(raw: Rec): ClientMessage {
 				key,
 				chain: chain as string[],
 			};
+		}
+		case "session.command": {
+			const command = str(raw, "command").trim();
+			if (!command.startsWith("/")) throw new Error('session.command: "command" must be a slash command');
+			const share = optBool(raw, "share");
+			return { t: "session.command", reqId, sessionId: str(raw, "sessionId"), command, ...(share ? { share } : {}) };
+		}
+		case "session.bash": {
+			const command = str(raw, "command").trim();
+			if (command === "") throw new Error('session.bash: "command" must not be empty');
+			const exclude = optBool(raw, "exclude");
+			return {
+				t: "session.bash",
+				reqId,
+				sessionId: str(raw, "sessionId"),
+				command,
+				...(exclude ? { exclude } : {}),
+			};
+		}
+		case "session.bash_abort":
+			return { t: "session.bash_abort", reqId, sessionId: str(raw, "sessionId") };
+		case "session.tree":
+			return { t: "session.tree", reqId, sessionId: str(raw, "sessionId") };
+		case "session.navigate": {
+			const summarize = optBool(raw, "summarize");
+			return {
+				t: "session.navigate",
+				reqId,
+				sessionId: str(raw, "sessionId"),
+				entryId: str(raw, "entryId"),
+				...(summarize ? { summarize } : {}),
+			};
+		}
+		case "session.clear":
+			return { t: "session.clear", reqId, sessionId: str(raw, "sessionId") };
+		case "session.settings":
+			return { t: "session.settings", reqId, sessionId: str(raw, "sessionId") };
+		case "session.set_setting": {
+			const key = str(raw, "key");
+			// It becomes an argument of `omp config`: never an option.
+			if (!/^[A-Za-z][\w.-]*$/.test(key)) throw new Error('session.set_setting: "key" must be a setting key');
+			const value = raw.value === null ? null : str(raw, "value");
+			return { t: "session.set_setting", reqId, sessionId: str(raw, "sessionId"), key, value };
 		}
 		case "session.compact":
 			return {

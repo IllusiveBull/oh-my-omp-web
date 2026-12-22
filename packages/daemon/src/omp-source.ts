@@ -97,6 +97,11 @@ const COMPACT_TIMEOUT_MS = 300_000;
  */
 const ENTRIES_TIMEOUT_MS = COMPACT_TIMEOUT_MS;
 
+/** Slash commands compact, consolidate memory, connect to servers or install plugins before they answer. */
+const COMMAND_TIMEOUT_MS = 600_000;
+/** A `!` command runs until it ends or is stopped; this only bounds a response that never comes. */
+const BASH_TIMEOUT_MS = 24 * 3_600_000;
+
 /**
  * `RpcSource` over upstream `RpcClient` driving `omp --mode rpc-ui`.
  *
@@ -114,6 +119,8 @@ export class OmpRpcSource implements RpcSource {
 	#exitListeners = new Set<(reason: string) => void>();
 	#rawWaiters = new Map<string, (response: Record<string, unknown>) => void>();
 	#rawSeq = 0;
+	/** What the slash command run by `runCommand` printed so far; null while none runs. */
+	#printed: string[] | null = null;
 	#ready: { supportedProtocolVersions: unknown } | null = null;
 	#exited = false;
 	#stopping = false;
@@ -183,8 +190,10 @@ export class OmpRpcSource implements RpcSource {
 				if (isRecord(frame) && frame.type === "ready")
 					this.#ready = { supportedProtocolVersions: frame.supportedProtocolVersions };
 				else if (isUiRequest(frame)) deliver(this.#uiListeners, frame);
-				else if (isSideChannelFrame(frame)) deliver(this.#sideListeners, frame);
-				else if (isRecord(frame) && frame.type === "response" && typeof frame.id === "string") {
+				else if (isSideChannelFrame(frame)) {
+					if (this.#printed && frame.type === "command_output") this.#printed.push(frame.text);
+					else deliver(this.#sideListeners, frame);
+				} else if (isRecord(frame) && frame.type === "response" && typeof frame.id === "string") {
 					const waiter = this.#rawWaiters.get(frame.id);
 					if (waiter) {
 						this.#rawWaiters.delete(frame.id);
@@ -292,6 +301,46 @@ export class OmpRpcSource implements RpcSource {
 	async setThinkingLevel(level: string): Promise<void> {
 		// HostedSession only passes levels `get_available_thinking_levels` listed.
 		await this.#client.setThinkingLevel(level as Parameters<RpcClient["setThinkingLevel"]>[0]);
+	}
+	/** omp writes a command's output before its response, and the tap reads both in order: what came in between is its. */
+	async runCommand(command: string): Promise<string> {
+		if (this.#printed) throw new Error("another command is still running");
+		const printed: string[] = [];
+		this.#printed = printed;
+		try {
+			const response = await this.#raw({ type: "prompt", message: command }, COMMAND_TIMEOUT_MS);
+			if (response.success !== true) throw new Error(String(response.error ?? `${command} failed`));
+			return printed.join("\n");
+		} finally {
+			this.#printed = null;
+		}
+	}
+	async bash(command: string, exclude: boolean): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
+		const response = await this.#raw({ type: "bash", command, excludeFromContext: exclude }, BASH_TIMEOUT_MS);
+		const data = response.data;
+		if (response.success !== true || !isRecord(data)) throw new Error(String(response.error ?? "the command failed"));
+		return {
+			...(typeof data.exitCode === "number" ? { exitCode: data.exitCode } : {}),
+			cancelled: data.cancelled === true,
+			output: typeof data.output === "string" ? data.output : "",
+		};
+	}
+	abortBash(): Promise<void> {
+		return this.#client.abortBash();
+	}
+	async navigateTree(entryId: string, summarize: boolean): Promise<{ cancelled: boolean; text?: string }> {
+		// Summarizing the branch left behind asks the model.
+		const response = await this.#raw({ type: "navigate_tree", entryId, summarize }, COMPACT_TIMEOUT_MS);
+		const data = response.data;
+		if (response.success !== true || !isRecord(data)) throw new Error(String(response.error ?? "navigation failed"));
+		return {
+			cancelled: data.cancelled === true || data.aborted === true,
+			...(typeof data.editorText === "string" ? { text: data.editorText } : {}),
+		};
+	}
+	async clearContext(): Promise<void> {
+		const response = await this.#raw({ type: "clear_context" }, COMPACT_TIMEOUT_MS);
+		if (response.success !== true) throw new Error(String(response.error ?? "clear failed"));
 	}
 	async compact(instructions?: string): Promise<void> {
 		const response = await this.#raw({ type: "compact", customInstructions: instructions }, COMPACT_TIMEOUT_MS);

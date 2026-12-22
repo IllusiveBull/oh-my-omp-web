@@ -98,7 +98,8 @@ describe("slash menu", () => {
 	const shake = cmd("shake", { subcommands: [{ name: "fast" }, { name: "focus", usage: "[focus]" }] });
 	const all = [...commands, effort, shake, cmd("switch")];
 	const models = ["anthropic/claude-haiku-4-5", "anthropic/claude-opus-5-5", "openai/gpt-5"];
-	const item = (draft: string, index = 0) => slashMenu(all, draft, models).items[index]!;
+	const hasPanel = (command: { name: string }) => command.name === "model";
+	const item = (draft: string, index = 0) => slashMenu(all, draft, models, hasPanel).items[index]!;
 
 	test("Enter completes a partial command but runs one that was typed out in full", () => {
 		expect(enterAction(all, "/com", item("/com"), false)).toBe("pick");
@@ -109,10 +110,10 @@ describe("slash menu", () => {
 
 	test("/model opens the model hub; a model argument lists the session's models", () => {
 		expect(enterAction(all, "/model", item("/model"), false)).toBe("pick");
-		expect(item("/model").hub).toBe(true);
-		expect(item("/models").hub).toBe(true); // alias
+		expect(item("/model").panel).toBe(true);
+		expect(item("/models").panel).toBe(true); // alias
 		expect(enterAction(all, "/switch", item("/switch"), false)).toBe("pick");
-		expect(item("/switch").hub).toBeUndefined();
+		expect(item("/switch").panel).toBeUndefined();
 		expect(wantsModels(all, "/model ")).toBe(true);
 		expect(wantsModels(all, "/models opus")).toBe(true); // alias
 		expect(wantsModels(all, "/switch ")).toBe(true);

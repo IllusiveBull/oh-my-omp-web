@@ -40,6 +40,7 @@ import {
 	removeMarker,
 	wrapAttachment,
 } from "../lib/draft-attachments";
+import { parseShellCommand } from "../lib/shell-command";
 import { enterAction, type SlashItem, slashMenu, wantsModels } from "../lib/slash-menu";
 import { ChipMenu } from "./chip-menu";
 import { IconButton } from "./ui/icon-button";
@@ -94,16 +95,17 @@ interface Props {
 	commands: readonly SlashCommandWire[];
 	/** The session's models as `provider/id`, for the argument of `/model` and `/switch`. */
 	loadModels(): Promise<string[]>;
-	/** `/model` picked from the menu: opens the model hub (roles), as the terminal UI does. */
-	onOpenModels(): void;
+	/** Whether a command opens a window when picked or run without arguments (`/model`, `/mcp`, …). */
+	hasPanel(command: SlashCommandWire): boolean;
+	onOpenPanel(name: string): void;
 	onPrompt(message: string, images?: ImageWire[]): Promise<Ack>;
 	onSteer(message: string, images?: ImageWire[]): Promise<Ack>;
 	onFollowUp(message: string, images?: ImageWire[]): Promise<Ack>;
 	onAbort(): void;
 	/** Whether the session backend supports mid-turn steering (false defaults running-turn sends to Queue). */
 	canSteer?: boolean;
-	/** Whether `/model` opens omp's model-roles hub. */
-	canOpenModels?: boolean;
+	/** Whether `!command` runs in the shell. */
+	canShell?: boolean;
 	/** Label of the active agent for the composer placeholder (default `"omp"`). */
 	agentLabel?: string;
 }
@@ -113,7 +115,8 @@ interface Props {
  * turn — the arrows beside it switch which — and Stop aborts. A draft starting with `/` is a slash command and always
  * goes out as a plain prompt: omp runs it itself. The slash menu completes the command word, then its argument: a model
  * for `/switch` and `/model …` (picked and run, as the terminal UI's model picker does), else the command's
- * subcommands. Picking `/model` itself opens the model hub.
+ * subcommands. Picking a command that has a window opens it (Tab completes the word instead, to type arguments). A draft
+ * starting with `!` runs in the shell.
  *
  * Attachments work as in omp's editor: an image (pasted, dropped, or from "+") becomes an `[Image #N, WxH]` marker in the
  * text, a large paste offers omp's choice of a wrapped block, a `[Paste #N]` marker or the plain text, and a text file
@@ -128,13 +131,14 @@ export const Composer = memo(function Composer({
 	onDraftChange,
 	commands,
 	loadModels,
-	onOpenModels,
+	hasPanel,
+	onOpenPanel,
 	onPrompt,
 	onSteer,
 	onFollowUp,
 	onAbort,
 	canSteer = true,
-	canOpenModels = true,
+	canShell = false,
 	agentLabel = "omp",
 }: Props): ReactNode {
 	const [error, setError] = useState<string | null>(null);
@@ -172,15 +176,17 @@ export const Composer = memo(function Composer({
 	} | null>(null);
 
 	const message = draft.trim();
-	const isSlash = message.startsWith("/");
+	const shell = canShell ? parseShellCommand(message) : null;
+	/** Runs at once, whatever the agent does. */
+	const isCommand = message.startsWith("/") || shell !== null;
 	const needModels = wantsModels(commands, draft);
-	const menu = slashMenu(commands, draft, models);
+	const menu = slashMenu(commands, draft, models, hasPanel);
 	const matches = menu.items;
 	const menuOpen = (matches.length > 0 || menu.loading || (needModels && modelsError !== null)) && closedFor !== draft;
 	const active = Math.min(selected, matches.length - 1);
-	const steering = working && !isSlash;
+	const steering = working && !isCommand;
 	const effectiveMode: "steer" | "queue" = canSteer ? mode : "queue";
-	const sendLabel = !steering ? "Send" : effectiveMode === "steer" ? "Steer" : "Queue";
+	const sendLabel = shell ? "Run" : !steering ? "Send" : effectiveMode === "steer" ? "Steer" : "Queue";
 	const skills = useMemo(() => commands.filter(c => c.source === "skill"), [commands]);
 	const shownSkills = useMemo(() => {
 		const q = skillFilter.trim().toLowerCase();
@@ -308,14 +314,14 @@ export const Composer = memo(function Composer({
 		void addFiles(files);
 	};
 
-	/** A slash command goes without the images. */
+	/** A slash or shell command goes without the images. */
 	const send = async (
 		deliver: (message: string, images?: ImageWire[]) => Promise<Ack>,
 		text = draft,
 	): Promise<void> => {
 		const composed = compose(text, attachments);
 		const body = composed.message.trim();
-		const images = body.startsWith("/") ? [] : composed.images;
+		const images = body.startsWith("/") || (canShell && body.startsWith("!")) ? [] : composed.images;
 		if ((!body && images.length === 0) || disabled || sendingRef.current) return;
 		setError(null);
 		sendingRef.current = true;
@@ -333,9 +339,9 @@ export const Composer = memo(function Composer({
 		send(!steering ? onPrompt : effectiveMode === "steer" ? onSteer : onFollowUp);
 
 	const pick = (item: SlashItem): void => {
-		if (item.hub && canOpenModels) {
+		if (item.panel) {
 			edit("");
-			onOpenModels();
+			onOpenPanel(item.key);
 			return;
 		}
 		edit(item.fill);
@@ -395,7 +401,8 @@ export const Composer = memo(function Composer({
 			const item = matches[active];
 			if (item && (e.key === "Tab" || (enter && enterAction(commands, draft, item, navigated) === "pick"))) {
 				e.preventDefault();
-				pick(item);
+				if (item.panel && !enter) edit(item.fill);
+				else pick(item);
 				return;
 			}
 		}
@@ -474,6 +481,13 @@ export const Composer = memo(function Composer({
 						</li>
 					))}
 				</ul>
+			)}
+			{shell && (
+				<div className="composer-shell-note">
+					{shell.exclude
+						? "Shell command, hidden from the model"
+						: "Shell command: the model sees it and its output (!! hides them)"}
+				</div>
 			)}
 			{pendingPaste !== null && (
 				<div className="paste-menu" role="group" aria-label="Large paste">
@@ -647,7 +661,7 @@ export const Composer = memo(function Composer({
 				/>
 				<textarea
 					ref={input}
-					className="composer-input"
+					className={`composer-input${shell ? " composer-input--shell" : ""}`}
 					value={draft}
 					onChange={e => edit(e.target.value)}
 					onKeyDown={onKeyDown}

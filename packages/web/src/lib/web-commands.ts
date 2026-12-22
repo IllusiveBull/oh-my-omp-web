@@ -46,6 +46,37 @@ export const WEB_COMMANDS = [
 		input: { hint: "[count|duration] [--while|--until '<cmd>'] [prompt]" },
 		source: "builtin",
 	},
+	{ name: "settings", description: "omp's settings menu", source: "builtin" },
+	{
+		name: "agents",
+		description: "Settings of the sub-agents (models, limits, isolation)",
+		source: "builtin",
+	},
+	{
+		name: "extensions",
+		aliases: ["status"],
+		description: "MCP servers, plugins, marketplaces and SSH hosts",
+		source: "builtin",
+	},
+	{ name: "tree", description: "Browse the session's branches and go back to any point", source: "builtin" },
+	{
+		name: "branch",
+		aliases: ["rewind"],
+		description: "Rewind to one of your messages, keeping the old path as a branch",
+		source: "builtin",
+	},
+	{ name: "clear", description: "Clear the model's context, keeping the session", source: "builtin" },
+	{ name: "hotkeys", description: "Show the composer's keyboard shortcuts", source: "builtin" },
+	{
+		name: "login",
+		aliases: ["logout", "setup", "providers"],
+		description: "Open Accounts: sign in to and out of providers",
+		source: "builtin",
+	},
+	{ name: "git", description: "Open the Changes tab", source: "builtin" },
+	{ name: "local", description: "Open this session's local:// files", source: "builtin" },
+	{ name: "resume", description: "Open the session list", source: "builtin" },
+	{ name: "delete", description: "Delete this session and its transcript", source: "builtin" },
 	{ name: "exit", aliases: ["quit", "q"], description: "Close this session", source: "builtin" },
 ] as const satisfies readonly SlashCommandWire[];
 
@@ -69,8 +100,22 @@ function allowedWebCommand(name: WebCommandName, capabilities?: SessionCapabilit
 			return capabilities.goal;
 		case "loop":
 			return capabilities.loop;
+		// omp's own: its settings, extensions, session tree and context.
+		case "settings":
+		case "agents":
+		case "extensions":
+		case "tree":
+		case "branch":
+		case "clear":
+		case "hotkeys":
+			return capabilities.roles;
 		case "new":
 		case "copy":
+		case "login":
+		case "git":
+		case "local":
+		case "resume":
+		case "delete":
 		case "exit":
 			return true;
 	}

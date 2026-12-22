@@ -26,12 +26,13 @@ export interface ModelRoleStore {
 	writePresetRole(cwd: string, preset: string, role: string, selector: string | null): Promise<string | undefined>;
 }
 
-type RunConfig = (args: string[], cwd: string) => Promise<unknown>;
+export type RunConfig = (args: string[], cwd: string) => Promise<unknown>;
 
 /** `omp config <args> --json`, parsed. Throws with omp's message when it fails. */
 export function ompConfigRunner(ompPath: string, env: () => Record<string, string>): RunConfig {
 	return async (args, cwd) => {
-		const proc = Bun.spawn([ompPath, "config", ...args, "--json"], {
+		// Behind the action, not at the end: a value after `--` would swallow it.
+		const proc = Bun.spawn([ompPath, "config", args[0]!, "--json", ...args.slice(1)], {
 			cwd,
 			env: { ...Bun.env, ...env() },
 			stdout: "pipe",

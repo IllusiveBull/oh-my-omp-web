@@ -605,7 +605,8 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 						}
 						onOpenHandoff={openHandoff}
 						onNewSession={override => newSession.current!(override)}
-						onShowDock={tab => showDock({ tab })}
+						onShowDock={tab => showDock(tab === "agents" || tab === "btw" ? { tab } : { tab, ref: null })}
+						onOpenAccounts={toggleAccounts}
 						machineSessions={listedSessions(daemon.sessions[selected.machine] ?? [])}
 						onRelocate={next => {
 							const targetMachine = next.target.machine!;

@@ -392,6 +392,51 @@ export interface ModelRolesWire {
 	preset?: SessionPresetWire;
 }
 
+/** Ack data of `session.bash`: how a `!` command ended. */
+export interface BashRunWire {
+	/** Absent when the command was killed. */
+	exitCode?: number;
+	cancelled: boolean;
+	/**
+	 * What it printed (its end, when long), only when the transcript does not show it yet: omp holds a command's record
+	 * back while a turn runs.
+	 */
+	pendingOutput?: string;
+}
+
+/** One place in the session tree a client can go back to: a user message, a reply, a compaction or a branch summary. */
+export interface SessionTreeNode {
+	id: string;
+	/** The nearest listed entry before it; null for the first. */
+	parentId: string | null;
+	kind: "user" | "assistant" | "compaction" | "branch_summary";
+	/** One-line excerpt. */
+	text: string;
+	timestamp: string;
+	/** Lies on the branch the session is on. */
+	active: boolean;
+}
+
+/** One setting of omp's settings menu, as seen from the session's directory. */
+export interface OmpSettingWire {
+	/** Dotted key (`compaction.enabled`), as `omp config` takes it. */
+	id: string;
+	/** The menu's tab and section. */
+	tab: string;
+	group?: string;
+	label: string;
+	description: string;
+	/** Risk note omp shows above the description. */
+	warning?: string;
+	type: "boolean" | "number" | "string" | "enum" | "array" | "record";
+	/** Effective value; absent when unset, and for credentials. */
+	value?: unknown;
+	/** A credential: never sent, and not editable here. `true`: one is set. */
+	credential?: boolean;
+	/** The values omp's menu offers. */
+	options?: { value: string; label: string; description?: string }[];
+}
+
 /** omp's preset name rule (`isValidModelPresetName`): a letter, then letters, digits, `-` or `_`. */
 export const MODEL_PRESET_NAME = /^[a-zA-Z][\w-]*$/;
 
@@ -845,6 +890,35 @@ export type ClientMessage =
 	 * session's directory.
 	 */
 	| { t: "session.set_fallback_chain"; reqId: string; sessionId: string; key: string; chain: string[] }
+	/**
+	 * Runs one of omp's text-mode slash commands (`/mcp list`) and acks `{ output }`, what it printed, to this client only.
+	 * With `share` the output becomes a notice for every client instead, as when the command is typed.
+	 */
+	| { t: "session.command"; reqId: string; sessionId: string; command: string; share?: boolean }
+	/**
+	 * omp's `!command`: runs a shell command in the session's directory, which records it in the transcript; `exclude`
+	 * (`!!command`) keeps it out of the model's context. Needs terminals enabled on the machine (it is the same access).
+	 * Acks a {@link BashRunWire} when it ends. One at a time per session.
+	 */
+	| { t: "session.bash"; reqId: string; sessionId: string; command: string; exclude?: boolean }
+	/** Stops the session's running `session.bash` command. */
+	| { t: "session.bash_abort"; reqId: string; sessionId: string }
+	/** The session's tree (omp's `/tree`). Acks `{ nodes: SessionTreeNode[] }`, parents before children. */
+	| { t: "session.tree"; reqId: string; sessionId: string }
+	/**
+	 * Moves the session to another point of its tree; what came after stays as a branch (`summarize`: and is summarized
+	 * into the new one). For a user message that is the point before it. Acks `{ text? }`: that message, to edit and resend.
+	 */
+	| { t: "session.navigate"; reqId: string; sessionId: string; entryId: string; summarize?: boolean }
+	/** omp's `/clear`: empties the model's context, keeping the session. */
+	| { t: "session.clear"; reqId: string; sessionId: string }
+	/** The settings of omp's settings menu. Acks `{ settings: OmpSettingWire[] }`. */
+	| { t: "session.settings"; reqId: string; sessionId: string }
+	/**
+	 * Writes a setting to omp's global settings (`value` as `omp config set` takes it), or removes it there (null). Acks
+	 * `{ value?, warning? }`: the effective value, and why it is not the one written.
+	 */
+	| { t: "session.set_setting"; reqId: string; sessionId: string; key: string; value: string | null }
 	/** Manual compaction. Acks when it ends; every client sees it through the `compaction` events either way. */
 	| { t: "session.compact"; reqId: string; sessionId: string; instructions?: string }
 	/**

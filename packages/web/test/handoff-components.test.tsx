@@ -706,6 +706,7 @@ describe("SessionView: moved sessions, the banner and the switch action", () => 
 				onOpenHandoff={callbacks.onOpenHandoff ?? noop}
 				onNewSession={async () => null}
 				onShowDock={noop}
+				onOpenAccounts={() => {}}
 			/>,
 		);
 	}
