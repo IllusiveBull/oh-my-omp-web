@@ -617,8 +617,11 @@ export type UiRequest =
 	 */
 	| { id: string; method: "form"; html: string; images?: Record<string, string>; timeout?: number };
 
-/** Submitted value of one form control: text, a number for `number`/`range` inputs, or a group's checked values. */
-export type FormValue = string | number | string[];
+/**
+ * Submitted value of one form control: text, a number for `number`/`range` inputs, a group's checked values, or a
+ * `<booldeck>` card's verdict (a skipped card is left out).
+ */
+export type FormValue = string | number | boolean | string[];
 
 /** The human's answer; the daemon turns it into omp's `extension_ui_response`. */
 export type UiResponseBody =

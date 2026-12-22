@@ -153,6 +153,8 @@ function ParsedForm({
 	onRespond(response: UiResponseBody): void;
 }): ReactNode {
 	const [states, setStates] = useState<FieldState[]>(() => form.fields.map(initialState));
+	/** Each card's verdict; undefined while undecided, which submits as skipped. */
+	const [verdicts, setVerdicts] = useState<(boolean | undefined)[]>(() => form.cards.map(() => undefined));
 	const [tried, setTried] = useState(false);
 	const indexOf = useMemo(() => new Map(form.fields.map((field, index) => [field, index])), [form]);
 
@@ -171,6 +173,10 @@ function ParsedForm({
 			if (!field.name) return;
 			const value = valueOf(field, states[index]!);
 			if (value !== undefined) data[field.name] = value;
+		});
+		form.cards.forEach((card, index) => {
+			const verdict = verdicts[index];
+			if (card.name && verdict !== undefined) data[card.name] = verdict;
 		});
 		onRespond({ data });
 	};
@@ -192,11 +198,25 @@ function ParsedForm({
 		<>
 			<div className="uireq-form">
 				<Sections form={form} images={images} renderField={renderField} />
+				{form.cards.map((card, index) => (
+					<CardRequest
+						key={index}
+						card={card}
+						images={images}
+						verdict={verdicts[index]}
+						onChange={verdict => setVerdicts(prev => prev.with(index, verdict))}
+					/>
+				))}
 			</div>
 			<div className="uireq-options uireq-submit">
 				<button type="button" className="btn btn--primary" onClick={submit}>
 					Submit
 				</button>
+				{form.cards.length > 0 && (
+					<span className="uireq-progress">
+						{verdicts.filter(verdict => verdict !== undefined).length} of {form.cards.length} answered
+					</span>
+				)}
 			</div>
 		</>
 	);
@@ -225,19 +245,58 @@ export function FormRecord({
 		<div className="uireq-record">
 			<Sections form={form} renderField={renderField} />
 			{form.cards.map((card, i) => (
-				<CardRecord key={i} card={card} value={card.name && data ? data[card.name] : undefined} />
+				<CardRecord key={i} card={card} data={data} />
 			))}
 		</div>
 	);
 }
 
-/** One `<booldeck>` card and the side it was swiped to: `true` (yes) and `false` (no) arrive as data. */
-function CardRecord({ card, value }: { card: SwipeCard; value: unknown }): ReactNode {
+/**
+ * One `<booldeck>` card to answer. The buttons stand on the sides omp swipes to: no left, yes right; pressing the
+ * chosen one again takes the verdict back.
+ */
+function CardRequest({
+	card,
+	images,
+	verdict,
+	onChange,
+}: {
+	card: SwipeCard;
+	images?: Readonly<Record<string, string>>;
+	verdict: boolean | undefined;
+	onChange(verdict: boolean | undefined): void;
+}): ReactNode {
+	const side = (value: boolean, label: string): ReactNode => (
+		<button
+			type="button"
+			className={verdict === value ? "btn btn--primary" : "btn"}
+			aria-pressed={verdict === value}
+			onClick={() => onChange(verdict === value ? undefined : value)}
+		>
+			{label}
+		</button>
+	);
+	return (
+		<div className="uireq-q" role="group">
+			{card.blocks.map((block, i) =>
+				block.kind === "field" ? null : <ContextBlock key={i} block={block} images={images} />,
+			)}
+			<div className="uireq-options uireq-verdict">
+				{side(false, `✗ ${card.no}`)}
+				{side(true, `✓ ${card.yes}`)}
+			</div>
+		</div>
+	);
+}
+
+/** One `<booldeck>` card and its verdict in `data`; no verdict line when `data` is null (nothing submitted). */
+function CardRecord({ card, data }: { card: SwipeCard; data: Readonly<Record<string, FormValue>> | null }): ReactNode {
+	const value = card.name && data ? data[card.name] : undefined;
 	const answer = value === true ? `✓ ${card.yes}` : value === false ? `✗ ${card.no}` : "— skipped";
 	return (
 		<div className="uireq-q">
 			{card.blocks.map((block, i) => (block.kind === "field" ? null : <ContextBlock key={i} block={block} />))}
-			<div className="uireq-answer">{answer}</div>
+			{data && <div className="uireq-answer">{answer}</div>}
 		</div>
 	);
 }
