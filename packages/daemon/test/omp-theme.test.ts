@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { loadThemeJson } from "@oh-my-pi/pi-tui/theme/loader";
 import { ompTheme } from "../src/omp-theme";
 
 describe("ompTheme", () => {
@@ -14,7 +15,9 @@ describe("ompTheme", () => {
 		expect(theme.dark.statusLineModel).toBe("#d787af"); // a hex in dark.json
 		expect(theme.dark.accent).toBe("#febc38"); // through a var
 		expect(theme.dark.statusLineStaged).toMatch(/^#[0-9a-f]{6}$/i); // 256-colour index 70
-		expect(theme.light.statusLineModel).toBe("#875f87");
+		// A hex in light.json, read from there: omp retunes its palette between releases.
+		expect(theme.light.statusLineModel).toBe(String((await loadThemeJson("light")).colors.statusLineModel));
+		expect(theme.light.statusLineModel).not.toBe(theme.dark.statusLineModel);
 	});
 
 	test("an unknown theme name fails instead of guessing colours", async () => {
