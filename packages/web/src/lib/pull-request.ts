@@ -1,6 +1,6 @@
 import { isPullRequestOver, parsePullRequestUrl, type PullRequestLink } from "@omp-web/protocol";
 
-export type PullRequestTone = "ok" | "warn" | "err" | "muted";
+export type PullRequestTone = "ok" | "warn" | "err" | "merged" | "muted";
 
 /** `#123`. */
 export const pullRequestNumber = (link: PullRequestLink): string => `#${parsePullRequestUrl(link.url)?.number ?? "?"}`;
@@ -31,9 +31,10 @@ export function pullRequestSummary(link: PullRequestLink): string {
 	return [state, CHECKS_TEXT[status.checks], REVIEW_TEXT[status.review]].filter(Boolean).join(", ");
 }
 
-/** The worst thing about a pull request that is still open. */
+/** The worst thing about a pull request that is still open; a merged one has a tone of its own, a closed one none. */
 export function pullRequestTone({ status }: PullRequestLink): PullRequestTone {
-	if (!status || status.state === "merged" || status.state === "closed") return "muted";
+	if (status?.state === "merged") return "merged";
+	if (!status || status.state === "closed") return "muted";
 	if (status.checks === "failing" || status.review === "changes_requested") return "err";
 	if (status.checks === "pending" || status.checks === "cancelled") return "warn";
 	return status.checks === "passing" ? "ok" : "muted";
