@@ -177,8 +177,8 @@ describe("SessionList", () => {
 
 	test("the focus filter is the project chip, naming the focused project or all of them; worktrees and project management live in its menu", () => {
 		const focused = render("home", "/p/app", "");
-		expect(focused).toMatch(/title="Project"[^>]*>.*?app<\/button>/);
-		expect(render("home", "", "")).toMatch(/title="Project"[^>]*>.*?All projects<\/button>/);
+		expect(focused).toMatch(/title="Project"[^>]*>.*?app<\/span><\/button>/);
+		expect(render("home", "", "")).toMatch(/title="Project"[^>]*>.*?All projects<\/span><\/button>/);
 		expect(focused).not.toContain("<select");
 		expect(focused).not.toContain('name="worktree"');
 		expect(focused).not.toContain('name="project-path"');

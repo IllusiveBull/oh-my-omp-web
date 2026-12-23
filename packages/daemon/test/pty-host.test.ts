@@ -124,7 +124,8 @@ describe("what the shell's environment is", () => {
 			expect(env.COLORTERM).toBe("truecolor");
 			expect(env.HOME).toBe(home);
 			expect(env.PATH).toBeTruthy();
-			expect(env.LANG ?? env.LC_ALL ?? env.LC_CTYPE).toMatch(/UTF-?8/i);
+			// The locale in effect: POSIX's order, where an empty variable counts as unset.
+			expect(env.LC_ALL || env.LC_CTYPE || env.LANG).toMatch(/UTF-?8/i);
 		},
 	);
 
