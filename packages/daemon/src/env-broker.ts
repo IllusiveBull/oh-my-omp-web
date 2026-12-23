@@ -119,6 +119,22 @@ export class EnvBroker {
 		void this.probe();
 	}
 
+	/** Resolves true once the broker answered and accepted the token, false when it did not within `timeoutMs`. */
+	whenOk(timeoutMs: number): Promise<boolean> {
+		if (this.#status.state === "ok") return Promise.resolve(true);
+		const { promise, resolve } = Promise.withResolvers<boolean>();
+		const settle = (ok: boolean): void => {
+			clearTimeout(timer);
+			off();
+			resolve(ok);
+		};
+		const off = this.onChange(() => {
+			if (this.#status.state === "ok") settle(true);
+		});
+		const timer = setTimeout(() => settle(false), timeoutMs);
+		return promise;
+	}
+
 	/** Starts the periodic probe. */
 	start(): void {
 		this.#timer ??= setInterval(() => void this.probe(), this.#intervalMs);

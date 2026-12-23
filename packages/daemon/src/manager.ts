@@ -33,6 +33,7 @@ import { probeLeases, type LeaseReport } from "./lease";
 import { ompConfigRunner, ompModelRoles, type ModelRoleStore } from "./model-roles";
 import { ompSettings, type SettingsStore } from "./omp-settings";
 import { ompTheme } from "./omp-theme";
+import { type OpenSession, OpenSessions } from "./open-sessions";
 import { MemoryOwnedSessions, type OwnedSessions } from "./owned";
 import { OmpRpcSource } from "./omp-source";
 import { UnregisteredDirectory } from "./projects";
@@ -70,6 +71,9 @@ export interface SessionSpec {
 	/** Optional initial permission approval mode for Antigravity sessions (`ask`, `edits`, `auto`). */
 	permissionMode?: PermissionMode;
 }
+
+/** How many omp processes {@link SessionManager.reopenSessions} starts at a time. */
+const REOPEN_CONCURRENCY = 3;
 
 /** Ids other than `info.id` that name a hosted session's conversation. */
 function aliasesOf(info: SessionInfo, conversation: Conversation | undefined): string[] {
@@ -114,6 +118,8 @@ export interface ManagerOptions {
 	resolveCwd: (cwd: string, confirmedTakeover?: boolean) => Promise<string>;
 	/** The set of sessions this daemon owns (default: in memory; the daemon passes one that survives restarts). */
 	owned?: OwnedSessions;
+	/** The hosted sessions, for the next run to host again (default: in memory; the daemon passes one that is a file). */
+	open?: OpenSessions;
 	/** Environment added to every omp child (read at spawn time): the credential broker's URL and token. */
 	childEnv?: () => Record<string, string>;
 	/**
@@ -149,6 +155,11 @@ export class SessionManager {
 	readonly #opening = new Map<string, Promise<StoredSession>>();
 	/** Ids of sessions this daemon created, forked or took over with confirmation: no further takeover confirmation. */
 	readonly #owned: OwnedSessions;
+	/** What is hosted, plus what the previous run hosted and {@link reopenSessions} has not settled yet. */
+	readonly #open: OpenSessions;
+	/** Stored conversations being hosted right now, by conversation id: a second request joins instead of starting a second omp. */
+	readonly #reopening = new Map<string, Promise<HostedSession>>();
+	#closing = false;
 	/** Session ids an environment switch is working on, by operation id: clients may not drive them meanwhile. */
 	readonly #reserved = new Map<string, Set<string>>();
 	/** One promise per user action, from dispatch until failure or unhosting. */
@@ -171,6 +182,7 @@ export class SessionManager {
 
 	constructor(private readonly options: ManagerOptions) {
 		this.#owned = options.owned ?? new MemoryOwnedSessions();
+		this.#open = options.open ?? new OpenSessions();
 		const config = ompConfigRunner(options.ompPath, () => options.childEnv?.() ?? {});
 		this.#roles = options.modelRoles ?? ompModelRoles(config);
 		this.#settings = options.settings ?? ompSettings(config);
@@ -547,23 +559,9 @@ export class SessionManager {
 			}
 		}
 		if (!conversation) throw new Error(`unknown session: ${id}`);
-		if (conversation.backend === "antigravity") {
-			if (!conversation.cwd) {
-				throw new Error(
-					"This Antigravity session has no recorded project directory, so it can only be viewed read-only.",
-				);
-			}
-			return this.#spawn(
-				{
-					cwd: conversation.cwd,
-					backend: "antigravity",
-					resume: conversation.id,
-					transcriptPath: conversation.path || undefined,
-					initialTitle: conversation.title,
-				},
-				conversation.memberIds,
-			);
-		}
+		const reopening = this.#reopening.get(conversation.id);
+		if (reopening) return reopening;
+		if (conversation.backend === "antigravity") return this.#reopen(conversation);
 		if (await this.leaseHeld(conversation.memberIds)) {
 			throw new SessionActionError(
 				"This session is open in another omp process (its ownership lease is held), so it stays read-only here until that process exits.",
@@ -586,7 +584,101 @@ export class SessionManager {
 				"confirm_takeover",
 			);
 		}
-		return this.#spawn({ cwd, resume: conversation.path }, conversation.memberIds, true);
+		return this.#reopen(conversation, { cwd });
+	}
+
+	/** Hosts a stored conversation in a new process; `cwd`, when given, went through `resolveCwd` already. */
+	#reopen(
+		conversation: Conversation,
+		options: { cwd?: string; permissionMode?: PermissionMode } = {},
+	): Promise<HostedSession> {
+		const running = this.#reopening.get(conversation.id);
+		if (running) return running;
+		const agy = conversation.backend === "antigravity";
+		if (agy && !conversation.cwd) {
+			return Promise.reject(
+				new Error(
+					"This Antigravity session has no recorded project directory, so it can only be viewed read-only.",
+				),
+			);
+		}
+		const cwd = options.cwd ?? conversation.cwd;
+		const spec: SessionSpec = agy
+			? {
+					cwd,
+					backend: "antigravity",
+					resume: conversation.id,
+					transcriptPath: conversation.path || undefined,
+					initialTitle: conversation.title,
+					permissionMode: options.permissionMode,
+				}
+			: { cwd, resume: conversation.path };
+		const pending = this.#spawn(
+			spec,
+			conversation.memberIds,
+			options.cwd !== undefined,
+			undefined,
+			conversation.modifiedAt,
+		).finally(() => this.#reopening.delete(conversation.id));
+		this.#reopening.set(conversation.id, pending);
+		return pending;
+	}
+
+	/**
+	 * Hosts the sessions again that were open when the previous run ended, however it ended. A run that was in progress
+	 * is not continued: the session comes back idle. One that fails to start stays recorded for the next restart.
+	 * `leaseWaitMs`: how long to wait for the previous run's omp to let go of a session; whoever holds it after that is
+	 * somebody else, and the session is left to them.
+	 */
+	async reopenSessions({ leaseWaitMs = 30_000, leasePollMs = 1_000 } = {}): Promise<void> {
+		const sessions = this.#open.list().filter(session => !this.#hosted.has(session.id));
+		if (sessions.length === 0) return;
+		await this.refresh();
+		const deadline = Date.now() + leaseWaitMs;
+		const queue = sessions.values();
+		const work = async (): Promise<void> => {
+			for (const session of queue) {
+				await this.#reopenRecorded(session, deadline, leasePollMs).catch(error => {
+					if (this.#closing) return;
+					const reason = error instanceof Error ? error.message : String(error);
+					console.warn(`omp-webd: session ${session.sessionId} was not reopened: ${reason}`);
+				});
+			}
+		};
+		await Promise.all(Array.from({ length: REOPEN_CONCURRENCY }, work));
+	}
+
+	async #reopenRecorded(recorded: OpenSession, deadline: number, pollMs: number): Promise<void> {
+		// Gone from the record: resumed under its new id, or deleted, by a client meanwhile.
+		while (!this.#closing && this.#open.has(recorded.id)) {
+			const conversation = this.#conversationOf(recorded.sessionId) ?? this.#conversationOf(recorded.id);
+			if (this.#hostedFor(recorded.id, conversation)) return;
+			// A session that never got a message has no file: nothing to reopen.
+			if (!conversation) return this.#open.delete(recorded.id);
+			if (conversation.backend === "antigravity" || !(await this.leaseHeld(conversation.memberIds))) {
+				// The probe took a moment: a client may have resumed or deleted the session.
+				if (this.#closing || !this.#open.has(recorded.id)) return;
+				if (this.#hostedFor(recorded.id, conversation)) return;
+				const session = await this.#reopen(conversation, { permissionMode: recorded.permissionMode });
+				if (session.id !== recorded.id) this.#open.delete(recorded.id);
+				return;
+			}
+			if (Date.now() >= deadline) return this.#open.delete(recorded.id);
+			await Bun.sleep(pollMs);
+		}
+	}
+
+	/** Records a session, once hosted, for the next run. One an environment switch works on is not: the switch settles it. */
+	#remember(session: HostedSession): void {
+		if (this.#hosted.get(session.id) !== session) return;
+		if (this.isReserved(session.id) !== undefined) return this.#open.delete(session.id);
+		const { permissionMode } = session;
+		this.#open.set({
+			id: session.id,
+			sessionId: session.info.sessionId,
+			...(permissionMode ? { permissionMode } : {}),
+			...(Object.keys(this.options.childEnv?.() ?? {}).length > 0 ? { broker: true } : {}),
+		});
 	}
 
 	/** Copies a session into a new hosted session (`omp --fork`). The source is only read, so a held one can be forked. */
@@ -651,6 +743,8 @@ export class SessionManager {
 		replaces: string[] = [],
 		cwdAlreadyResolved = false,
 		creationId?: string,
+		/** The stored conversation's last activity: hosting it again is not one. */
+		modifiedAt?: number,
 	): Promise<HostedSession> {
 		const spec = cwdAlreadyResolved ? requested : { ...requested, cwd: await this.options.resolveCwd(requested.cwd) };
 		const info = await stat(spec.cwd).catch(() => null);
@@ -665,7 +759,10 @@ export class SessionManager {
 			session = await HostedSession.attach({
 				source,
 				cwd: spec.cwd,
-				onInfoChange: () => this.#changed(),
+				onInfoChange: changed => {
+					this.#remember(changed);
+					this.#changed();
+				},
 				goalContinuesOverRpc: async () => {
 					const modes = await this.#readSetting("goal.continuationModes", spec.cwd);
 					return Array.isArray(modes) && modes.includes("rpc");
@@ -675,6 +772,10 @@ export class SessionManager {
 			await source.stop();
 			throw error;
 		}
+		if (this.#closing) {
+			await session.close();
+			throw new Error("the daemon is shutting down");
+		}
 		const existing = this.#hosted.get(session.id);
 		if (existing) {
 			// omp opened a session this daemon already hosts (e.g. a resume that resolved to the same newest copy).
@@ -683,9 +784,14 @@ export class SessionManager {
 			return existing;
 		}
 		if (creationId !== undefined) session.info.creationId = creationId;
+		if (modifiedAt !== undefined) session.info.modifiedAt = modifiedAt;
 		this.#hosted.set(session.id, session);
 		this.#owned.add(session.id);
-		for (const id of replaces) this.#stored.delete(id);
+		this.#remember(session);
+		for (const id of replaces) {
+			this.#stored.delete(id);
+			if (id !== session.id) this.#open.delete(id);
+		}
 		for (const listener of this.#hostedListeners) listener(session);
 		this.#changed();
 		this.#replaced([session.id, ...replaces]);
@@ -744,11 +850,14 @@ export class SessionManager {
 		const held = this.#reserved.get(opId) ?? new Set<string>();
 		for (const id of ids) held.add(id);
 		this.#reserved.set(opId, held);
+		for (const session of this.#hosted.values()) this.#remember(session);
 		this.#changed();
 	}
 
 	release(opId: string): void {
-		if (this.#reserved.delete(opId)) this.#changed();
+		if (!this.#reserved.delete(opId)) return;
+		for (const session of this.#hosted.values()) this.#remember(session);
+		this.#changed();
 	}
 
 	/** The operation that reserved the session `id` names (directly or through its conversation), if any. */
@@ -920,14 +1029,19 @@ export class SessionManager {
 			}
 		}
 
-		for (const sid of ids) this.#stored.delete(sid);
+		for (const sid of ids) {
+			this.#stored.delete(sid);
+			this.#open.delete(sid);
+		}
 		await this.refresh().catch(() => {});
 		this.#changed();
 		if (hosted) hosted.ended("deleted by user");
 		this.#replaced([...ids]);
 	}
 
+	/** Stops every hosted session at daemon shutdown; they stay recorded as open, for the next run to host again. */
 	async closeAll(): Promise<void> {
+		this.#closing = true;
 		if (this.#poll) clearInterval(this.#poll);
 		this.#poll = null;
 		await Promise.all([...this.#hosted.values()].map(s => s.close().catch(() => {})));
@@ -939,5 +1053,6 @@ export class SessionManager {
 		const creationId = this.#hosted.get(id)?.info.creationId;
 		if (creationId !== undefined) this.#creating.delete(creationId);
 		this.#hosted.delete(id);
+		this.#open.delete(id);
 	}
 }

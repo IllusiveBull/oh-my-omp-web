@@ -151,6 +151,17 @@ describe("EnvBroker", () => {
 		expect(broker.status()).toMatchObject({ state: "unreachable", message: "the broker did not answer in time" });
 	});
 
+	test("whenOk waits for a broker handed over later, and gives up after its timeout", async () => {
+		const fake = fakeBroker();
+		const broker = new EnvBroker();
+		expect(await broker.whenOk(20)).toBe(false);
+		const waiting = broker.whenOk(5_000);
+		broker.setGateway(null); // the gateway's own broker is still starting
+		broker.setGateway({ url: fake.url, token: TOKEN });
+		expect(await waiting).toBe(true);
+		expect(await broker.whenOk(0)).toBe(true);
+	});
+
 	test("a rejected token is `unauthorized`, distinct from unreachable", async () => {
 		const fake = fakeBroker();
 		const broker = new EnvBroker();

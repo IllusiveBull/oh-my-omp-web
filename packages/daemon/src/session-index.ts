@@ -75,7 +75,7 @@ async function newestCopy(members: readonly DiskSession[]): Promise<DiskSession>
 	return members.find(m => m.path === continuation?.session.path) ?? continuation?.session ?? first;
 }
 
-/** How much of a file's end is read to find its last entries; a `session_exit` record is a few hundred bytes. */
+/** How much of a file's end is read first to find its last entry; more when that holds only {@link isProcessRecord}s. */
 const TAIL_BYTES = 16 * 1024;
 /** Last activity per file, by path, valid while the file's mtime and size are unchanged. */
 const activityCache = new Map<string, { mtime: number; size: number; at: number }>();
@@ -86,9 +86,9 @@ const activityCache = new Map<string, { mtime: number; size: number; at: number 
 const PREVIEW_CHARS = 200;
 
 /**
- * When the file last changed in a way a reader cares about: its mtime, unless the file ends in the `session_exit`
- * records omp appends when a process lets go of the session (closing it here, quitting the TUI, a daemon restart). That
- * is not news, so the time of the last entry before them counts instead; otherwise every close would mark the
+ * When the file last changed in a way a reader cares about: its mtime, unless the file ends in the records omp appends
+ * when a process opens or lets go of the session (resuming or closing it here, quitting the TUI, a daemon restart).
+ * That is not news, so the time of the last entry before them counts instead; otherwise every restart would mark the
  * conversation unread.
  */
 async function lastActivity(session: DiskSession): Promise<number> {
@@ -99,14 +99,17 @@ async function lastActivity(session: DiskSession): Promise<number> {
 	if (cached && cached.mtime === mtime && cached.size === size) return cached.at;
 	let at = mtime;
 	try {
-		const tail = await file.slice(Math.max(0, size - TAIL_BYTES), size).text();
-		// The first line may be cut by the slice; it is only used when it parses.
-		const lines = tail.split("\n").filter(line => line.trim() !== "");
-		let i = lines.length - 1;
-		while (i >= 0 && isSessionExit(lines[i]!)) i--;
-		if (i < lines.length - 1 && i >= 0) {
-			const stamp = entryTime(lines[i]!);
+		for (let bytes = TAIL_BYTES; ; bytes *= 4) {
+			const start = Math.max(0, size - bytes);
+			const lines = (await file.slice(start, size).text()).split("\n").filter(line => line.trim() !== "");
+			let i = lines.length - 1;
+			while (i >= 0 && isProcessRecord(lines[i]!)) i--;
+			if (i === lines.length - 1) break;
+			// The slice may have cut its first line: read further back.
+			if (i <= 0 && start > 0) continue;
+			const stamp = i >= 0 ? entryTime(lines[i]!) : undefined;
 			if (stamp !== undefined && stamp < mtime) at = stamp;
+			break;
 		}
 	} catch {
 		// Unreadable now: the mtime stands, and the next scan tries again.
@@ -125,9 +128,12 @@ function parseEntry(line: string): Record<string, unknown> | undefined {
 	}
 }
 
-function isSessionExit(line: string): boolean {
+/** Whether a line only records that a process opened or let go of the session. */
+function isProcessRecord(line: string): boolean {
 	const entry = parseEntry(line);
-	return entry?.type === "custom" && entry.customType === "session_exit";
+	return (
+		entry?.type === "custom" && (entry.customType === "session_exit" || entry.customType === "session_activation")
+	);
 }
 
 function entryTime(line: string): number | undefined {

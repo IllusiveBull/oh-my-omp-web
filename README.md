@@ -226,6 +226,8 @@ bun run start
 
 Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. You can take over an idle session after confirmation. If its working directory is outside all projects, confirming also registers that directory as a project.
 
+Sessions that are open when the daemon stops, crashes or is killed are reopened when it starts again. A reply that was still running is cut off, and the session comes back idle. Sessions you closed stay closed, a session without any message is not kept, and one another `omp` process has taken over meanwhile is left to it.
+
 Since `omp` 19.5, session ownership depends on the shared `omp` daemon, not lock files. Use the same `omp` version and daemon endpoint for the Web service and terminal on each machine. Check `HOME`, `PI_CONFIG_DIR`, Linux `XDG_STATE_HOME` and any `OMP_DAEMON_DIR` or `OMP_DAEMON_TCP` overrides. Close old sessions before upgrading: offline processes or processes using a different daemon may appear idle.
 
 Models that support long-running reasoning offer `persistent` in the thinking menu. The status line’s quick roles follow the current session’s preset. The model roles window has a preset menu: pick a preset to switch the session to it, or `No preset` to leave it (`/modelpreset clear`, which also clears the default preset for new sessions). `Save to <preset>` and `Save as preset` store the session’s current roles and thinking level in that preset or a new one. Role changes save to the preset the session is on, or to global settings when it is on none.
@@ -324,7 +326,7 @@ bun run start machine remove <machine-id>
 | Item | Path | Notes |
 | --- | --- | --- |
 | Config & secrets | `~/.config/omp-web` (`%APPDATA%\omp-web`) | `config.json`, `token`, `machine-keys.json`, `credential`, `vapid.json` (mode `600` / restricted ACL) |
-| State & SQLite | `~/.local/state/omp-web` (`%LOCALAPPDATA%\omp-web`) | `gateway.db`, `replicas/<machine-id>/`, `projects.json`, `chats/`, `owned-sessions.json`, `machine-id` |
+| State & SQLite | `~/.local/state/omp-web` (`%LOCALAPPDATA%\omp-web`) | `gateway.db`, `replicas/<machine-id>/`, `projects.json`, `chats/`, `owned-sessions.json`, `open-sessions.json`, `machine-id` |
 | Auth broker state | `<state dir>/auth-broker/.omp/` | `agent.db`, `auth-broker.token` (override with `broker.home`) |
 
 **Security defaults:**

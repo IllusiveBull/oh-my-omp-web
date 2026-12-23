@@ -91,8 +91,8 @@ export interface HostedSessionOptions {
 	cwd: string;
 	log?: EventLogOptions;
 	now?: () => number;
-	/** Called when phase, model, title or the session file changed. */
-	onInfoChange?: () => void;
+	/** Called when phase, model, title, the session file or the permission mode changed. */
+	onInfoChange?: (session: HostedSession) => void;
 	/** Sub-agent frames are batched per agent for this long before they are published (ms). */
 	subagentFlushMs?: number;
 	/**
@@ -143,7 +143,7 @@ export class HostedSession implements SessionHandle {
 	readonly #capabilities: SessionCapabilities;
 	readonly #channel: ViewChannel;
 	readonly #now: () => number;
-	readonly #onInfoChange: (() => void) | undefined;
+	readonly #onInfoChange: ((session: HostedSession) => void) | undefined;
 	#pendingUi = new Map<string, UiRequest>();
 	/** Append-order cursor for `get_entries(since)`. */
 	#lastEntryId: string | undefined;
@@ -323,6 +323,11 @@ export class HostedSession implements SessionHandle {
 
 	get id(): string {
 		return this.#info.id;
+	}
+
+	/** The approval policy in force (Antigravity only). */
+	get permissionMode(): PermissionMode | undefined {
+		return this.#channel.view.status?.permissionMode;
 	}
 
 	/** Whether no conversation has started in this session yet (fresh, idle, unprompted). */
@@ -595,6 +600,7 @@ export class HostedSession implements SessionHandle {
 		}
 		await this.#source.setPermissionMode(mode);
 		await this.#refreshStatus();
+		this.#onInfoChange?.(this);
 	}
 
 	/** Every client sees the `compaction` events and the new `compaction` entry; the ack only tells the caller. */
@@ -903,7 +909,7 @@ export class HostedSession implements SessionHandle {
 			next.file !== this.#info.file;
 		// Strictly increasing, so a change in the same millisecond as the previous one still reads as newer (unread markers compare it).
 		this.#info = changed ? { ...next, modifiedAt: Math.max(this.#now(), this.#info.modifiedAt + 1) } : this.#info;
-		if (changed) this.#onInfoChange?.();
+		if (changed) this.#onInfoChange?.(this);
 	}
 
 	#emit(ev: SessionEvent, bytes = 256): void {
