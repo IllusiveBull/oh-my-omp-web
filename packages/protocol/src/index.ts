@@ -7,6 +7,7 @@ export * from "./handoff";
 export * from "./heartbeat";
 export * from "./link";
 export * from "./messages";
+export * from "./pull-request";
 export * from "./push";
 export * from "./relay";
 export * from "./session-list";

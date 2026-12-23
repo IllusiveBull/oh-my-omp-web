@@ -9,6 +9,8 @@ import {
 	type GatewaySessionInfo,
 	type HandoffWire,
 	type ProjectInfo,
+	type PullRequestLink,
+	type PullRequestStatus,
 	type ReplicaFileMeta,
 	type ReplicaInfo,
 	type SessionInfo,
@@ -174,6 +176,20 @@ CREATE INDEX thread_hops_thread ON thread_hops(thread_id, at);
 	{
 		version: 7,
 		sql: "ALTER TABLE machines ADD COLUMN antigravity TEXT;",
+	},
+	{
+		version: 8,
+		sql: `
+-- Pull requests linked to a thread. status is the last one read (PullRequestStatus), error why the read after it failed.
+CREATE TABLE thread_pull_requests (
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	url TEXT NOT NULL,
+	linked_at INTEGER NOT NULL,
+	status TEXT,
+	error TEXT,
+	PRIMARY KEY (thread_id, url)
+);
+`,
 	},
 ];
 
@@ -505,6 +521,7 @@ export class GatewayStore {
 		const replicas = new Map<string, ReplicaRow[]>();
 		for (const r of this.replicaRows(machineId)) replicas.set(r.sessionId, [...(replicas.get(r.sessionId) ?? []), r]);
 		const hops = this.#hopsByThread();
+		const pullRequests = this.#pullRequestsByThread();
 		const active = this.activeHandoffs();
 		return (JSON.parse(row.sessions) as SessionInfo[]).flatMap(info => {
 			const threadId = known.get(info.id);
@@ -512,6 +529,7 @@ export class GatewayStore {
 			const ids = [info.id, info.sessionId, ...info.aliases];
 			const replica = replicaInfo(ids.flatMap(id => replicas.get(id) ?? []));
 			const chain = hops.get(threadId);
+			const linked = pullRequests.get(threadId);
 			const movedTo = chain ? movedToOf(chain, machineId, ids) : undefined;
 			const handoff = handoffMarker(active, threadId, machineId, ids, info.cwd);
 			return [
@@ -520,6 +538,7 @@ export class GatewayStore {
 					threadId,
 					unread: info.modifiedAt > (read.get(threadId) ?? 0),
 					...(replica ? { replica } : {}),
+					...(linked ? { pullRequests: linked } : {}),
 					...(chain ? { hops: chain } : {}),
 					...(movedTo ? { movedTo } : {}),
 					...(handoff ? { handoff } : {}),
@@ -572,6 +591,56 @@ export class GatewayStore {
 			)
 			.run(thread, this.#now());
 		return true;
+	}
+
+	// -- pull requests -------------------------------------------------------
+
+	/**
+	 * Links a pull request to a session's thread. Linking one again that was merged or closed reads it anew (it may have
+	 * been reopened). Returns whether anything changed.
+	 */
+	linkPullRequest(machineId: string, sessionId: string, url: string): boolean {
+		const thread = this.#threadsOf(machineId).get(sessionId);
+		if (thread === undefined) throw new UnknownSessionError(`unknown session: ${sessionId}`);
+		return (
+			this.#db
+				.query(
+					`INSERT INTO thread_pull_requests (thread_id, url, linked_at) VALUES (?, ?, ?)
+					ON CONFLICT(thread_id, url) DO UPDATE SET status = NULL, error = NULL
+					WHERE json_extract(status, '$.state') IN ('merged', 'closed')`,
+				)
+				.run(thread, url, this.#now()).changes > 0
+		);
+	}
+
+	unlinkPullRequest(machineId: string, sessionId: string, url: string): boolean {
+		const thread = this.#threadsOf(machineId).get(sessionId);
+		if (thread === undefined) throw new UnknownSessionError(`unknown session: ${sessionId}`);
+		return (
+			this.#db.query("DELETE FROM thread_pull_requests WHERE thread_id = ? AND url = ?").run(thread, url).changes > 0
+		);
+	}
+
+	savePullRequest(threadId: string, link: PullRequestLink): void {
+		this.#db
+			.query("UPDATE thread_pull_requests SET status = ?3, error = ?4 WHERE thread_id = ?1 AND url = ?2")
+			.run(threadId, link.url, link.status ? JSON.stringify(link.status) : null, link.error ?? null);
+	}
+
+	#pullRequestsByThread(): Map<string, PullRequestLink[]> {
+		const out = new Map<string, PullRequestLink[]>();
+		for (const r of this.#db
+			.query("SELECT thread_id, url, status, error FROM thread_pull_requests ORDER BY linked_at, rowid")
+			.all() as { thread_id: string; url: string; status: string | null; error: string | null }[]) {
+			const list = out.get(r.thread_id) ?? [];
+			list.push({
+				url: r.url,
+				...(r.status === null ? {} : { status: JSON.parse(r.status) as PullRequestStatus }),
+				...(r.error === null ? {} : { error: r.error }),
+			});
+			out.set(r.thread_id, list);
+		}
+		return out;
 	}
 
 	#threadsOf(machineId: string): Map<string, string> {

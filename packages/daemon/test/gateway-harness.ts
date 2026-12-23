@@ -25,7 +25,7 @@ import { GatewayStore } from "../src/db";
 import type { EnvBroker } from "../src/env-broker";
 import type { AttentionSink } from "../src/attention";
 import type { HandoffPort } from "../src/handoff-service";
-import { EnvHost, type EnvIdentity, type ReplicaPolicy } from "../src/env-host";
+import { EnvHost, type EnvHostOptions, type EnvIdentity, type ReplicaPolicy } from "../src/env-host";
 import { Gateway, type AuthPort } from "../src/gateway";
 import { startGatewayServer, type GatewayServerOptions } from "../src/gateway-server";
 import { registerLocalEnv, type LocalEnv } from "../src/local-env";
@@ -44,6 +44,7 @@ export const HELLO: DaemonHello = {
 	protocol: PROTOCOL_VERSION,
 	daemonVersion: "test",
 	omp: { version: "1.0.0", expectedVersion: "1.0.0", versionMismatch: false },
+	pullRequests: true,
 	leaseWarnings: [],
 };
 
@@ -94,6 +95,8 @@ export interface HarnessOptions {
 	createSource?: (spec: SessionSpec, index: number) => Promise<RpcSource>;
 	/** The gateway machine's handoff implementation (default: none, so it refuses environment switches). */
 	handoff?: HandoffPort;
+	/** How the gateway machine reads pull requests (default: the daemon's, i.e. `gh`). */
+	pullRequests?: EnvHostOptions["pullRequests"];
 	sessionDir?: string;
 	/** Session ids reported as held by another omp process. */
 	heldIds?: Set<string>;
@@ -168,6 +171,7 @@ export class Harness {
 			broker: options.broker,
 			terminals: options.terminals,
 			handoff: options.handoff,
+			pullRequests: options.pullRequests,
 		});
 		const store = GatewayStore.open(":memory:");
 		const gateway = new Gateway({

@@ -148,6 +148,9 @@ export class EnvEndpoint {
 			case "broker.config":
 				this.host.brokerConfig(msg.config);
 				break;
+			case "pr.watch":
+				this.host.watchPullRequests?.(this, msg.urls);
+				break;
 			case "op":
 				void this.#runOp(msg.id, msg.op, msg.args);
 				break;

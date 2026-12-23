@@ -22,6 +22,7 @@ import { FileService } from "./file-service";
 import { locateOmpUrl, sessionArtifactsDir } from "./omp-urls";
 import { OmpUsageProbe } from "./omp-usage";
 import { ProjectError, type Attribution, type ProjectRegistry } from "./projects";
+import { createdPullRequest, opensPullRequest, PullRequestWatcher, type RunGh } from "./pull-requests";
 import { replicaFileId } from "./replica-files";
 import type { ReplicaSource } from "./replica-env";
 import type { HostedSession } from "./session";
@@ -60,6 +61,8 @@ export interface EnvHostOptions extends EnvClientOptions {
 	handoff?: HandoffPort;
 	/** Provider usage probe for this machine (default: `OmpUsageProbe` using `broker` or local `agent.db`). */
 	ompUsage?: OmpUsageProbe;
+	/** How pull requests are read (default: this machine's `gh`, every minute). */
+	pullRequests?: { run?: RunGh; intervalMs?: number };
 	now?: () => number;
 }
 
@@ -137,6 +140,11 @@ export class EnvHost implements ClientHost {
 	#manifestTimer: ReturnType<typeof setTimeout> | null = null;
 	#scanTimer: ReturnType<typeof setInterval> | null = null;
 	#manifesting = false;
+	readonly #pullRequests: PullRequestWatcher;
+	/** What each link's gateway wants read. */
+	readonly #watchedPullRequests = new Map<object, readonly string[]>();
+	/** `pr.linked` frames of pull requests opened while no gateway was linked. */
+	#unsentPullRequests: string[] = [];
 
 	/**
 	 * The read-only file browser: scoped to this machine's registered worktrees, shared by every link's clients, plus the
@@ -175,6 +183,10 @@ export class EnvHost implements ClientHost {
 		this.#ompUsage =
 			options.ompUsage ?? new OmpUsageProbe({ broker: () => options.broker?.config ?? null, now: this.#now });
 		this.handoff = options.handoff;
+		this.#pullRequests = new PullRequestWatcher(report => {
+			const frame = JSON.stringify({ t: "pr.status", report });
+			for (const endpoint of this.#endpoints) endpoint.send(frame);
+		}, options.pullRequests);
 		this.terminals =
 			options.terminals ??
 			new TerminalService({ enabled: false, machineId: () => "-", resolveCwd: cwd => projects.resolveCwd(cwd) });
@@ -219,6 +231,7 @@ export class EnvHost implements ClientHost {
 		void (async () => {
 			await this.manager.refresh().catch(() => {});
 			endpoint.send(await this.#sessionsFrame());
+			for (const frame of this.#unsentPullRequests.splice(0)) endpoint.send(frame);
 			endpoint.send(await this.#projectsFrame());
 			if (this.options.broker) endpoint.send(this.#brokerFrame());
 			await this.#announce();
@@ -229,6 +242,7 @@ export class EnvHost implements ClientHost {
 	detach(endpoint: EnvEndpoint): void {
 		this.#endpoints.delete(endpoint);
 		endpoint.dispose();
+		this.watchPullRequests(endpoint, []);
 		if (this.#endpoints.size === 0) {
 			clearInterval(this.#scanTimer ?? undefined);
 			this.#scanTimer = null;
@@ -246,6 +260,12 @@ export class EnvHost implements ClientHost {
 
 	brokerConfig(config: BrokerLinkConfig | null): void {
 		this.options.broker?.setGateway(config);
+	}
+
+	watchPullRequests(endpoint: object, urls: readonly string[]): void {
+		if (urls.length > 0) this.#watchedPullRequests.set(endpoint, urls);
+		else this.#watchedPullRequests.delete(endpoint);
+		this.#pullRequests.watch([...this.#watchedPullRequests.values()].flat());
 	}
 
 	ompUsage(): Promise<OmpUsageAck> {
@@ -312,10 +332,12 @@ export class EnvHost implements ClientHost {
 		}
 	}
 
-	/** Follows a hosted session's events for the ones that need a human. Ends with the session. */
+	/** Follows a hosted session's events for the ones that need a human and the pull requests it opens. Ends with the session. */
 	#watch(session: HostedSession): void {
 		let running = false;
 		let lastText = "";
+		/** Running tool calls that open a pull request. */
+		const opening = new Set<string>();
 		const { unsubscribe } = session.subscribe(
 			events => {
 				for (const { ev } of events) {
@@ -333,6 +355,11 @@ export class EnvHost implements ClientHost {
 						} else if (event.type === "agent_end" && running) {
 							running = false;
 							this.#attention(session, "turn_end", lastText);
+						} else if (event.type === "tool_execution_start" || event.type === "tool_execution_update") {
+							if (opensPullRequest(event.args)) opening.add(event.toolCallId);
+						} else if (event.type === "tool_execution_end" && opening.delete(event.toolCallId)) {
+							const url = createdPullRequest(event.result);
+							if (url !== null) this.#pullRequestOpened(session.id, url);
 						}
 					} else if (ev.k === "ui" && ev.request.method !== "editor") {
 						this.#attention(session, "input_needed", askedText(ev.request));
@@ -353,6 +380,12 @@ export class EnvHost implements ClientHost {
 			detail: clip(detail),
 		};
 		const frame = JSON.stringify({ t: "attention", event });
+		for (const endpoint of this.#endpoints) endpoint.send(frame);
+	}
+
+	#pullRequestOpened(sessionId: string, url: string): void {
+		const frame = JSON.stringify({ t: "pr.linked", sessionId, url });
+		if (this.#endpoints.size === 0) this.#unsentPullRequests.push(frame);
 		for (const endpoint of this.#endpoints) endpoint.send(frame);
 	}
 

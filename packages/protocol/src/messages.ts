@@ -13,6 +13,7 @@
 import type { AuthFrame, AuthMessage, EnvBrokerStatus, UsageReportWire } from "./broker";
 import type { FilesClientMessage, FilesErrorCode } from "./files";
 import type { HandoffFrame, HandoffMessage, ThreadHop } from "./handoff";
+import type { PullRequestLink, PullRequestMessage } from "./pull-request";
 import type { TerminalClientMessage, TerminalEnvFrame } from "./terminal";
 import type { SessionsHaveMessage, SessionsPatch, SessionsSync } from "./session-list";
 import type {
@@ -213,6 +214,8 @@ export interface GatewaySessionInfo extends SessionInfo {
 	 * session can still be opened, read-only, from it. Absent when nothing was replicated.
 	 */
 	replica?: ReplicaInfo;
+	/** Pull requests linked to this thread, oldest link first; absent when there are none. */
+	pullRequests?: PullRequestLink[];
 	/** Every completed move of this thread across environments, oldest first; absent when it never moved. */
 	hops?: ThreadHop[];
 	/**
@@ -1028,6 +1031,8 @@ export interface DaemonHello {
 		available: boolean;
 		version?: string;
 	};
+	/** This daemon takes `pr.watch` (see `link.ts`); absent on older daemons, which are not sent it. */
+	pullRequests?: true;
 	/** Why lease probes (held/free) may be false-negative on this machine; empty when nothing suspicious. */
 	leaseWarnings: string[];
 }
@@ -1122,6 +1127,7 @@ export type BrowserMessage =
 	| ReadMessage
 	| UnreadMessage
 	| ViewMessage
+	| PullRequestMessage
 	| SessionsHaveMessage
 	| AuthMessage
 	| HandoffMessage;

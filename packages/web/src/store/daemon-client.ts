@@ -447,6 +447,11 @@ export class DaemonClient {
 		return ack;
 	}
 
+	/** Links a pull request to a session's thread or unlinks it; the gateway does it, so its machine may be offline. */
+	changePullRequest(machine: string, sessionId: string, t: "pr.link" | "pr.unlink", url: string): Promise<Ack> {
+		return this.#send(reqId => ({ t, reqId, m: machine, sessionId, url }));
+	}
+
 	/** Explicitly marks a session as read on the gateway (works without opening it, and even when offline). */
 	async markRead(machine: string, info: Pick<GatewaySessionInfo, "id" | "modifiedAt">): Promise<Ack> {
 		const key = keyOf(machine, info.id);

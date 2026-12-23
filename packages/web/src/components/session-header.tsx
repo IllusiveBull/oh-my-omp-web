@@ -1,8 +1,8 @@
 import type {
+	GatewaySessionInfo,
 	MachineSummary,
 	PermissionMode,
 	SessionCapabilities,
-	SessionInfo,
 	SessionOptions,
 	SessionView,
 } from "@omp-web/protocol";
@@ -17,6 +17,7 @@ import { sessionLabel } from "../lib/session-label";
 import { toasts } from "../lib/toasts";
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
+import { PullRequestMenu } from "./pull-requests";
 import { ompColor, ThinkingSector, thinkingToken } from "./status-line";
 import { IconButton } from "./ui/icon-button";
 
@@ -25,7 +26,7 @@ interface Props {
 	machine: string;
 	machineInfo?: MachineSummary;
 	sessionId: string;
-	info: SessionInfo | undefined;
+	info: GatewaySessionInfo | undefined;
 	view: SessionView;
 	/** Not hosted by this daemon: nothing can be changed. */
 	readOnly: boolean;
@@ -302,6 +303,15 @@ export const SessionHeader = memo(function SessionHeader({
 						{stripAnsi(text)}
 					</span>
 				))}
+				{info && !info.movedTo && (
+					<PullRequestMenu
+						key={`${machine}/${sessionId}`}
+						client={client}
+						machine={machine}
+						machineInfo={machineInfo}
+						session={info}
+					/>
+				)}
 				<button
 					type="button"
 					className={`chip chip--button handoff-switch${switchAction.ok ? "" : " handoff-switch--disabled"}`}

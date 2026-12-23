@@ -10,6 +10,7 @@
 import type { BrokerLinkConfig, EnvBrokerStatus } from "./broker";
 import type { DaemonHello, ProjectInfo, SessionInfo } from "./messages";
 import { type HandoffOpError, type HandoffOpName, isHandoffOpName } from "./handoff";
+import type { PullRequestReport } from "./pull-request";
 import type { AttentionEvent } from "./push";
 
 /** Bumped on any incompatible change to the link messages. */
@@ -95,6 +96,11 @@ export type GatewayLinkMessage =
 	 * whenever the broker (or its token) changes.
 	 */
 	| { t: "broker.config"; config: BrokerLinkConfig | null }
+	/**
+	 * The pull requests to keep reading, replacing the previous list; each read is answered by `pr.status`. Only sent to a
+	 * daemon that declared `pullRequests` in its hello.
+	 */
+	| { t: "pr.watch"; urls: string[] }
 	/** A handoff operation for the daemon (`HandoffOpArgs[op]`); answered by `op.result` with the same `id`. */
 	| { t: "op"; id: string; op: HandoffOpName; args: unknown }
 	/** Read `len` bytes of transfer `xfer` from `offset`; answered by `xfer.data` (or `xfer.error`). */
@@ -133,6 +139,10 @@ export type EnvLinkMessage =
 	| { t: "replica.skip"; id: string; reason: string }
 	/** A hosted session needs a human; the gateway decides whether and where to push-notify. */
 	| { t: "attention"; event: AttentionEvent }
+	/** The agent of a hosted session opened this pull request: the gateway links it to the session's thread. */
+	| { t: "pr.linked"; sessionId: string; url: string }
+	/** What reading a watched pull request gave. */
+	| { t: "pr.status"; report: PullRequestReport }
 	/** How this machine currently reaches the credential broker; sent on change and after registration. */
 	| { t: "broker.status"; status: EnvBrokerStatus }
 	/** The result of an `op`: `data` is `HandoffOpResult[op]`, or `error`. */
@@ -232,6 +242,8 @@ export function parseGatewayLinkMessage(text: string): GatewayLinkMessage {
 			const c = config as Rec;
 			return { t: "broker.config", config: { url: str(c, "url"), token: str(c, "token") } };
 		}
+		case "pr.watch":
+			return { t: "pr.watch", urls: arr(raw, "urls").filter(url => typeof url === "string") };
 		case "op": {
 			const op = str(raw, "op");
 			if (!isHandoffOpName(op)) throw new Error(`link op: unknown operation "${op}"`);
@@ -294,6 +306,14 @@ export function parseEnvLinkMessage(text: string): EnvLinkMessage {
 			const event = raw.event;
 			if (typeof event !== "object" || event === null) throw new Error('link attention: "event" must be an object');
 			return { t: "attention", event: event as AttentionEvent };
+		}
+		case "pr.linked":
+			return { t: "pr.linked", sessionId: str(raw, "sessionId"), url: str(raw, "url") };
+		case "pr.status": {
+			const report = raw.report;
+			if (typeof report !== "object" || report === null)
+				throw new Error('link pr.status: "report" must be an object');
+			return { t: "pr.status", report: report as PullRequestReport };
 		}
 		case "broker.status": {
 			const status = raw.status;
