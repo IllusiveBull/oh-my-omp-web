@@ -10,7 +10,7 @@ interface Props {
 }
 
 /**
- * Where the thread has been, oldest first, one chip per move (`desktop → laptop · partial hit · 2 h ago`). Phrasing
+ * Where the thread has been, oldest first, one chip per move (`desktop → laptop, partial hit, 2 h ago`). Phrasing
  * elements only, so it can sit inside a list entry's button.
  */
 export function HopHistory({ hops, now, limit = 3 }: Props): ReactNode {

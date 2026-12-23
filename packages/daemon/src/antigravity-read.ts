@@ -291,7 +291,7 @@ export function readLocalFileFallback(
 			if (!need.needImages) return { text: "", images: [] };
 			if (stat.size > MAX_READ_IMAGE_BYTES) {
 				return {
-					text: need.needText ? `[image too large to display · ${formatByteSize(stat.size)}]` : "",
+					text: need.needText ? `[image too large to display, ${formatByteSize(stat.size)}]` : "",
 					images: [],
 				};
 			}
@@ -304,7 +304,7 @@ export function readLocalFileFallback(
 		if (sniffed.kind === "binary") {
 			return {
 				text: need.needText
-					? `[${binaryDescription(filePath, headView, sniffed.reason)} · ${formatByteSize(stat.size)}]`
+					? `[${binaryDescription(filePath, headView, sniffed.reason)}, ${formatByteSize(stat.size)}]`
 					: "",
 				images: [],
 			};

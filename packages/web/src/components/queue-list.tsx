@@ -46,7 +46,7 @@ export function QueueList({ queue, onRemove }: Props): ReactNode {
 				{queue.steering.map((text, i) =>
 					row(
 						`s:${steeringKeys[i]}`,
-						i < queue.liveSteered ? "steering · sent" : "steering",
+						i < queue.liveSteered ? "steering (sent)" : "steering",
 						text,
 						"steering",
 						i >= queue.liveSteered,

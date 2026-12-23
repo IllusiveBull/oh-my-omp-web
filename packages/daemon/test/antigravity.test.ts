@@ -734,7 +734,7 @@ describe("Antigravity ACP RPC end-to-end", () => {
 			const contextReport = await session.context();
 			expect(contextReport).toContain("Context window: 100000 tokens");
 			expect(contextReport).toContain("Used: 1,200 / 100,000 tokens (live ACP usage_update)");
-			expect(contextReport).toContain("Last turn: 800 input · 200 cached read · 200 output (50 thinking)");
+			expect(contextReport).toContain("Last turn: 800 input, 200 cached read, 200 output (50 thinking)");
 			expect(await session.handoffBlockers()).toEqual([
 				"Environment switching is not supported for Antigravity sessions.",
 			]);
@@ -1258,7 +1258,7 @@ describe("Antigravity ACP RPC end-to-end", () => {
 			expect(resultOf("tc-svg-unsafe")).toEqual([{ type: "text", text: unsafeSvg }]);
 
 			// Binary non-image files display a concise notice instead of an empty body.
-			expect(resultOf("tc-pdf")).toEqual([{ type: "text", text: "[PDF file · 10 B]" }]);
+			expect(resultOf("tc-pdf")).toEqual([{ type: "text", text: "[PDF file, 10 B]" }]);
 			expect(resultOf("tc-empty")).toEqual([{ type: "text", text: "(empty file)" }]);
 
 			sub.unsubscribe();

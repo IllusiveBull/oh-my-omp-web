@@ -98,13 +98,13 @@ function SessionSub({
 		s.files > 1 ? `${s.files} files` : "",
 	]
 		.filter(Boolean)
-		.join(" · ");
+		.join(", ");
 	return (
 		<span className="side-sub">
 			{detail}
 			{s.createdAt > 0 && (
 				<>
-					{detail && " · "}
+					{detail && ", "}
 					<time
 						className="side-created"
 						dateTime={new Date(s.createdAt).toISOString()}
@@ -819,9 +819,7 @@ export function SessionList({
 						>
 							{close => (
 								<div className="chip-list" role="menu" aria-label="New session in">
-									{confirmBackend && (
-										<div className="chip-group">Antigravity unavailable · Start with omp</div>
-									)}
+									{confirmBackend && <div className="chip-group">Antigravity unavailable. Start with omp</div>}
 									{agyAvailable && (
 										<div className="side-new-backend" role="group" aria-label="Agent">
 											{(["omp", "antigravity"] as const).map(option => (
@@ -860,7 +858,7 @@ export function SessionList({
 													Chat without a project
 												</span>
 											) : (
-												`${project.name} · ${worktreeLabel(worktree, machine)}`
+												`${project.name}: ${worktreeLabel(worktree, machine)}`
 											)}
 										</button>
 									))}
@@ -922,11 +920,11 @@ export function SessionList({
 						aria-busy="true"
 						data-testid="session-starting"
 					>
-						<span className="side-pick" title={`${start.machine.name} · ${start.cwd}`}>
+						<span className="side-pick" title={`${start.machine.name}: ${start.cwd}`}>
 							<span className="dot dot--starting" aria-label={DOT_LABEL.starting} />
-							<span className="side-name">New session · {start.backend === "antigravity" ? "agy" : "omp"}</span>
+							<span className="side-name">New session ({start.backend === "antigravity" ? "agy" : "omp"})</span>
 							<span className="side-sub">
-								{start.machine.name} · {displayPath(start.cwd, start.machine)}
+								{start.machine.name}: {displayPath(start.cwd, start.machine)}
 							</span>
 						</span>
 						<span className="side-pending">starting…</span>

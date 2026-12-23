@@ -106,8 +106,8 @@ function EntrySection({
 			<h4>
 				<span>
 					{entry.name}
-					{report?.planType && <span className="faint"> · {report.planType}</span>}
-					{entry.origin && <span className="faint"> · {entry.origin}</span>}
+					{report?.planType && <span className="faint"> {report.planType}</span>}
+					{entry.origin && <span className="faint"> ({entry.origin})</span>}
 				</span>
 				{entry.signIn && <SignInChip signIn={entry.signIn} />}
 				{identity && <span className="usage-identity faint">{identity}</span>}

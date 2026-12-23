@@ -247,7 +247,7 @@ describe("antigravity-db", () => {
 		expect(text).toContain("Free");
 		expect(text).toContain("980000 tokens");
 		expect(text).toContain("Used: 20,000 / 1,000,000 tokens (live ACP usage_update)");
-		expect(text).toContain("Last turn: 5,000 input · 14,000 cached read · 1,000 output (400 thinking)");
-		expect(text).toContain("Session total (3 calls): 15,000 input · 25,000 cached · 2,500 output · ~$0.12");
+		expect(text).toContain("Last turn: 5,000 input, 14,000 cached read, 1,000 output (400 thinking)");
+		expect(text).toContain("Session total (3 calls): 15,000 input, 25,000 cached, 2,500 output, ~$0.12");
 	});
 });

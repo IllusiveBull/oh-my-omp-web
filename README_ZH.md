@@ -7,10 +7,10 @@
 <p align="center">自托管的 <a href="https://github.com/can1357/oh-my-pi">oh-my-pi (<code>omp</code>)</a> 网页和手机端界面，也通过 ACP 支持 Antigravity (<code>agy</code>)。</p>
 
 <p align="center">
-  <a href="#让-agent-帮你部署"><strong>让 Agent 部署</strong></a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#多机协同">多机协同</a> ·
-  <a href="#配置说明">配置说明</a> ·
+  <a href="#让-agent-帮你部署"><strong>让 Agent 部署</strong></a> |
+  <a href="#快速开始">快速开始</a> |
+  <a href="#多机协同">多机协同</a> |
+  <a href="#配置说明">配置说明</a> |
   <a href="./README.md">English</a>
 </p>
 

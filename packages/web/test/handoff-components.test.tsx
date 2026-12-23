@@ -607,7 +607,7 @@ describe("thread banner and hop chips", () => {
 		const html = renderToStaticMarkup(<HopHistory hops={hops} now={now} limit={2} />);
 		expect(html.match(/data-testid="hop-chip"/g)?.length).toBe(2);
 		expect(html).toContain("+2 earlier");
-		expect(html).toContain("desktop → laptop · partial hit · 3 h ago");
+		expect(html).toContain("desktop → laptop, partial hit, 3 h ago");
 		expect(renderToStaticMarkup(<HopHistory hops={[]} now={now} />)).toBe("");
 	});
 
@@ -675,8 +675,8 @@ describe("SessionList: moved sessions, the switching badge and hop history", () 
 			],
 		});
 		expect(html.match(/data-testid="side-env"/g)?.length).toBe(1);
-		expect(html).toContain("Away · x");
-		expect(html).toContain("desktop → laptop · partial hit · 2 h ago");
+		expect(html).toContain("Away: x");
+		expect(html).toContain("desktop → laptop, partial hit, 2 h ago");
 	});
 });
 

@@ -64,7 +64,7 @@ export function DockToolbar({
 								? changeSummary(changes)
 								: tab === "files"
 									? dot
-										? `${filesHint} · new artifact`
+										? `${filesHint}, new artifact`
 										: filesHint
 									: hint;
 				const title = why ?? `${label}: ${state}`;

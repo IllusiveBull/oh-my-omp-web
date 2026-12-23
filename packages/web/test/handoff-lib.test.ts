@@ -168,9 +168,9 @@ describe("time", () => {
 		expect(shortAgo(now - 3 * 24 * 3_600_000, now)).toBe("3 d ago");
 	});
 
-	test("a hop reads `from → to · forecast · age`", () => {
+	test("a hop reads `from → to, forecast, age`", () => {
 		const now = Date.now();
-		expect(hopText(hop({ at: now - 2 * 3_600_000 }), now)).toBe("desktop → laptop · partial hit · 2 h ago");
+		expect(hopText(hop({ at: now - 2 * 3_600_000 }), now)).toBe("desktop → laptop, partial hit, 2 h ago");
 		expect(hopText(hop({ forecast: null, at: now }), now)).toContain("no forecast");
 		expect(hopText(hop({ forecast: "miss", at: now }), now)).toContain("cache miss");
 		expect(hopText(hop({ forecast: "hit", at: now }), now)).toContain("full hit");
@@ -270,8 +270,8 @@ describe("sessions and environments", () => {
 			],
 		});
 		const info = gatewaySession({ cwd: "/home/me/wt/x", projectRoot: "/home/me/app", worktreeRoot: "/home/me/wt/x" });
-		expect(environmentLabel(info, machine)).toBe("Laptop · x@omp-web/x");
-		expect(environmentLabel(gatewaySession({ cwd: "/somewhere/else" }), machine)).toBe("Laptop · else");
+		expect(environmentLabel(info, machine)).toBe("Laptop: x@omp-web/x");
+		expect(environmentLabel(gatewaySession({ cwd: "/somewhere/else" }), machine)).toBe("Laptop: else");
 	});
 });
 

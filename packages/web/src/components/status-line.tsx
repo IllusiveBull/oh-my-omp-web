@@ -256,7 +256,7 @@ function GoalSegment({ goal, onGoal }: { goal: GoalWire; onGoal?: Props["onGoal"
 			<look.Icon aria-hidden="true" />
 			<span className="status-text">
 				Goal {goal.status === "active" ? "" : `${goal.status} `}
-				<span className="status-line-dim">· {tokens}</span>
+				<span className="status-line-dim">{tokens}</span>
 			</span>
 		</span>
 	);
@@ -330,7 +330,7 @@ function LoopSegment({
 			<Repeat aria-hidden="true" />
 			<span className="status-text">
 				Loop{state}
-				{bounds.length > 0 && <span className="status-line-dim"> · {bounds.join(" · ")}</span>}
+				{bounds.length > 0 && <span className="status-line-dim">, {bounds.join(", ")}</span>}
 			</span>
 		</span>
 	);
@@ -466,7 +466,7 @@ export function StatusLine({
 				{status.modelName ?? status.model ?? "no model"}
 				{level && (
 					<>
-						<span className="status-line-dim"> · </span>
+						{" "}
 						<span style={levelColor}>{level}</span>
 					</>
 				)}
@@ -503,7 +503,7 @@ export function StatusLine({
 				<button
 					type="button"
 					className="chip chip--button status-seg status-model"
-					title={`${status.model ?? "no model"} · edit global model roles`}
+					title={`${status.model ?? "no model"}: edit global model roles`}
 					onClick={onOpenModels}
 				>
 					{model}

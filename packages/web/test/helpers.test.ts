@@ -36,7 +36,7 @@ describe("sessionLabel", () => {
 			minute: "2-digit",
 			hourCycle: "h23",
 		});
-		expect(sessionLabel(unnamed)).toBe(`Untitled · ${time}`);
+		expect(sessionLabel(unnamed)).toBe(`Untitled ${time}`);
 		expect(sessionLabel(undefined)).toBe("Untitled");
 	});
 });

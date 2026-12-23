@@ -35,7 +35,7 @@ describe("QueueList", () => {
 	test("only entries that were not sent yet can be removed", () => {
 		const html = renderToStaticMarkup(<QueueList queue={queue} onRemove={async () => ({ ok: true })} />);
 		expect(count(html, ' queue-x"')).toBe(3); // two pending steering entries and the follow-up
-		expect(html).toContain("steering · sent");
+		expect(html).toContain("steering (sent)");
 		expect(html).toContain("follow-up");
 	});
 
@@ -171,7 +171,7 @@ describe("SessionList", () => {
 	test("lists the machines with their state, the gateway's own labelled", () => {
 		const html = render("home", "", "");
 		expect(html).toMatch(/class="machine-dots"[^>]*aria-label="3 [^"]*"/);
-		expect(html).toContain("offline · cached");
+		expect(html).toContain("offline, cached");
 		expect(count(html, 'class="machine-tag"')).toBe(1);
 	});
 

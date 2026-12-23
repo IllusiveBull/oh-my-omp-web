@@ -7,10 +7,10 @@
 <p align="center">A self-hosted web and mobile UI for <a href="https://github.com/can1357/oh-my-pi">oh-my-pi (<code>omp</code>)</a>, with ACP support for Antigravity (<code>agy</code>).</p>
 
 <p align="center">
-  <a href="#deploy-with-an-agent"><strong>Deploy with an Agent</strong></a> ·
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#multi-machine-setup">Multi-Machine</a> ·
-  <a href="#configuration">Configuration</a> ·
+  <a href="#deploy-with-an-agent"><strong>Deploy with an Agent</strong></a> |
+  <a href="#quick-start">Quick Start</a> |
+  <a href="#multi-machine-setup">Multi-Machine</a> |
+  <a href="#configuration">Configuration</a> |
   <a href="./README_ZH.md">中文</a>
 </p>
 

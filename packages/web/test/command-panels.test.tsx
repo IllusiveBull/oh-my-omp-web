@@ -54,7 +54,7 @@ describe("omp's command output as rows", () => {
 	test("/ssh list, /plugins list, /marketplace", () => {
 		expect(sshRows("box | h.example | - | 22 [user]")![0]).toMatchObject({
 			title: "box",
-			detail: "h.example:22 · user",
+			detail: "h.example:22 (user)",
 		});
 		const plugins = pluginRows(
 			"npm plugins:\n  @a/tool@1.2.0 (disabled)\n\nmarketplace plugins:\n  fmt@core v2.0 [project] [shadowed]",
@@ -87,8 +87,8 @@ describe("omp's command output as rows", () => {
 			"Background Jobs\nRunning: 1\n\n```text\n[a1] bash (running) — 12s\n  Watch the build\n└─ [b2] task (completed) — 3m Scout\n```",
 		)!;
 		expect(rows.map(r => [r.key, r.badge, r.detail])).toEqual([
-			["a1", "running", "bash · 12s\nWatch the build"],
-			["b2", "completed", "task · 3m Scout"],
+			["a1", "running", "bash, 12s\nWatch the build"],
+			["b2", "completed", "task, 3m Scout"],
 		]);
 		expect(runs(rows[0])).toEqual({ Stop: "/jobs kill a1" });
 		expect(runs(rows[1])).toEqual({});

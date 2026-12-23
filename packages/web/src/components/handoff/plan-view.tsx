@@ -44,7 +44,7 @@ export function PlanView({ plan, machines, choice, onChoice, onStart, starting, 
 					</h4>
 					<div className="handoff-note">
 						{plan.repo.branch ? `branch ${plan.repo.branch}` : "detached HEAD"} at{" "}
-						<code>{shortHead(plan.repo.head)}</code> ·{" "}
+						<code>{shortHead(plan.repo.head)}</code> in{" "}
 						<code>{displayPath(plan.repo.project.worktree, sourceMachine)}</code>
 					</div>
 					<CarriedView carried={plan.repo.preview} />

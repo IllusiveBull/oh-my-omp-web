@@ -21,5 +21,5 @@ export function sessionLabel(
 		minute: "2-digit",
 		hourCycle: "h23",
 	});
-	return `Untitled · ${time}`;
+	return `Untitled ${time}`;
 }

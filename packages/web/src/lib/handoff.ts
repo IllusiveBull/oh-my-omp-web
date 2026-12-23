@@ -96,14 +96,14 @@ export function listedSessions(sessions: readonly GatewaySessionInfo[]): Gateway
 	return sessions.filter(s => s.movedTo === undefined && s.handoff?.role !== "target");
 }
 
-/** `Laptop · app.omp-worktrees/abc@omp-web/abc`: the machine, the worktree directory and its branch when known. */
+/** `Laptop: app.omp-worktrees/abc@omp-web/abc`: the machine, the worktree directory and its branch when known. */
 export function environmentLabel(info: GatewaySessionInfo, machine: MachineSummary | undefined): string {
 	const name = machine?.name ?? "";
 	const worktreePath = info.worktreeRoot ?? info.cwd;
 	const project = machine?.projects.find(p => p.root === info.projectRoot);
 	const branch = project?.worktrees.find(w => w.path === worktreePath)?.branch;
 	const where = `${basename(worktreePath)}${branch ? `@${branch}` : ""}`;
-	return name === "" ? where : `${name} · ${where}`;
+	return name === "" ? where : `${name}: ${where}`;
 }
 
 /** `#/m/<machine>/s/<id>` of the thread's new home once the operation completed. */
@@ -131,10 +131,10 @@ export function shortAgo(at: number, now: number): string {
 	return `${Math.floor(days / 30)} mo ago`;
 }
 
-/** `desktop → laptop · partial hit · 2 h ago` */
+/** `desktop → laptop, partial hit, 2 h ago` */
 export function hopText(hop: ThreadHop, now: number): string {
 	const forecast = hop.forecast === null ? "no forecast" : FORECAST_WORDS[hop.forecast];
-	return `${hop.from.machineName} → ${hop.to.machineName} · ${forecast} · ${shortAgo(hop.at, now)}`;
+	return `${hop.from.machineName} → ${hop.to.machineName}, ${forecast}, ${shortAgo(hop.at, now)}`;
 }
 
 // ---------------------------------------------------------------------------

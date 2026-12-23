@@ -68,7 +68,7 @@ export class PushNotifier implements AttentionSink {
 				machine,
 				sessionId: event.sessionId,
 				kind: event.kind,
-				title: `${this.#machineName(machine)} · ${event.title}`,
+				title: `${this.#machineName(machine)}: ${event.title}`,
 				body: event.detail === "" ? FALLBACK_BODY[event.kind] : event.detail,
 				url: `#/m/${encodeURIComponent(machine)}/s/${encodeURIComponent(event.sessionId)}`,
 			};
