@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AttentionEvent, GatewaySessionInfo, PullRequestReport } from "@omp-web/protocol";
 import type { AttentionSink } from "../src/attention";
-import { createdPullRequest, opensPullRequest, PullRequestWatcher, type RunGh } from "../src/pull-requests";
+import { createdPullRequests, opensPullRequest, PullRequestWatcher, type RunGh } from "../src/pull-requests";
 import { Harness, makeRepo, SELF, type TestClient } from "./gateway-harness";
 
 const URL_1 = "https://github.com/acme/app/pull/1";
@@ -31,14 +31,16 @@ describe("noticing a pull request the agent opens", () => {
 			expect(opensPullRequest(args), JSON.stringify(args)).toBe(false);
 	});
 
-	test("the address gh prints on its own line counts, else the only one mentioned; several are ambiguous", () => {
-		expect(createdPullRequest(text(`Creating pull request for a into main in acme/app\n\n${URL_1}\n`))).toBe(URL_1);
-		expect(createdPullRequest(text(`a pull request already exists:\n${URL_1}\nsee ${URL_2}`))).toBe(URL_1);
-		expect(createdPullRequest(text(`URL: ${URL_1}`))).toBe(URL_1);
-		expect(createdPullRequest(text(`PR: ${URL_1}/files`))).toBe(URL_1);
-		expect(createdPullRequest(text(`either ${URL_1} or ${URL_2}`))).toBeNull();
-		expect(createdPullRequest(text("https://github.com/acme/app/issues/1"))).toBeNull();
-		expect(createdPullRequest(undefined)).toBeNull();
+	test("every address gh prints on its own line counts, else the only one mentioned; several are ambiguous", () => {
+		const created = (value: string) => createdPullRequests(text(value));
+		expect(created(`Creating pull request for a into main in acme/app\n\n${URL_1}\n`)).toEqual([URL_1]);
+		expect(created(`a pull request already exists:\n${URL_1}\nsee ${URL_2}`)).toEqual([URL_1]);
+		expect(created(`Creating a\n${URL_2}\r\nCreating b\n${URL_1}\n${URL_2}\n`)).toEqual([URL_2, URL_1]);
+		expect(created(`URL: ${URL_1}`)).toEqual([URL_1]);
+		expect(created(`PR: ${URL_1}/files`)).toEqual([URL_1]);
+		expect(created(`either ${URL_1} or ${URL_2}`)).toEqual([]);
+		expect(created("https://github.com/acme/app/issues/1")).toEqual([]);
+		expect(createdPullRequests(undefined)).toEqual([]);
 	});
 });
 
@@ -259,7 +261,11 @@ describe("links across daemon, gateway and browser", () => {
 		const reads = gh.reads;
 		await client.until(() => gh.reads > reads + 2);
 		expect(sink.events).toHaveLength(1);
-		expect(sink.events[0]).toMatchObject({ kind: "checks_failed", detail: "#1 checks failed: CI / test" });
+		expect(sink.events[0]).toMatchObject({
+			kind: "checks_failed",
+			detail: "#1 checks failed: CI / test",
+			pullRequest: URL_1,
+		});
 
 		gh.answer = node([{ name: "test", conclusion: "FAILURE" }], { headRefOid: "bbb" });
 		await client.until(() => sink.events.length === 2);
@@ -267,6 +273,25 @@ describe("links across daemon, gateway and browser", () => {
 		gh.answer = node([], { state: "MERGED" });
 		await client.until(() => listed(client).pullRequests?.[0]?.status?.state === "merged");
 		expect(h!.local.peer.pullRequestWatch).toBe('{"t":"pr.watch","urls":[]}');
+	});
+
+	test("one command that opens several pull requests links them all", async () => {
+		const { client } = await start();
+		const source = h!.sources[0]!;
+		source.emit({
+			type: "tool_execution_start",
+			toolCallId: "t1",
+			toolName: "bash",
+			args: { command: 'for b in a b; do gh pr create --fill --head "$b"; done' },
+		} as never);
+		source.emit({
+			type: "tool_execution_end",
+			toolCallId: "t1",
+			toolName: "bash",
+			result: text(`${URL_1}\n${URL_2}\n`),
+		} as never);
+		await client.until(() => listed(client).pullRequests?.length === 2);
+		expect(listed(client).pullRequests!.map(l => l.url)).toEqual([URL_1, URL_2]);
 	});
 
 	test("linking by address: a sub-page names the same one, one already failing is no news, other addresses are refused", async () => {

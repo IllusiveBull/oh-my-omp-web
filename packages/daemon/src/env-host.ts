@@ -22,7 +22,7 @@ import { FileService } from "./file-service";
 import { locateOmpUrl, sessionArtifactsDir } from "./omp-urls";
 import { OmpUsageProbe } from "./omp-usage";
 import { ProjectError, type Attribution, type ProjectRegistry } from "./projects";
-import { createdPullRequest, opensPullRequest, PullRequestWatcher, type RunGh } from "./pull-requests";
+import { createdPullRequests, opensPullRequest, PullRequestWatcher, type RunGh } from "./pull-requests";
 import { replicaFileId } from "./replica-files";
 import type { ReplicaSource } from "./replica-env";
 import type { HostedSession } from "./session";
@@ -358,8 +358,7 @@ export class EnvHost implements ClientHost {
 						} else if (event.type === "tool_execution_start" || event.type === "tool_execution_update") {
 							if (opensPullRequest(event.args)) opening.add(event.toolCallId);
 						} else if (event.type === "tool_execution_end" && opening.delete(event.toolCallId)) {
-							const url = createdPullRequest(event.result);
-							if (url !== null) this.#pullRequestOpened(session.id, url);
+							for (const url of createdPullRequests(event.result)) this.#pullRequestOpened(session.id, url);
 						}
 					} else if (ev.k === "ui" && ev.request.method !== "editor") {
 						this.#attention(session, "input_needed", askedText(ev.request));

@@ -44,6 +44,25 @@ describe("linked pull requests", () => {
 		expect(html).toContain("+1");
 	});
 
+	test("a failed one is never cut off for newer ones, and merged or closed ones are cut off first", () => {
+		const shown = (links: PullRequestLink[], limit: number): string[] =>
+			[
+				...renderToStaticMarkup(<PullRequestBadges links={links} limit={limit} />).matchAll(
+					/aria-label="Pull request (#\d+)/g,
+				),
+			].map(m => m[1]!);
+		const links = [
+			link(1, { checks: "failing" }),
+			link(2, { review: "changes_requested" }),
+			link(3, { checks: "pending" }),
+			link(4),
+			link(5, { state: "merged", checks: "failing" }),
+			link(6, { state: "closed" }),
+		];
+		expect(shown(links, 2)).toEqual(["#2", "#1"]);
+		expect(shown(links, 6)).toEqual(["#2", "#1", "#4", "#3", "#6", "#5"]);
+	});
+
 	test("search finds a session by its pull request's number, address and title", () => {
 		const sessions = [
 			gatewaySession({ id: "a", pullRequests: [link(1649, { title: "Fix the flicker" })] }),

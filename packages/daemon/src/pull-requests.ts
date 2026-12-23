@@ -42,19 +42,19 @@ function resultText(result: unknown): string {
 }
 
 /**
- * The pull request a creating call reported. `gh` prints its address on a line of its own (also when the branch already
- * has one); otherwise the only one mentioned counts, and several are ambiguous: none.
+ * The pull requests a creating call reported, in order. `gh` prints the address of each on a line of its own (also when
+ * the branch already has one); without such a line the only one mentioned counts, and several are ambiguous: none.
  */
-export function createdPullRequest(result: unknown): string | null {
+export function createdPullRequests(result: unknown): string[] {
 	const text = resultText(result);
-	for (const line of text.split("\n")) {
-		const ref = parsePullRequestUrl(line.replace(/^\s*URL:/i, ""));
-		if (ref) return ref.url;
-	}
-	const urls = new Set(
+	const printed = new Set(
+		text.split("\n").flatMap(line => parsePullRequestUrl(line.replace(/^\s*URL:/i, ""))?.url ?? []),
+	);
+	if (printed.size > 0) return [...printed];
+	const mentioned = new Set(
 		(text.match(/https:\/\/[^\s"'<>()[\]]+/g) ?? []).flatMap(url => parsePullRequestUrl(url)?.url ?? []),
 	);
-	return urls.size === 1 ? [...urls][0]! : null;
+	return mentioned.size === 1 ? [...mentioned] : [];
 }
 
 // ---------------------------------------------------------------------------

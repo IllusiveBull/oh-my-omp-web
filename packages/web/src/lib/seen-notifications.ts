@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { isLooking, onLookingChange } from "./looking";
+import { notificationsOfThread } from "./push-message";
 
 /** The part of `ServiceWorkerRegistration` used to find this device's notifications. */
 export interface NotificationHost {
-	getNotifications(filter: { tag: string }): Promise<readonly { close(): void }[]>;
+	getNotifications(): Promise<readonly { tag: string; close(): void }[]>;
 }
 
 /** Resolves the active registration; null when service workers are missing. */
@@ -12,9 +13,9 @@ export type NotificationHostSource = () => Promise<NotificationHost> | null;
 export const serviceWorkerHost: NotificationHostSource = () =>
 	typeof navigator !== "undefined" && "serviceWorker" in navigator ? navigator.serviceWorker.ready : null;
 
-/** Closes this device's notifications of the thread (they are tagged with the thread id); resolves to how many. */
+/** Closes this device's notifications of the thread; resolves to how many. */
 export async function closeThreadNotifications(host: NotificationHost, threadId: string): Promise<number> {
-	const open = await host.getNotifications({ tag: threadId });
+	const open = notificationsOfThread(threadId, await host.getNotifications());
 	for (const notification of open) notification.close();
 	return open.length;
 }

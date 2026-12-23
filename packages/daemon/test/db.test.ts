@@ -77,6 +77,22 @@ describe("schema migrations", () => {
 		expect(tables(db)).toContain("push_subscriptions");
 	});
 
+	test("notifications remembered before they had topics are still cleared, under the thread's own", () => {
+		const db = new Database(":memory:");
+		db.exec("PRAGMA foreign_keys = ON");
+		migrate(db, MIGRATIONS.slice(0, 8));
+		db.query(
+			"INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, label, created_at) VALUES ('d', 'e', 'p', 'a', 'l', 1)",
+		).run();
+		db.query("INSERT INTO push_notified (subscription_id, thread_id, sent_at) VALUES ('d', 't', 5)").run();
+		migrate(db);
+		expect(db.query("SELECT * FROM push_notified").all()).toEqual([
+			{ subscription_id: "d", thread_id: "t", topic: "t", sent_at: 5 },
+		]);
+		db.query("DELETE FROM push_subscriptions").run();
+		expect(db.query("SELECT * FROM push_notified").all()).toEqual([]);
+	});
+
 	test("a failing migration changes nothing (it runs in one transaction with the version bump)", () => {
 		const db = new Database(":memory:");
 		migrate(db, MIGRATIONS.slice(0, 1));

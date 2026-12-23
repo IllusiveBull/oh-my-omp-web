@@ -12,19 +12,20 @@ class FakeHost implements NotificationHost {
 	/** Open notifications by tag; `closed` collects what was closed. */
 	open: { tag: string }[] = [];
 	closed: string[] = [];
-	queries: string[] = [];
-	async getNotifications(filter: { tag: string }): Promise<{ close(): void }[]> {
-		this.queries.push(filter.tag);
-		return this.open.filter(n => n.tag === filter.tag).map(n => ({ close: () => this.closed.push(n.tag) }));
+	queries = 0;
+	async getNotifications(): Promise<{ tag: string; close(): void }[]> {
+		this.queries++;
+		return this.open.map(({ tag }) => ({ tag, close: () => this.closed.push(tag) }));
 	}
 }
 
 describe("closeThreadNotifications", () => {
 	test("closes every notification of the thread and counts them", async () => {
 		const host = new FakeHost();
-		host.open = [{ tag: "t1" }, { tag: "t2" }, { tag: "t1" }];
+		const pullRequest = "t1/https://github.com/acme/app/pull/1";
+		host.open = [{ tag: "t1" }, { tag: "t2" }, { tag: pullRequest }];
 		expect(await closeThreadNotifications(host, "t1")).toBe(2);
-		expect(host.closed).toEqual(["t1", "t1"]);
+		expect(host.closed).toEqual(["t1", pullRequest]);
 		expect(await closeThreadNotifications(host, "none")).toBe(0);
 	});
 });
@@ -54,7 +55,7 @@ describe("useCloseSeenNotifications", () => {
 		dom.document.visibilityState = "visible";
 		const { host, source } = rig();
 		const view = await dom.mount(<Probe threadId={undefined} source={source} />);
-		expect(host.queries).toEqual([]); // no session open
+		expect(host.queries).toBe(0); // no session open
 		await view.rerender(<Probe threadId="t1" source={source} />);
 		await settled(view, host, 1);
 		await view.rerender(<Probe threadId="t2" source={source} />);
@@ -67,18 +68,19 @@ describe("useCloseSeenNotifications", () => {
 		dom.document.visibilityState = "hidden";
 		const { host, source } = rig();
 		const view = await dom.mount(<Probe threadId="t1" source={source} />);
-		expect(host.queries).toEqual([]);
+		expect(host.queries).toBe(0);
 		dom.document.visibilityState = "visible";
 		await view.act(() => void dom.document.dispatchEvent(makeEvent("visibilitychange", false)));
 		await settled(view, host, 1);
-		expect(host.queries).toEqual(["t1"]);
+		expect(host.closed).toEqual(["t1"]);
+		expect(host.queries).toBe(1);
 		dom.document.visibilityState = "hidden";
 		await view.act(() => void dom.document.dispatchEvent(makeEvent("visibilitychange", false)));
-		expect(host.queries).toEqual(["t1"]);
+		expect(host.queries).toBe(1);
 		await view.unmount();
 		dom.document.visibilityState = "visible";
 		dom.document.dispatchEvent(makeEvent("visibilitychange", false));
-		expect(host.queries).toEqual(["t1"]); // listener removed
+		expect(host.queries).toBe(1); // listener removed
 	});
 
 	test("a visible but unfocused window keeps them, and closes them once it gets focus", async () => {
@@ -86,7 +88,7 @@ describe("useCloseSeenNotifications", () => {
 		dom.document.focused = false;
 		const { host, source } = rig();
 		const view = await dom.mount(<Probe threadId="t1" source={source} />);
-		expect(host.queries).toEqual([]);
+		expect(host.queries).toBe(0);
 		dom.document.focused = true;
 		await view.act(() => void dom.window.dispatchEvent(makeEvent("focus", false)));
 		await settled(view, host, 1);

@@ -24,14 +24,21 @@ export interface AttentionEvent {
 	 * request and the failed checks. At most 160 characters.
 	 */
 	detail: string;
+	/** `checks_failed`: the canonical URL of the pull request. */
+	pullRequest?: string;
 }
 
-/** The push message body, JSON. Notifications of one thread share the tag `thread`, so a newer one replaces an older. */
+/**
+ * The push message body, JSON. A newer notification of a thread replaces its older one, except that each pull request
+ * with failed checks has one of its own.
+ */
 export type PushPayload =
 	| {
 			type: "notify";
-			/** Thread id (`GatewaySessionInfo.threadId`); the notification tag. */
+			/** Thread id (`GatewaySessionInfo.threadId`). */
 			thread: string;
+			/** The pull request it is about (canonical URL): kept apart from the thread's other notifications. */
+			pullRequest?: string;
 			machine: string;
 			sessionId: string;
 			kind: PushKind;
