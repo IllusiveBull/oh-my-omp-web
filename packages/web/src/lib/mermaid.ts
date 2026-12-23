@@ -13,7 +13,8 @@ import type { Mermaid } from "mermaid";
 type Theme = "dark" | "light";
 
 const SELECTOR = ".tr-md pre > code.language-mermaid";
-const SOURCE = "data-mermaid";
+/** Attribute of a drawn `<pre>` holding the diagram's source. */
+export const MERMAID_SOURCE = "data-mermaid";
 const SETTLE_MS = 250;
 const CACHE_MAX = 64;
 const ELEMENT_NODE = 1;
@@ -80,9 +81,9 @@ function show(pre: HTMLElement, source: string): void {
 		svg => {
 			// Gone (a streaming tail was rebuilt), or drawn again since for another theme.
 			if (svg === null || !pre.isConnected || currentTheme() !== theme) return;
-			const shown = pre.getAttribute(SOURCE);
+			const shown = pre.getAttribute(MERMAID_SOURCE);
 			if (shown === null ? pre.querySelector(":scope > code")?.textContent !== source : shown !== source) return;
-			pre.setAttribute(SOURCE, source);
+			pre.setAttribute(MERMAID_SOURCE, source);
 			pre.classList.add("md-mermaid");
 			pre.innerHTML = svg;
 		},
@@ -92,7 +93,7 @@ function show(pre: HTMLElement, source: string): void {
 
 function take(code: Element): void {
 	const pre = code.parentElement;
-	if (!pre || pre.hasAttribute(SOURCE)) return;
+	if (!pre || pre.hasAttribute(MERMAID_SOURCE)) return;
 	setTimeout(() => {
 		if (!code.isConnected || code.parentElement !== pre) return;
 		const source = code.textContent ?? "";
@@ -106,8 +107,8 @@ function scan(root: Element): void {
 }
 
 function redrawAll(): void {
-	for (const pre of Array.from(document.querySelectorAll<HTMLElement>(`pre[${SOURCE}]`))) {
-		show(pre, pre.getAttribute(SOURCE)!);
+	for (const pre of Array.from(document.querySelectorAll<HTMLElement>(`pre[${MERMAID_SOURCE}]`))) {
+		show(pre, pre.getAttribute(MERMAID_SOURCE)!);
 	}
 }
 

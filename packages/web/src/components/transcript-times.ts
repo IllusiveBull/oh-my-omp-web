@@ -25,8 +25,8 @@ const COPY = "tr-copy";
 const ELEMENT_NODE = 1;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MESSAGE_ROWS = new Set(["tr-row--user", "tr-row--assistant", "tr-row--custom"]);
-const COPY_RESET_MS = 1500;
-const FAIL_RESET_MS = 2000;
+export const COPY_RESET_MS = 1500;
+export const FAIL_RESET_MS = 2000;
 
 function classesOf(node: Node): string[] {
 	if (node.nodeType !== ELEMENT_NODE) return [];
@@ -164,10 +164,11 @@ function createIcon(doc: Document, kind: CopyIconKind): Element {
 	return svg;
 }
 
-function setButtonState(button: Element, state: CopyIconKind): void {
+/** Shows `state` on a copy button (icon, `data-state`, label); `idleLabel` names what it copies. */
+export function setButtonState(button: Element, state: CopyIconKind, idleLabel = "Copy message"): void {
 	const doc = button.ownerDocument;
 	if (!doc) return;
-	const label = state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy message";
+	const label = state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : idleLabel;
 	if (state === "copy") button.removeAttribute("data-state");
 	else button.setAttribute("data-state", state);
 	button.setAttribute("aria-label", label);
