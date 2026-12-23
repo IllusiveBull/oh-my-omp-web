@@ -1132,6 +1132,7 @@ ol.uireq-text {
 	.notices {
 		max-height: 5em;
 	}
+	.queue-edit,
 	.queue-x {
 		width: 40px;
 		height: 40px;

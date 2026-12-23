@@ -18,6 +18,7 @@ import {
 	type KeyboardEvent,
 	memo,
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -109,6 +110,8 @@ interface Props {
 	canShell?: boolean;
 	/** Label of the active agent for the composer placeholder (default `"omp"`). */
 	agentLabel?: string;
+	/** Gives the parent the text field, to focus it after filling the draft. */
+	inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 /**
@@ -141,6 +144,7 @@ export const Composer = memo(function Composer({
 	canSteer = true,
 	canShell = false,
 	agentLabel = "omp",
+	inputRef,
 }: Props): ReactNode {
 	const [selected, setSelected] = useState(0);
 	/** Moved through the menu with the arrows since the draft last changed. */
@@ -160,7 +164,8 @@ export const Composer = memo(function Composer({
 	/** A send awaiting its ack: rapid Enter/clicks must not deliver the same draft again (a ref, since they land before a render). */
 	const sendingRef = useRef(false);
 	const [sending, setSending] = useState(false);
-	const input = useRef<HTMLTextAreaElement>(null);
+	const ownInput = useRef<HTMLTextAreaElement>(null);
+	const input = inputRef ?? ownInput;
 	const photoInput = useRef<HTMLInputElement>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
 	/** Where the caret goes after the next render (an insertion or a marker deleted as a unit). */

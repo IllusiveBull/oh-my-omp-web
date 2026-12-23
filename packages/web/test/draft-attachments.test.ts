@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import type { ImageWire } from "@omp-web/protocol";
-import { compose, type DraftAttachments, markerRange, pasteMarker, prune } from "../src/lib/draft-attachments";
+import {
+	compose,
+	type DraftAttachments,
+	markerRange,
+	NO_ATTACHMENTS,
+	pasteMarker,
+	prune,
+	restoreMessage,
+} from "../src/lib/draft-attachments";
 
 const png = (data: string): ImageWire => ({ data, mimeType: "image/png" });
 
@@ -17,6 +25,20 @@ test("sends only images whose markers remain, renumbered 1..K in marker order, a
 	const { message, images } = compose("[Image #10] vs [Image #1, 4x3] [Paste #1, 12 chars]", attachments);
 	expect(message).toBe("[Image #2] vs [Image #1, 4x3] see [Image #2]");
 	expect(images).toEqual([png("one"), png("ten")]);
+});
+
+test("a message taken back goes after the draft with its images renumbered, and sends the same images again", () => {
+	const own: DraftAttachments = { images: [{ n: 1, image: png("own") }], pastes: [] };
+	const back = restoreMessage("typed [Image #1]", own, "[Image #2] vs [Image #1, 4x3]", [png("one"), png("two")]);
+	expect(back.draft).toBe("typed [Image #1]\n[Image #3] vs [Image #2, 4x3]");
+	expect(compose(back.draft, back.attachments)).toEqual({
+		message: back.draft,
+		images: [png("own"), png("one"), png("two")],
+	});
+	// Images without a marker still go out again.
+	const bare = restoreMessage("", NO_ATTACHMENTS, "[Image]", [png("one")]);
+	expect(bare.draft).toBe("[Image #1]");
+	expect(compose(bare.draft, bare.attachments).images).toEqual([png("one")]);
 });
 
 test("a deleted marker drops its attachment; a marker deletes as a unit from inside or either edge", () => {

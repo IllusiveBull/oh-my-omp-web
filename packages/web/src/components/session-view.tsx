@@ -9,6 +9,7 @@ import {
 	type ImageWire,
 	type MachineSummary,
 	type PermissionMode,
+	type QueueRemoveResult,
 	type SessionBackend,
 	type SessionOptions,
 	type SessionStatus,
@@ -34,7 +35,7 @@ import { basename, findProject, type Selection, withWorktree, worktreeName } fro
 import { appendDraft } from "../lib/attention";
 import { backgroundCalls } from "../lib/background-calls";
 import { presentAssistantMessage, presentEntries } from "../lib/custom-messages";
-import type { DraftAttachments } from "../lib/draft-attachments";
+import { type DraftAttachments, restoreMessage } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
 import {
 	editKey,
@@ -704,6 +705,25 @@ export function SessionView({
 	const onPrompt = useMemo(() => local(sendPrompt), [local, sendPrompt]);
 	const onSteer = useMemo(() => local(sendSteer), [local, sendSteer]);
 	const onFollowUp = useMemo(() => local(sendFollowUp), [local, sendFollowUp]);
+	const composerInput = useRef<HTMLTextAreaElement>(null);
+	/** Takes a queued message back into the composer, unless the agent got it first. */
+	const editQueued = async (
+		message: string,
+		queue: "steering" | "followUp",
+	): Promise<{ ok: boolean; error?: string }> => {
+		const ack = await client.request(machine, { t: "queue.remove", sessionId, message, queue });
+		if (!ack.ok) return ack;
+		const { removed, images = [], imagesDropped } = ack.data as QueueRemoveResult;
+		if (!removed) return { ok: false, error: "The message was already sent" };
+		// What the draft holds now: typing went on while the request was under way.
+		const now = store.getSnapshot();
+		const restored = restoreMessage(now.draft, now.attachments, message, images);
+		store.setDraft(restored.draft, restored.attachments);
+		composerInput.current?.focus();
+		return imagesDropped
+			? { ok: false, error: "The message's images were too large to return: attach them again" }
+			: { ok: true };
+	};
 	const onAbort = useCallback(() => {
 		void client.request(machine, { t: "abort", sessionId });
 	}, [client, machine, sessionId]);
@@ -859,6 +879,7 @@ export function SessionView({
 									: (message, queue) =>
 											client.request(machine, { t: "queue.remove", sessionId, message, queue })
 							}
+							onEdit={readOnly ? undefined : editQueued}
 						/>
 					)}
 					{shellRun && !readOnly && (
@@ -948,6 +969,7 @@ export function SessionView({
 							canSteer={caps.steer}
 							canShell={canShell}
 							agentLabel={backend === "antigravity" ? "Antigravity" : "omp"}
+							inputRef={composerInput}
 						/>
 					)}
 					{status && (

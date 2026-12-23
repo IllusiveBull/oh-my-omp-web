@@ -2401,12 +2401,13 @@ export class AntigravityAcpSource implements RpcSource {
 	}
 
 	async removeQueuedMessage(message: string, queue: "steering" | "followUp"): Promise<RpcRemoveQueuedMessageResult> {
-		if (queue !== "followUp") return { removed: false } as unknown as RpcRemoveQueuedMessageResult;
+		if (queue !== "followUp") return { removed: false };
 		const idx = this.#followUpQueue.findIndex(item => item.message === message);
-		if (idx < 0) return { removed: false } as unknown as RpcRemoveQueuedMessageResult;
+		if (idx < 0) return { removed: false };
+		const images = this.#followUpQueue[idx]!.images;
 		this.#followUpQueue.splice(idx, 1);
 		this.#emitQueueUpdate();
-		return { removed: true } as unknown as RpcRemoveQueuedMessageResult;
+		return images ? { removed: true, images } : { removed: true };
 	}
 
 	async abort(): Promise<void> {

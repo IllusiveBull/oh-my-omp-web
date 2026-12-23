@@ -1,4 +1,5 @@
 import type { ImageWire } from "@omp-web/protocol";
+import { appendDraft } from "./attention";
 
 /**
  * What the composer's text points at through markers, as omp's editor does: `[Image #N, WxH]` for an attached image,
@@ -89,6 +90,44 @@ export function compose(text: string, attachments: DraftAttachments): { message:
 	return {
 		message: text.replace(new RegExp(pattern, "g"), marker => table.get(marker) ?? marker),
 		images: images.map(image => image.image),
+	};
+}
+
+const IMAGE_MARKER = /\[Image #(\d+)(?:, (\d+)x(\d+))?\]/g;
+
+/**
+ * The reverse of {@link compose} for a message taken back from the queue: it goes after what the draft already holds,
+ * its images renumbered past the draft's own. An image the text has no marker for (another client sent it) gets one.
+ */
+export function restoreMessage(
+	draft: string,
+	attachments: DraftAttachments,
+	message: string,
+	images: readonly ImageWire[],
+): { draft: string; attachments: DraftAttachments } {
+	if (images.length === 0) return { draft: appendDraft(draft, message), attachments };
+	const first = nextNumber(attachments.images);
+	const added: DraftImage[] = images.map((image, i) => ({ n: first + i, image }));
+	for (const [, n, width, height] of message.matchAll(IMAGE_MARKER)) {
+		const image = added[Number(n) - 1];
+		if (image && width !== undefined && image.width === undefined) {
+			image.width = Number(width);
+			image.height = Number(height);
+		}
+	}
+	// omp shows a message of images alone as "[Image]".
+	const body = message === "[Image]" ? "" : message;
+	const marked = new Set<DraftImage>();
+	const text = body.replace(IMAGE_MARKER, (marker, n: string) => {
+		const image = added[Number(n) - 1];
+		if (!image) return marker;
+		marked.add(image);
+		return markerOf(image);
+	});
+	const unmarked = added.filter(image => !marked.has(image)).map(markerOf);
+	return {
+		draft: appendDraft(draft, [text, ...unmarked].filter(part => part !== "").join(" ")),
+		attachments: { ...attachments, images: [...attachments.images, ...added] },
 	};
 }
 
