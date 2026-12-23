@@ -32,7 +32,7 @@ const noop = (): void => {};
 const noAccounts = { open: false, attention: "off" as const, onToggle: noop };
 
 describe("Antigravity web UI", () => {
-	test("SessionList shares one unified list for omp and antigravity sessions without sidebar backend toggle", async () => {
+	test("SessionList shares one unified list for omp and antigravity sessions; New session offers both agents", async () => {
 		const client = new DaemonClient("ws://x/ws");
 		const sent: { machine: string; request: ClientRequest }[] = [];
 		client.request = (async (machine: string, request: ClientRequest): Promise<Ack> => {
@@ -68,6 +68,7 @@ describe("Antigravity web UI", () => {
 			],
 		};
 		const selection: Selection = { machine: "m1", project: "/p/app", worktree: "/p/app" };
+		const picked: SessionBackend[] = [];
 
 		const mounted = await dom.mount(
 			<SessionList
@@ -81,6 +82,7 @@ describe("Antigravity web UI", () => {
 				accounts={noAccounts}
 				onOpenHandoff={noop}
 				backend="antigravity"
+				onBackend={next => picked.push(next)}
 			/>,
 		);
 		try {
@@ -94,10 +96,13 @@ describe("Antigravity web UI", () => {
 			expect(mounted.query('[data-session="s-agy"] .side-backend')?.textContent).toBe("agy");
 			expect(mounted.query('[data-session="s-agy"] .side-name .side-backend')).toBeNull();
 
-			// Sidebar no longer renders a backend toggle button; New session still respects the preferred backend
-			expect(mounted.query('[data-testid="backend-toggle"]')).toBeNull();
-
+			// The menu marks the preferred agent, reports another pick, and starts nothing until a destination is chosen.
 			await mounted.click(".side-new-button");
+			expect(mounted.query("[data-backend='antigravity']")?.getAttribute("aria-checked")).toBe("true");
+			await mounted.click("[data-backend='omp']");
+			expect(picked).toEqual(["omp"]);
+			expect(sent).toEqual([]);
+			await mounted.click("[data-worktree='/p/app']");
 			await mounted.until(() => sent.length > 0);
 			expect(sent).toEqual([
 				{

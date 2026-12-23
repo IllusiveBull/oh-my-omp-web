@@ -1,5 +1,18 @@
 import type { GatewaySessionInfo, MachineSummary, SessionBackend } from "@omp-web/protocol";
-import { Check, CircleDot, Ellipsis, KeyRound, Lock, Pencil, Play, Search, SquarePen, Trash2, X } from "lucide-react";
+import {
+	Check,
+	CircleDot,
+	Ellipsis,
+	KeyRound,
+	Lock,
+	MessageSquare,
+	Pencil,
+	Play,
+	Search,
+	SquarePen,
+	Trash2,
+	X,
+} from "lucide-react";
 import {
 	type FormEvent,
 	memo,
@@ -59,6 +72,8 @@ interface Props {
 	onOpenHandoff(id: string): void;
 	/** If unavailable, require an explicit choice of omp instead. */
 	backend?: SessionBackend;
+	/** The user picked the agent for new sessions in the New session menu. */
+	onBackend(next: SessionBackend): void;
 }
 
 const NO_SESSIONS: readonly GatewaySessionInfo[] = [];
@@ -442,6 +457,7 @@ export function SessionList({
 	accounts,
 	onOpenHandoff,
 	backend: preferredBackend = "omp",
+	onBackend,
 }: Props): ReactNode {
 	const [query, setQuery] = useState("");
 	// The filter field opens from the Sessions header; closing it clears the filter so no hidden query narrows the list.
@@ -497,7 +513,7 @@ export function SessionList({
 	const choices = useMemo(() => {
 		const options =
 			machine?.projects.flatMap(project =>
-				selection.project && selection.project !== project.root
+				project.chats || (selection.project && selection.project !== project.root)
 					? []
 					: project.worktrees
 							.filter(w => !selection.worktree || selection.worktree === w.path)
@@ -512,9 +528,14 @@ export function SessionList({
 			}
 			options.sort((a, b) => (recent.get(b.worktree.path) ?? 0) - (recent.get(a.worktree.path) ?? 0));
 		}
+		// A chat needs no project, so it is offered whatever the list is focused on.
+		const chats = machine?.projects.find(p => p.chats);
+		if (chats?.worktrees[0]) options.unshift({ project: chats, worktree: chats.worktrees[0] });
 		return options;
 	}, [machine, selection.project, selection.worktree, known, selected?.machine, selected?.id]);
 	const choice = choices[0];
+	// The focused project has no usable worktree: a chat is possible, but only as an explicit choice.
+	const confirmChat = !!choice?.project.chats && !!selection.project && selection.project !== choice.project.root;
 	const target = newSessionTarget(
 		machine,
 		choice
@@ -785,12 +806,14 @@ export function SessionList({
 						aria-expanded={searching}
 						onClick={() => (searching ? closeSearch() : setSearching(true))}
 					/>
-					{machine && !reason && (choices.length > 1 || confirmTarget || confirmBackend) ? (
+					{machine &&
+					!reason &&
+					(choices.length > 1 || agyAvailable || confirmTarget || confirmBackend || confirmChat) ? (
 						<ChipMenu
 							key={`${machine.id}:${selection.project}`}
 							buttonClass="icon-btn side-new-button"
 							ariaLabel="New session"
-							title="Choose where to start a session"
+							title="New session"
 							label={<SquarePen size={16} aria-hidden="true" />}
 							onOpen={creation.leave}
 						>
@@ -798,6 +821,24 @@ export function SessionList({
 								<div className="chip-list" role="menu" aria-label="New session in">
 									{confirmBackend && (
 										<div className="chip-group">Antigravity unavailable · Start with omp</div>
+									)}
+									{agyAvailable && (
+										<div className="side-new-backend" role="group" aria-label="Agent">
+											{(["omp", "antigravity"] as const).map(option => (
+												<button
+													type="button"
+													role="menuitemradio"
+													className="chip-option"
+													key={option}
+													data-backend={option}
+													aria-checked={activeBackend === option}
+													title={option === "antigravity" ? "Antigravity" : undefined}
+													onClick={() => onBackend(option)}
+												>
+													{option === "antigravity" ? "agy" : "omp"}
+												</button>
+											))}
+										</div>
 									)}
 									{choices.map(({ project, worktree }) => (
 										<button
@@ -813,7 +854,14 @@ export function SessionList({
 												create(worktree.path);
 											}}
 										>
-											{project.name} · {worktreeLabel(worktree, machine)}
+											{project.chats ? (
+												<span className="side-new-chat">
+													<MessageSquare size={14} aria-hidden="true" />
+													Chat without a project
+												</span>
+											) : (
+												`${project.name} · ${worktreeLabel(worktree, machine)}`
+											)}
 										</button>
 									))}
 								</div>

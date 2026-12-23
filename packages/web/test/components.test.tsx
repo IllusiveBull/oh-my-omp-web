@@ -155,6 +155,7 @@ describe("SessionList", () => {
 	const render = (machine: string, projectRoot: string, worktreePath: string): string =>
 		renderToStaticMarkup(
 			<SessionList
+				onBackend={noop}
 				client={client}
 				machines={[home, away]}
 				sessions={sessions}
@@ -219,6 +220,7 @@ describe("SessionList", () => {
 		const html = (machine: string): string =>
 			renderToStaticMarkup(
 				<SessionList
+					onBackend={noop}
 					client={client}
 					machines={[home, away]}
 					sessions={replicaSessions}
@@ -254,6 +256,7 @@ describe("SessionList", () => {
 		};
 		const html = renderToStaticMarkup(
 			<SessionList
+				onBackend={noop}
 				client={client}
 				machines={[home]}
 				sessions={rows}
@@ -277,6 +280,7 @@ describe("SessionList", () => {
 		);
 		const html = renderToStaticMarkup(
 			<SessionList
+				onBackend={noop}
 				client={client}
 				machines={[home]}
 				sessions={{ home: many }}
@@ -293,6 +297,7 @@ describe("SessionList", () => {
 
 		const withDeepSelection = renderToStaticMarkup(
 			<SessionList
+				onBackend={noop}
 				client={client}
 				machines={[home]}
 				sessions={{ home: many }}
@@ -376,6 +381,7 @@ describe("SessionList: New session", () => {
 			mount: async ({ machine = home, sessions = [], selection, selected = null }) => {
 				const list = (current: SessionRef | null, next = selection, open = false) => (
 					<SessionList
+						onBackend={noop}
 						commandRef={r.command}
 						client={r.client}
 						machines={[machine]}
@@ -498,6 +504,37 @@ describe("SessionList: New session", () => {
 		const only = machineSummary({ id: "home", name: "Home", projects: [solo] });
 		const view = await r.mount({ machine: only, selection: { machine: "home", project: "", worktree: "" } });
 		expect(button(view).getAttribute("title")).toBe("New session in /p/solo");
+		await view.unmount();
+	});
+
+	const chats = {
+		...project("/s/chats", [worktree("/s/chats", { main: true, directory: true })]),
+		chats: true as const,
+	};
+
+	test("a chat without a project is offered whatever project is focused, and starts in the chats directory", async () => {
+		const r = rig();
+		const machine = machineSummary({ id: "home", name: "Home", projects: [chats, solo] });
+		const view = await r.mount({ machine, selection: { machine: "home", project: "/p/solo", worktree: "/p/solo" } });
+		await view.click(".side-new-button");
+		expect(r.client.requests).toEqual([]);
+		await view.click("[data-worktree='/s/chats']");
+		await view.until(() => r.selected.length > 0);
+		expect(r.client.requests[0]?.request).toMatchObject({ t: "session.create", cwd: "/s/chats" });
+		await view.unmount();
+	});
+
+	test("a machine without projects starts a chat at once; a focused project without worktrees asks first", async () => {
+		const r = rig();
+		const gone = project("/p/gone", []);
+		const machine = machineSummary({ id: "home", name: "Home", projects: [chats, gone] });
+		const view = await r.mount({ machine, selection: { machine: "home", project: "/p/gone", worktree: "" } });
+		await view.click(".side-new-button");
+		expect(r.client.requests).toEqual([]);
+		await r.show(null, { machine: "home", project: "", worktree: "" });
+		await view.click(".side-new-button");
+		await view.until(() => r.selected.length > 0);
+		expect(r.client.requests[0]?.request).toMatchObject({ t: "session.create", cwd: "/s/chats" });
 		await view.unmount();
 	});
 

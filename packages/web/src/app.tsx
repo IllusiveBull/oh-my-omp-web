@@ -560,6 +560,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 	return (
 		<div className={appClass}>
 			<SessionList
+				onBackend={setBackend}
 				client={client}
 				machines={daemon.machines}
 				sessions={daemon.sessions}

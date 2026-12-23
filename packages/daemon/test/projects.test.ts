@@ -94,6 +94,22 @@ describe("registering projects", () => {
 		await expect(reopened.remove(repo)).rejects.toThrow("not a registered project");
 	});
 
+	test("the chats directory is created, allowed and listed first, but neither removable nor stored", async () => {
+		const file = join(scratch, `projects-${++n}.json`);
+		const chats = join(scratch, "state", "chats");
+		const registry = await ProjectRegistry.open(file, chats);
+		expect(await registry.resolveCwd(chats)).toBe(chats);
+		expect(await registry.attribute(chats)).toEqual({ projectRoot: chats, worktreeRoot: chats });
+		await registry.add(repo);
+		expect((await registry.list()).map(p => [p.root, p.chats])).toEqual([
+			[chats, true],
+			[repo, undefined],
+		]);
+		await expect(registry.remove(chats)).rejects.toThrow("cannot be removed");
+		expect((await (await ProjectRegistry.open(file)).list()).map(p => p.root)).toEqual([repo]);
+		expect(await (await ProjectRegistry.open(file, chats)).list()).toHaveLength(2);
+	});
+
 	test("listeners hear about additions and removals", async () => {
 		const registry = await open();
 		let changes = 0;

@@ -73,6 +73,8 @@ interface StoredProject {
 	id: string;
 	name: string;
 	directory?: boolean;
+	/** The daemon's chats directory (see {@link ProjectInfo.chats}); never written to the registry file. */
+	chats?: true;
 }
 
 interface Scanned {
@@ -104,9 +106,19 @@ export class ProjectRegistry {
 		this.#stored = stored;
 	}
 
-	static async open(file: string): Promise<ProjectRegistry> {
+	/** `chatsDir` is created when missing and listed first, as the place for sessions without a project. */
+	static async open(file: string, chatsDir?: string): Promise<ProjectRegistry> {
+		const stored = await ProjectRegistry.#load(file);
+		if (chatsDir === undefined) return new ProjectRegistry(file, stored);
+		await mkdir(chatsDir, { recursive: true, mode: 0o700 });
+		const root = await realpath(chatsDir);
+		const chats: StoredProject = { root, id: "local:chats", name: "Chats", directory: true, chats: true };
+		return new ProjectRegistry(file, [chats, ...stored.filter(p => fold(p.root) !== fold(root))]);
+	}
+
+	static async #load(file: string): Promise<StoredProject[]> {
 		const existing = Bun.file(file);
-		if (!(await existing.exists())) return new ProjectRegistry(file, []);
+		if (!(await existing.exists())) return [];
 		let parsed: unknown;
 		try {
 			parsed = await existing.json();
@@ -115,7 +127,7 @@ export class ProjectRegistry {
 		}
 		const list = (parsed as { projects?: unknown }).projects;
 		if (!Array.isArray(list)) throw new ProjectError(`${file} has no "projects" array`);
-		const stored = list.filter(
+		return list.filter(
 			(p): p is StoredProject =>
 				typeof p === "object" &&
 				p !== null &&
@@ -123,7 +135,6 @@ export class ProjectRegistry {
 				typeof (p as StoredProject).id === "string" &&
 				typeof (p as StoredProject).name === "string",
 		);
-		return new ProjectRegistry(file, stored);
 	}
 
 	/** Fires after the set of registered projects changed. */
@@ -184,6 +195,9 @@ export class ProjectRegistry {
 	}
 
 	async remove(root: string): Promise<void> {
+		if (this.#stored.some(p => p.chats && p.root === root)) {
+			throw new ProjectError("the chats directory cannot be removed");
+		}
 		const before = this.#stored.length;
 		this.#stored = this.#stored.filter(p => p.root !== root);
 		if (this.#stored.length === before) throw new ProjectError(`not a registered project: ${root}`);
@@ -279,7 +293,8 @@ export class ProjectRegistry {
 			const { id, name, root } = project;
 			const real = await realpath(root).catch(() => null);
 			const worktrees = real === null ? [] : [{ path: real, main: true, branch: null, directory: true }];
-			return { info: { id, name, root, worktrees }, roots: [real ?? root] };
+			const info: ProjectInfo = { id, name, root, worktrees, ...(project.chats ? { chats: true } : {}) };
+			return { info, roots: [real ?? root] };
 		}
 		let worktrees: WorktreeInfo[] = [];
 		try {
@@ -301,7 +316,8 @@ export class ProjectRegistry {
 	async #save(): Promise<void> {
 		await mkdir(dirname(this.file), { recursive: true });
 		const tmp = `${this.file}.${process.pid}.tmp`;
-		await Bun.write(tmp, `${JSON.stringify({ projects: this.#stored }, null, "\t")}\n`);
+		const projects = this.#stored.filter(p => !p.chats);
+		await Bun.write(tmp, `${JSON.stringify({ projects }, null, "\t")}\n`);
 		await rename(tmp, this.file);
 	}
 

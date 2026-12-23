@@ -629,6 +629,7 @@ describe("SessionList: moved sessions, the switching badge and hop history", () 
 	const render = (sessions: Parameters<typeof SessionList>[0]["sessions"], opened: string[] = []): string =>
 		renderToStaticMarkup(
 			<SessionList
+				onBackend={noop}
 				client={new DaemonClient("ws://x")}
 				machines={[away]}
 				sessions={sessions}

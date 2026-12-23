@@ -21,9 +21,10 @@ export function isDirectoryRoot(machine: MachineSummary | undefined, root: strin
 	return findProject(machine, root)?.worktrees[0]?.directory === true;
 }
 
-/** A machine with a single project is that project; otherwise nothing is preselected. */
+/** A machine with a single project (besides its chats) is that project; otherwise nothing is preselected. */
 export function defaultProject(machine: MachineSummary | undefined): string {
-	return machine?.projects.length === 1 ? machine.projects[0]!.root : "";
+	const projects = machine?.projects.filter(p => !p.chats) ?? [];
+	return projects.length === 1 ? projects[0]!.root : "";
 }
 
 /** A project with a single worktree is that worktree; otherwise nothing is preselected. */
@@ -49,7 +50,7 @@ export function selectMachine(
 	const source = from && findProject(from.machine, from.selection.project);
 	const same = source && machine.projects.find(p => p.id === source.id);
 	if (!from || !source || !same) {
-		return selectProject(machine.id, machine.projects.length === 1 ? machine.projects[0]! : null);
+		return selectProject(machine.id, findProject(machine, defaultProject(machine)) ?? null);
 	}
 	if (from.selection.worktree === "") return selectProject(machine.id, same);
 	const branch = source.worktrees.find(w => w.path === from.selection.worktree)?.branch;
