@@ -280,7 +280,7 @@ async function run(args: string[]): Promise<void> {
 			: { available: false },
 		leaseWarnings,
 	};
-	const projects = await ProjectRegistry.open(join(config.stateDir, "projects.json"));
+	const projects = await ProjectRegistry.open(join(config.stateDir, "projects.json"), join(config.stateDir, "chats"));
 	// This machine's view of the credential broker: the gateway's (handed over the link) unless it has one of its own.
 	let localBroker: { url: string; token: string } | undefined;
 	if (config.localBroker) {

@@ -220,7 +220,7 @@ bun run start
 
 1. Copy the **gateway token** printed on first start. It is also saved in `~/.config/omp-web/token` (`%APPDATA%\omp-web\token` on Windows).
 2. Open [http://127.0.0.1:7777](http://127.0.0.1:7777) and paste the token.
-3. Click the project selector in the sidebar, add a directory, then click **New session**. Git is optional. For a Git checkout, the project root is the worktree's top level.
+3. Click **New session** and pick **Chat without a project**, or first add a directory in the sidebar's project selector and start there. When `agy` is available, the same menu chooses between `omp` and `agy` and remembers the choice. Chats share one directory, `chats/` in the state directory, and are listed under the **Chats** project. For projects, Git is optional. For a Git checkout, the project root is the worktree's top level.
    If several projects or worktrees are available, choose a destination. Switching machines or projects in the sidebar filters the list and sets the scope for new sessions without moving the open chat. If you navigate away while a session starts, it opens in the background. `/new [omp|agy]` uses the current chat's worktree. To move a session before its first message, use the status line.
 
 Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. You can take over an idle session after confirmation. If its working directory is outside all projects, confirming also registers that directory as a project.
@@ -323,7 +323,7 @@ bun run start machine remove <machine-id>
 | Item | Path | Notes |
 | --- | --- | --- |
 | Config & secrets | `~/.config/omp-web` (`%APPDATA%\omp-web`) | `config.json`, `token`, `machine-keys.json`, `credential`, `vapid.json` (mode `600` / restricted ACL) |
-| State & SQLite | `~/.local/state/omp-web` (`%LOCALAPPDATA%\omp-web`) | `gateway.db`, `replicas/<machine-id>/`, `projects.json`, `owned-sessions.json`, `machine-id` |
+| State & SQLite | `~/.local/state/omp-web` (`%LOCALAPPDATA%\omp-web`) | `gateway.db`, `replicas/<machine-id>/`, `projects.json`, `chats/`, `owned-sessions.json`, `machine-id` |
 | Auth broker state | `<state dir>/auth-broker/.omp/` | `agent.db`, `auth-broker.token` (override with `broker.home`) |
 
 **Security defaults:**

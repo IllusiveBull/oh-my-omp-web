@@ -220,7 +220,7 @@ bun run start
 
 1. 复制第一次启动时打印的 **gateway token**。它也保存在 `~/.config/omp-web/token`（Windows 是 `%APPDATA%\omp-web\token`）。
 2. 浏览器打开 [http://127.0.0.1:7777](http://127.0.0.1:7777)，粘贴 token 登录。
-3. 在侧边栏的项目菜单里添加一个目录，点 **New session**。目录不必是 Git 仓库。如果选择 Git 工作区内的目录，项目根目录为该工作区的顶层目录。
+3. 点 **New session**，选 **Chat without a project** 即可直接对话；也可以先在侧边栏的项目菜单里添加一个目录，再在其中新建会话。装有 `agy` 时，同一菜单可选 `omp` 或 `agy`，并记住选择。无项目对话共用状态目录下的 `chats/`，归在 **Chats** 项目里。项目目录不必是 Git 仓库。如果选择 Git 工作区内的目录，项目根目录为该工作区的顶层目录。
    多个项目或工作树可选时，点选目标后才会创建。左上角切换机器或项目只改变列表和下次新建的范围，不移动已打开的会话。创建中切走不会自动跳回。聊天内的 `/new [omp|agy]` 使用当前会话的工作树；要移动尚未发消息的会话，请使用底部状态栏。
 
 在终端里用 `omp` 开的会话也会显示在这里。终端还占着的会话只能只读查看，空闲的会话确认后可以接管。如果会话的工作目录不在任何已添加的项目内，确认接管时也会将该目录添加为项目。
@@ -323,7 +323,7 @@ bun run start machine remove <machine-id>
 | 内容 | 路径 | 说明 |
 | --- | --- | --- |
 | 配置和密钥 | `~/.config/omp-web`（Windows：`%APPDATA%\omp-web`） | `config.json`、`token`、`machine-keys.json`、`credential`、`vapid.json`（权限 `600` / 受限 ACL） |
-| 运行状态和数据库 | `~/.local/state/omp-web`（Windows：`%LOCALAPPDATA%\omp-web`） | `gateway.db`、`replicas/<machine-id>/`、`projects.json`、`owned-sessions.json`、`machine-id` |
+| 运行状态和数据库 | `~/.local/state/omp-web`（Windows：`%LOCALAPPDATA%\omp-web`） | `gateway.db`、`replicas/<machine-id>/`、`projects.json`、`chats/`、`owned-sessions.json`、`machine-id` |
 | Auth Broker 状态 | `<state dir>/auth-broker/.omp/` | `agent.db`、`auth-broker.token`（可以用 `broker.home` 改位置） |
 
 **默认的安全设置：**

@@ -98,6 +98,27 @@
 	color: var(--fg-muted);
 	font-size: var(--fs-sm);
 }
+/* The agent the destinations below start with. */
+.side-new-backend {
+	display: flex;
+	flex: none;
+	gap: 2px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--border);
+}
+.side-new-backend .chip-option {
+	flex: 1;
+	text-align: center;
+}
+.side-new-backend .chip-option[aria-checked="true"] {
+	background: var(--selected);
+	color: var(--accent);
+}
+.side-new-chat {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
 /* A path breaks at any character; the plus icon stays beside its first line. */
 .project-dir {
 	display: flex;

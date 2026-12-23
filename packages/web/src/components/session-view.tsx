@@ -999,14 +999,16 @@ export function SessionView({
 											switching={switching?.kind === "project" ? switching.name : null}
 											disabled={switching !== null}
 										/>
-										<WorktreePicker
-											machine={machineInfo}
-											target={here}
-											onSelection={next => void relocate(next)}
-											placement="up"
-											switching={switching?.kind === "worktree" ? switching.name : null}
-											disabled={switching !== null}
-										/>
+										{!findProject(machineInfo, here.project)?.chats && (
+											<WorktreePicker
+												machine={machineInfo}
+												target={here}
+												onSelection={next => void relocate(next)}
+												placement="up"
+												switching={switching?.kind === "worktree" ? switching.name : null}
+												disabled={switching !== null}
+											/>
+										)}
 									</>
 								) : undefined
 							}

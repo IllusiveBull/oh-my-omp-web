@@ -1,5 +1,5 @@
 import type { GatewaySessionInfo, MachineSummary } from "@omp-web/protocol";
-import { Folder, FolderGit2, GitBranch, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Folder, FolderGit2, GitBranch, LoaderCircle, MessageSquare, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { ackedProject } from "../lib/ack";
 import {
@@ -189,7 +189,7 @@ export function ProjectPanel({
 						icon={Trash2}
 						label="Remove project"
 						danger
-						disabled={!canEdit || !project}
+						disabled={!canEdit || !project || project.chats}
 						onClick={() => project && setArmed(project.root)}
 					/>
 				</div>
@@ -232,7 +232,7 @@ export function ProjectPicker({
 	disabled,
 }: PickerProps): ReactNode {
 	const project = findProject(machine, target.project);
-	const ProjectIcon = project?.worktrees[0]?.directory ? Folder : FolderGit2;
+	const ProjectIcon = project?.chats ? MessageSquare : project?.worktrees[0]?.directory ? Folder : FolderGit2;
 	const isSwitching = switching !== undefined && switching !== null;
 	return (
 		<ChipMenu

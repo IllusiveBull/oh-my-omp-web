@@ -256,6 +256,8 @@ export interface ProjectInfo {
 	root: string;
 	/** Git worktrees or the single directory of a plain project. */
 	worktrees: WorktreeInfo[];
+	/** The daemon's own directory for sessions without a project: always listed, cannot be removed. Absent on older daemons. */
+	chats?: true;
 }
 
 export interface MachineInfo {

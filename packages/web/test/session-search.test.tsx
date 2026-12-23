@@ -74,6 +74,7 @@ describe("SessionList search", () => {
 	const mount = async (client: SearchClient, online = true): Promise<Mounted> => {
 		const view = await dom.mount(
 			<SessionList
+				onBackend={() => {}}
 				client={client}
 				machines={[machineSummary({ id: "home", name: "Home", online })]}
 				sessions={{
