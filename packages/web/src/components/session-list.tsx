@@ -51,6 +51,7 @@ import { ChipMenu } from "./chip-menu";
 import { EnvironmentSelector } from "./environment-selector";
 import { HopHistory } from "./handoff/hop-history";
 import { NotificationBell } from "./notification-settings";
+import { PullRequestBadges } from "./pull-requests";
 import { ThemeToggle } from "./theme-toggle";
 import { IconButton } from "./ui/icon-button";
 
@@ -309,6 +310,7 @@ const SessionRow = memo(function SessionRow({
 					>
 						{s.backend === "antigravity" ? "agy" : "omp"}
 					</span>
+					{s.pullRequests && <PullRequestBadges links={s.pullRequests} limit={3} />}
 					{s.hops && s.hops.length > 0 && (
 						<>
 							<span className="side-env" data-testid="side-env">

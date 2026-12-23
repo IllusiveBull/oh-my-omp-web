@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import type { PullRequestLink, PullRequestStatus } from "@omp-web/protocol";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PullRequestBadges } from "../src/components/pull-requests";
+import { pullRequestSummary, pullRequestTone } from "../src/lib/pull-request";
+import { parsePushPayload } from "../src/lib/push-message";
+import { searchSessions } from "../src/lib/session-search";
+import { gatewaySession } from "./fixtures";
+
+const link = (number: number, status?: Partial<PullRequestStatus>): PullRequestLink => ({
+	url: `https://github.com/acme/app/pull/${number}`,
+	...(status && {
+		status: {
+			title: `Change ${number}`,
+			state: "open",
+			checks: "none",
+			failed: [],
+			review: "none",
+			head: "a",
+			...status,
+		},
+	}),
+});
+
+describe("linked pull requests", () => {
+	test("an open one is as bad as its worst part; a merged one is settled whatever its checks said", () => {
+		expect(pullRequestTone(link(1, { checks: "passing", review: "changes_requested" }))).toBe("err");
+		expect(pullRequestTone(link(1, { checks: "passing", review: "approved" }))).toBe("ok");
+		expect(pullRequestTone(link(1, { state: "merged", checks: "failing" }))).toBe("muted");
+		expect(pullRequestSummary(link(1, { checks: "failing", review: "required" }))).toBe(
+			"Open, Checks failed, Review required",
+		);
+		expect(pullRequestSummary(link(1, { state: "merged", checks: "failing" }))).toBe("Merged");
+		expect(pullRequestSummary(link(1))).toBe("Reading…");
+	});
+
+	test("a row shows the newest links and how many more there are, with the state in words", () => {
+		const html = renderToStaticMarkup(
+			<PullRequestBadges links={[link(1), link(2), link(3, { checks: "failing" })]} limit={2} />,
+		);
+		expect(html).toContain('aria-label="Pull request #3: Open, Checks failed"');
+		expect(html).toContain("#2");
+		expect(html).not.toContain("#1");
+		expect(html).toContain("+1");
+	});
+
+	test("search finds a session by its pull request's number, address and title", () => {
+		const sessions = [
+			gatewaySession({ id: "a", pullRequests: [link(1649, { title: "Fix the flicker" })] }),
+			gatewaySession({ id: "b" }),
+		];
+		for (const query of ["#1649", "https://github.com/acme/app/pull/1649", "flicker"])
+			expect(searchSessions(sessions, query).map(s => s.id)).toEqual(["a"]);
+	});
+
+	test("the service worker shows a notification about failed checks", () => {
+		const payload = {
+			type: "notify",
+			thread: "t",
+			machine: "m",
+			sessionId: "s",
+			kind: "checks_failed",
+			title: "box: Fix",
+			body: "#1 checks failed: CI / test",
+			url: "#/m/m/s/s",
+		};
+		expect(parsePushPayload(payload)).toMatchObject({ kind: "checks_failed" });
+	});
+});

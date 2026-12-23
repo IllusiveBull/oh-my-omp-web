@@ -34,7 +34,7 @@ export function parsePushPayload(value: unknown): PushPayload | null {
 	const url = field(value, "url");
 	if (typeof thread !== "string" || !thread) return null;
 	if (typeof machine !== "string" || typeof sessionId !== "string") return null;
-	if (kind !== "turn_end" && kind !== "input_needed") return null;
+	if (kind !== "turn_end" && kind !== "input_needed" && kind !== "checks_failed") return null;
 	if (typeof title !== "string" || typeof body !== "string") return null;
 	// The click opens this route; a payload carrying anything else is not something this gateway sent.
 	if (typeof url !== "string" || parseSessionHash(url) === null) return null;

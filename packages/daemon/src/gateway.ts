@@ -4,7 +4,9 @@ import {
 	parseBrowserMessage,
 	parseClientFrame,
 	parseEnvLinkMessage,
+	isPullRequestOver,
 	isTerminalOneway,
+	parsePullRequestUrl,
 	tagFrame,
 	type AuthFrame,
 	type AuthMessage,
@@ -18,6 +20,8 @@ import {
 	type MachineSummary,
 	type ParsedBrowserMessage,
 	type ProjectInfo,
+	type PullRequestLink,
+	type PullRequestReport,
 	type SessionInfo,
 	type AttentionEvent,
 	type ReplicaInfo,
@@ -114,6 +118,9 @@ export interface EnvRegistrationInfo {
 	acceptsBroker: boolean;
 }
 
+const NO_PULL_REQUESTS = JSON.stringify({ t: "pr.watch", urls: [] });
+const ATTENTION_DETAIL_CHARS = 160;
+
 /** Shown for a machine that did not take the broker's token because its link is not protected. */
 const WITHHELD_MESSAGE =
 	"this machine's link to the gateway is plain ws:// over an address that is neither loopback nor in the tailnet, so the broker's token was not sent. Use wss:// (or a tailnet address), or give this machine its own `broker` section in config.json.";
@@ -132,6 +139,8 @@ export class EnvPeer {
 	/** Browser connections that use this machine, by the virtual client id the daemon knows them under. */
 	readonly clients = new Map<string, BrowserConn>();
 	detached = false;
+	/** The `pr.watch` frame this link was sent last; null when the daemon does not take them. */
+	pullRequestWatch: string | null;
 
 	constructor(
 		readonly machineId: string,
@@ -144,7 +153,10 @@ export class EnvPeer {
 		readonly acceptsBroker: boolean,
 		/** Handoff operations and transfers over this link. */
 		readonly rpc: PeerRpc,
-	) {}
+		watchesPullRequests: boolean,
+	) {
+		this.pullRequestWatch = watchesPullRequests ? NO_PULL_REQUESTS : null;
+	}
 
 	/** One non-heartbeat frame from the daemon. */
 	receive(text: string): void {
@@ -183,6 +195,12 @@ export class EnvPeer {
 				break;
 			case "attention":
 				this.gateway.attentionReported(this.machineId, message.event);
+				break;
+			case "pr.linked":
+				this.gateway.pullRequestOpened(this.machineId, message.sessionId, message.url);
+				break;
+			case "pr.status":
+				this.gateway.pullRequestRead(this.machineId, message.report);
 				break;
 			case "broker.status":
 				this.gateway.brokerReported(this, message.status);
@@ -405,11 +423,17 @@ export class BrowserConn {
 					this.sendGateway({ t: "ack", reqId: message.reqId, ok: true, m: message.m });
 					return;
 				}
-				this.gateway.markRead(message.m, message.sessionId, {
-					seq: message.seq,
-					epoch: message.epoch,
-					modifiedAt: message.modifiedAt,
-				});
+				if (message.t === "read") {
+					this.gateway.markRead(message.m, message.sessionId, {
+						seq: message.seq,
+						epoch: message.epoch,
+						modifiedAt: message.modifiedAt,
+					});
+				} else if (message.t === "pr.link") {
+					this.gateway.linkPullRequest(message.m, message.sessionId, message.url);
+				} else {
+					this.gateway.unlinkPullRequest(message.m, message.sessionId, message.url);
+				}
 				this.sendGateway({ t: "ack", reqId: message.reqId, ok: true, m: message.m });
 			} catch (error) {
 				const reason =
@@ -630,8 +654,7 @@ export class Gateway {
 			sessions: machine => this.#store.sessions(machine),
 			publish: handoffs => this.#broadcast({ t: "handoff.state", handoffs }),
 			sessionsChanged: machines => {
-				for (const machine of machines)
-					this.#broadcast({ t: "sessions", m: machine, sessions: this.#store.sessions(machine) });
+				for (const machine of machines) this.#publishSessions(machine, this.#store.sessions(machine));
 			},
 			limits: { ...DEFAULT_HANDOFF_LIMITS, ...options.handoff?.limits },
 			confirmTimeoutMs: options.handoff?.confirmTimeoutMs ?? 30 * 60_000,
@@ -718,7 +741,16 @@ export class Gateway {
 			() => link.bufferedAmount(),
 			() => this.nameOf(info.machineId),
 		);
-		const peer = new EnvPeer(info.machineId, state.linkId, link, this, sync, info.acceptsBroker, rpc);
+		const peer = new EnvPeer(
+			info.machineId,
+			state.linkId,
+			link,
+			this,
+			sync,
+			info.acceptsBroker,
+			rpc,
+			info.hello.pullRequests === true,
+		);
 		state.peer = peer;
 		this.#machines.set(info.machineId, state);
 		for (const conn of this.#browsers) conn.envBack(info.machineId);
@@ -782,8 +814,80 @@ export class Gateway {
 
 	/** The daemon pushed its session list. */
 	sessionsReported(machineId: string, sessions: SessionInfo[]): void {
-		const decorated = this.#store.syncSessions(machineId, sessions);
-		this.#broadcast({ t: "sessions", m: machineId, sessions: decorated });
+		this.#publishSessions(machineId, this.#store.syncSessions(machineId, sessions));
+	}
+
+	/** Sends a machine's session list to every browser, and the machine which of its sessions' pull requests to read. */
+	#publishSessions(machineId: string, sessions: GatewaySessionInfo[]): void {
+		this.#broadcast({ t: "sessions", m: machineId, sessions });
+		const peer = this.#machines.get(machineId)?.peer;
+		if (!peer || peer.pullRequestWatch === null) return;
+		const urls = new Set<string>();
+		for (const { url } of this.#watchedPullRequests(sessions)) urls.add(url);
+		const frame = JSON.stringify({ t: "pr.watch", urls: [...urls].toSorted() });
+		if (frame === peer.pullRequestWatch) return;
+		peer.pullRequestWatch = frame;
+		peer.link.send(frame);
+	}
+
+	/** The pull requests still open (or not read yet) of the threads that live in `sessions`, not of ones that moved away. */
+	#watchedPullRequests(sessions: readonly GatewaySessionInfo[]): PullRequestLink[] {
+		return sessions
+			.filter(s => s.movedTo === undefined && s.handoff?.role !== "target")
+			.flatMap(s => s.pullRequests ?? [])
+			.filter(link => !isPullRequestOver(link));
+	}
+
+	linkPullRequest(machineId: string, sessionId: string, url: string): void {
+		if (this.#store.linkPullRequest(machineId, sessionId, url))
+			this.#publishSessions(machineId, this.#store.sessions(machineId));
+	}
+
+	unlinkPullRequest(machineId: string, sessionId: string, url: string): void {
+		if (this.#store.unlinkPullRequest(machineId, sessionId, url))
+			this.#publishSessions(machineId, this.#store.sessions(machineId));
+	}
+
+	/** An agent on the machine opened a pull request. */
+	pullRequestOpened(machineId: string, sessionId: string, url: string): void {
+		const ref = parsePullRequestUrl(url);
+		if (!ref || this.#closed) return;
+		try {
+			this.linkPullRequest(machineId, sessionId, ref.url);
+		} catch (error) {
+			if (!(error instanceof UnknownSessionError)) throw error;
+			console.warn(`omp-webd: ${ref.url} was opened by a session the gateway does not know (${machineId})`);
+		}
+	}
+
+	/**
+	 * A machine read a pull request: stores what changed, and reports checks that started failing (or fail on a new
+	 * commit). One that already fails when it is first read is what the user just linked, not news.
+	 */
+	pullRequestRead(machineId: string, report: PullRequestReport): void {
+		if (this.#closed) return;
+		let changed = false;
+		for (const session of this.#store.sessions(machineId)) {
+			const link = this.#watchedPullRequests([session]).find(l => l.url === report.url);
+			if (!link) continue;
+			const next: PullRequestLink =
+				"status" in report ? { url: link.url, status: report.status } : { ...link, error: report.error };
+			if (Bun.deepEquals(next, link)) continue;
+			this.#store.savePullRequest(session.threadId, next);
+			changed = true;
+			const [before, after] = [link.status, next.status];
+			if (before && after?.checks === "failing" && (before.checks !== "failing" || before.head !== after.head)) {
+				const detail = `#${parsePullRequestUrl(link.url)?.number} checks failed: ${after.failed.join(", ")}`;
+				this.attentionReported(machineId, {
+					sessionId: session.id,
+					kind: "checks_failed",
+					title: session.title ?? after.title,
+					detail:
+						detail.length > ATTENTION_DETAIL_CHARS ? `${detail.slice(0, ATTENTION_DETAIL_CHARS - 1)}…` : detail,
+				});
+			}
+		}
+		if (changed) this.#publishSessions(machineId, this.#store.sessions(machineId));
 	}
 
 	projectsReported(machineId: string, projects: ProjectInfo[]): void {

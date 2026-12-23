@@ -1,0 +1,300 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { AttentionEvent, GatewaySessionInfo, PullRequestReport } from "@omp-web/protocol";
+import type { AttentionSink } from "../src/attention";
+import { createdPullRequest, opensPullRequest, PullRequestWatcher, type RunGh } from "../src/pull-requests";
+import { Harness, makeRepo, SELF, type TestClient } from "./gateway-harness";
+
+const URL_1 = "https://github.com/acme/app/pull/1";
+const URL_2 = "https://github.com/acme/app/pull/2";
+const text = (value: string) => ({ content: [{ type: "text", text: value }] });
+
+describe("noticing a pull request the agent opens", () => {
+	test("a creating call is a shell command, code that runs one, or the github tool; mentioning it is not", () => {
+		for (const args of [
+			{ command: "gh pr create --fill" },
+			{ command: 'cd /w && gh pr create --title "x" --body-file b.md' },
+			{ command: "git push\nurl=$(gh pr create --fill)" },
+			{ command: "GH_HOST=ghe.acme.dev gh pr new" },
+			{ code: 'await sh("gh pr create --fill")' },
+			{ code: 'run(["gh", "pr", "create"])' },
+			{ op: "pr_create", title: "x" },
+		])
+			expect(opensPullRequest(args), JSON.stringify(args)).toBe(true);
+		for (const args of [
+			{ command: "gh pr view 1" },
+			{ command: 'rg "gh pr create" docs' },
+			{ command: "# gh pr create" },
+			{ op: "pr_checkout" },
+			{ path: "notes.md", content: "gh pr create" },
+			null,
+		])
+			expect(opensPullRequest(args), JSON.stringify(args)).toBe(false);
+	});
+
+	test("the address gh prints on its own line counts, else the only one mentioned; several are ambiguous", () => {
+		expect(createdPullRequest(text(`Creating pull request for a into main in acme/app\n\n${URL_1}\n`))).toBe(URL_1);
+		expect(createdPullRequest(text(`a pull request already exists:\n${URL_1}\nsee ${URL_2}`))).toBe(URL_1);
+		expect(createdPullRequest(text(`URL: ${URL_1}`))).toBe(URL_1);
+		expect(createdPullRequest(text(`PR: ${URL_1}/files`))).toBe(URL_1);
+		expect(createdPullRequest(text(`either ${URL_1} or ${URL_2}`))).toBeNull();
+		expect(createdPullRequest(text("https://github.com/acme/app/issues/1"))).toBeNull();
+		expect(createdPullRequest(undefined)).toBeNull();
+	});
+});
+
+interface Check {
+	name: string;
+	conclusion?: string;
+	startedAt?: string;
+	event?: string;
+}
+
+function node(checks: Check[] | null, overrides: Record<string, unknown> = {}) {
+	return {
+		pullRequest: {
+			title: "Add it",
+			state: "OPEN",
+			isDraft: false,
+			reviewDecision: null,
+			headRefOid: "aaa",
+			commits: {
+				nodes: [
+					{
+						commit: {
+							statusCheckRollup: checks && {
+								state: "SUCCESS",
+								contexts: {
+									pageInfo: { hasNextPage: false },
+									nodes: checks.map(c => ({
+										__typename: "CheckRun",
+										name: c.name,
+										status: c.conclusion ? "COMPLETED" : "IN_PROGRESS",
+										conclusion: c.conclusion ?? null,
+										startedAt: c.startedAt ?? "2026-01-01T00:00:00Z",
+										checkSuite: { workflowRun: { event: c.event ?? "push", workflow: { name: "CI" } } },
+									})),
+								},
+							},
+						},
+					},
+				],
+			},
+			...overrides,
+		},
+	};
+}
+
+const answer = (data: unknown, errors?: unknown) => ({
+	code: errors ? 1 : 0,
+	stdout: JSON.stringify({ data, errors }),
+	stderr: "",
+});
+
+/** The reports of one read of `urls`. */
+async function readOnce(run: RunGh, urls: string[]): Promise<PullRequestReport[]> {
+	const reports: PullRequestReport[] = [];
+	const done = Promise.withResolvers<void>();
+	const watcher = new PullRequestWatcher(
+		report => {
+			reports.push(report);
+			if (reports.length === urls.length) done.resolve();
+		},
+		{ run, intervalMs: 60_000 },
+	);
+	watcher.watch(urls);
+	await done.promise;
+	watcher.watch([]);
+	return reports;
+}
+
+describe("reading pull requests", () => {
+	const checksOf = async (checks: Check[] | null) => {
+		const [report] = await readOnce(async () => answer({ p0: node(checks) }), [URL_1]);
+		return report && "status" in report ? [report.status.checks, report.status.failed] : report;
+	};
+
+	test("one failure outweighs running checks, a running one outweighs passed ones, and cancelled is not failed", async () => {
+		expect(await checksOf(null)).toEqual(["none", []]);
+		expect(
+			await checksOf([
+				{ name: "a", conclusion: "SUCCESS" },
+				{ name: "b", conclusion: "SKIPPED" },
+			]),
+		).toEqual(["passing", []]);
+		expect(await checksOf([{ name: "a", conclusion: "SUCCESS" }, { name: "b" }])).toEqual(["pending", []]);
+		expect(await checksOf([{ name: "a", conclusion: "FAILURE" }, { name: "b" }])).toEqual(["failing", ["CI / a"]]);
+		expect(
+			await checksOf([
+				{ name: "a", conclusion: "CANCELLED" },
+				{ name: "b", conclusion: "SUCCESS" },
+			]),
+		).toEqual(["cancelled", []]);
+	});
+
+	test("a check started again counts once, by its newest start; the same check of another event is another check", async () => {
+		const failed = { name: "a", conclusion: "FAILURE", startedAt: "2026-01-01T00:00:00Z" };
+		const passed = { name: "a", conclusion: "SUCCESS", startedAt: "2026-01-01T01:00:00Z" };
+		expect(await checksOf([passed, failed])).toEqual(["passing", []]);
+		expect(await checksOf([failed, { ...passed, event: "pull_request" }])).toEqual(["failing", ["CI / a"]]);
+	});
+
+	test("one unreadable pull request does not hide the others of its request", async () => {
+		const calls: (readonly string[])[] = [];
+		const reports = await readOnce(
+			async args => {
+				calls.push(args);
+				return answer({ p0: null, p1: node([], { state: "MERGED", reviewDecision: "APPROVED" }) }, [
+					{ message: "Could not resolve to a Repository", path: ["p0"] },
+				]);
+			},
+			[URL_1, URL_2],
+		);
+		expect(calls).toHaveLength(1);
+		expect(reports[0]).toEqual({ url: URL_1, error: "Could not resolve to a Repository" });
+		expect(reports[1]).toMatchObject({ url: URL_2, status: { state: "merged", review: "approved" } });
+	});
+
+	test("gh missing or signed out is reported as such", async () => {
+		const missing = await readOnce(async () => {
+			throw new Error("ENOENT");
+		}, [URL_1]);
+		expect(missing).toEqual([{ url: URL_1, error: "GitHub CLI (gh) is not installed on this machine" }]);
+		const signedOut = await readOnce(
+			async () => ({ code: 4, stdout: "", stderr: "To get started with GitHub CLI, please run:  gh auth login\n" }),
+			[URL_1],
+		);
+		expect(signedOut).toEqual([{ url: URL_1, error: "To get started with GitHub CLI, please run:  gh auth login" }]);
+	});
+
+	test("the enterprise token goes only to the configured host, not to any host a link names", async () => {
+		const saved = { host: process.env.GH_HOST, token: process.env.GH_ENTERPRISE_TOKEN };
+		process.env.GH_HOST = "ghe.acme.dev";
+		process.env.GH_ENTERPRISE_TOKEN = "secret";
+		try {
+			const tokens: Record<string, string | undefined> = {};
+			await readOnce(
+				async (args, env) => {
+					tokens[args[3]!] = env.GH_ENTERPRISE_TOKEN;
+					return answer({ p0: node([]) });
+				},
+				["https://ghe.acme.dev/a/b/pull/1", "https://evil.example/a/b/pull/1"],
+			);
+			expect(tokens).toEqual({ "ghe.acme.dev": "secret", "evil.example": undefined });
+		} finally {
+			for (const [key, value] of [
+				["GH_HOST", saved.host],
+				["GH_ENTERPRISE_TOKEN", saved.token],
+			] as const) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
+	});
+});
+
+describe("links across daemon, gateway and browser", () => {
+	class Sink implements AttentionSink {
+		events: AttentionEvent[] = [];
+		attention(_machine: string, event: AttentionEvent): void {
+			this.events.push(event);
+		}
+		seen(): void {}
+	}
+
+	let h: Harness | undefined;
+	afterEach(async () => {
+		await h?.stop();
+		h = undefined;
+	});
+
+	/** What `gh` answers for every pull request, and which ones it was asked for. */
+	class FakeGh {
+		answer: unknown = node([{ name: "test" }]);
+		reads = 0;
+		run: RunGh = async () => {
+			this.reads++;
+			return answer({ p0: this.answer });
+		};
+	}
+
+	async function start(): Promise<{ gh: FakeGh; sink: Sink; client: TestClient; id: string }> {
+		const gh = new FakeGh();
+		const sink = new Sink();
+		h = await Harness.start({
+			repo: await makeRepo(),
+			attention: sink,
+			pullRequests: { run: gh.run, intervalMs: 10 },
+		});
+		const client = await h.connect();
+		return { gh, sink, client, id: await h.createSession(client) };
+	}
+
+	const listed = (client: TestClient): GatewaySessionInfo => {
+		const frame = client.frames.findLast(f => f.t === "sessions" && f.m === SELF);
+		if (frame?.t !== "sessions") throw new Error("no session list yet");
+		return frame.sessions[0]!;
+	};
+	const checks = (client: TestClient) => listed(client).pullRequests?.[0]?.status?.checks;
+
+	test("a pull request the agent opens is linked and read; failing checks notify once per commit; a merged one is left alone", async () => {
+		const { gh, sink, client } = await start();
+		const source = h!.sources[0]!;
+		source.emit({
+			type: "tool_execution_start",
+			toolCallId: "t1",
+			toolName: "bash",
+			args: { command: "gh pr create --fill" },
+		} as never);
+		source.emit({
+			type: "tool_execution_end",
+			toolCallId: "t1",
+			toolName: "bash",
+			result: text(`${URL_1}\n`),
+		} as never);
+		await client.until(() => checks(client) === "pending");
+		expect(listed(client).pullRequests![0]).toMatchObject({ url: URL_1, status: { title: "Add it", state: "open" } });
+
+		gh.answer = node([{ name: "test", conclusion: "FAILURE" }]);
+		await client.until(() => checks(client) === "failing");
+		const reads = gh.reads;
+		await client.until(() => gh.reads > reads + 2);
+		expect(sink.events).toHaveLength(1);
+		expect(sink.events[0]).toMatchObject({ kind: "checks_failed", detail: "#1 checks failed: CI / test" });
+
+		gh.answer = node([{ name: "test", conclusion: "FAILURE" }], { headRefOid: "bbb" });
+		await client.until(() => sink.events.length === 2);
+
+		gh.answer = node([], { state: "MERGED" });
+		await client.until(() => listed(client).pullRequests?.[0]?.status?.state === "merged");
+		expect(h!.local.peer.pullRequestWatch).toBe('{"t":"pr.watch","urls":[]}');
+	});
+
+	test("linking by address: a sub-page names the same one, one already failing is no news, other addresses are refused", async () => {
+		const { gh, sink, client, id } = await start();
+		gh.answer = node([{ name: "test", conclusion: "FAILURE" }]);
+		const link = (t: "pr.link" | "pr.unlink", url: string) => client.call({ t, sessionId: id, url } as never);
+		expect(await link("pr.link", "https://github.com/acme/app/issues/1")).toMatchObject({ ok: false });
+		expect(await client.call({ t: "pr.link", sessionId: "nope", url: URL_1 } as never)).toMatchObject({ ok: false });
+		expect(await link("pr.link", `${URL_1}/files#diff`)).toMatchObject({ ok: true });
+		await client.until(() => checks(client) === "failing");
+		expect(await link("pr.link", URL_1)).toMatchObject({ ok: true });
+		expect(listed(client).pullRequests).toHaveLength(1);
+		expect(sink.events).toEqual([]);
+
+		expect(await link("pr.unlink", URL_1)).toMatchObject({ ok: true });
+		await client.until(() => listed(client).pullRequests === undefined);
+	});
+
+	test("a failed read keeps the last state and says why; the next good one clears it", async () => {
+		const { gh, sink, client, id } = await start();
+		await client.call({ t: "pr.link", sessionId: id, url: URL_1 } as never);
+		await client.until(() => checks(client) === "pending");
+		gh.answer = null;
+		await client.until(() => listed(client).pullRequests?.[0]?.error !== undefined);
+		expect(checks(client)).toBe("pending");
+		gh.answer = node([{ name: "test", conclusion: "SUCCESS" }]);
+		await client.until(() => checks(client) === "passing");
+		expect(listed(client).pullRequests![0]!.error).toBeUndefined();
+		expect(sink.events).toEqual([]);
+	});
+});

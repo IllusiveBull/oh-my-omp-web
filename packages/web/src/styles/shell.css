@@ -223,6 +223,93 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+/* Linked pull requests: badges in a session row and in the header's chip, and that chip's menu. */
+.pr-badges {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+}
+.side-pick .pr-badges {
+	grid-column: 2;
+}
+.pr-badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 3px;
+	color: var(--fg-muted);
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+}
+.pr-badge--ok {
+	color: var(--ok-text);
+}
+.pr-badge--warn {
+	color: var(--warn-text);
+}
+.pr-badge--err {
+	color: var(--err-text);
+}
+.pr-more {
+	color: var(--fg-muted);
+}
+.pr-chip {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+}
+.pr-menu {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 410px;
+	max-width: 100%;
+	padding: 6px;
+	font-family: var(--font-ui);
+	font-size: var(--fs-md);
+}
+.pr-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-bottom: 8px;
+	border-bottom: 1px solid var(--border);
+}
+.pr-item-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+.pr-link {
+	flex: 1;
+	min-width: 0;
+	color: var(--fg);
+	overflow-wrap: anywhere;
+}
+.pr-note {
+	color: var(--fg-muted);
+	font-size: var(--fs-sm);
+}
+.pr-failed {
+	margin: 0;
+	padding-left: 18px;
+	color: var(--err-text);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.pr-form {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.pr-form input {
+	flex: 1;
+	min-width: 0;
+}
 .side-unread {
 	grid-row: 1;
 	grid-column: 3;

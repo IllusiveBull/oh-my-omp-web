@@ -3,17 +3,26 @@
  * (`PushPayload`, encrypted per RFC 8291; the service worker decodes it) and the HTTP API devices subscribe with.
  */
 
-/** A hosted session needs a human: its run ended, or it is waiting for an answer (ask / confirm / select / input). */
-export type PushKind = "turn_end" | "input_needed";
+/**
+ * A session needs a human: its run ended, it is waiting for an answer (ask / confirm / select / input), or the checks of
+ * a pull request linked to it failed.
+ */
+export type PushKind = "turn_end" | "input_needed" | "checks_failed";
 
-/** What an env daemon reports about one hosted session (link message `attention`). */
+/**
+ * What an env daemon reports about one hosted session (link message `attention`). `checks_failed` comes from the gateway
+ * itself, which knows the linked pull requests.
+ */
 export interface AttentionEvent {
 	/** The session's stable id on that machine (what the web client subscribes with). */
 	sessionId: string;
 	kind: PushKind;
 	/** Session title (or first prompt, or project directory name). */
 	title: string;
-	/** `turn_end`: the start of the assistant's last text; `input_needed`: what is being asked. At most 160 characters. */
+	/**
+	 * `turn_end`: the start of the assistant's last text; `input_needed`: what is being asked; `checks_failed`: the pull
+	 * request and the failed checks. At most 160 characters.
+	 */
 	detail: string;
 }
 

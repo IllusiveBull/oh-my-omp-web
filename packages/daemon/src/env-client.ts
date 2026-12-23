@@ -51,6 +51,8 @@ export interface ClientHost {
 	projectsRefreshed(projects: ProjectInfo[]): void;
 	/** The gateway handed over (or withdrew) the credential broker this machine's omp processes should use. */
 	brokerConfig(config: BrokerLinkConfig | null): void;
+	/** The gateway behind `endpoint` replaced the list of pull requests it wants read. */
+	watchPullRequests?(endpoint: object, urls: readonly string[]): void;
 	/** Provider usage reports from this machine's local broker or local omp credential store. */
 	ompUsage?(): Promise<OmpUsageAck>;
 	/**

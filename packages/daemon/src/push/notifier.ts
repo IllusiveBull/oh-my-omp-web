@@ -14,11 +14,13 @@ export interface PushNotifierOptions {
 const FALLBACK_BODY: Record<AttentionEvent["kind"], string> = {
 	turn_end: "Finished",
 	input_needed: "Waiting for your input",
+	checks_failed: "Pull request checks failed",
 };
 
-/** An answer is worth waking a device for; a finished run can wait a while and then expires. */
+/** An answer or failed checks are worth waking a device for; a finished run can wait a while and then expires. */
 const DELIVERY: Record<AttentionEvent["kind"], Omit<PushDelivery, "topic">> = {
 	input_needed: { urgency: "high", ttlSeconds: 86_400 },
+	checks_failed: { urgency: "high", ttlSeconds: 86_400 },
 	turn_end: { urgency: "normal", ttlSeconds: 3_600 },
 };
 

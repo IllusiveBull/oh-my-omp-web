@@ -14,6 +14,7 @@ import {
 import { isFilesMessageType, parseFilesMessage } from "./files";
 import { MAX_SESSION_BUCKETS, type SessionListDigest, type SessionsHaveMessage } from "./session-list";
 import { HANDOFF_ID_PATTERN, type HandoffMessage, isHandoffType, type TargetChoice } from "./handoff";
+import { parsePullRequestUrl, type PullRequestMessage } from "./pull-request";
 import { isTerminalType, parseTerminalMessage } from "./terminal";
 
 type Rec = Record<string, unknown>;
@@ -444,7 +445,7 @@ function parseSessionsHave(raw: Rec): SessionsHaveMessage {
 
 export type ParsedBrowserMessage =
 	| { kind: "env"; machine: string; message: ClientMessage }
-	| { kind: "gateway"; message: ReadMessage | UnreadMessage | ViewMessage }
+	| { kind: "gateway"; message: ReadMessage | UnreadMessage | ViewMessage | PullRequestMessage }
 	| { kind: "lists"; message: SessionsHaveMessage }
 	| { kind: "auth"; message: AuthMessage }
 	| { kind: "handoff"; message: HandoffMessage };
@@ -562,6 +563,20 @@ export function parseBrowserMessage(text: string): ParsedBrowserMessage {
 		return {
 			kind: "gateway",
 			message: { t: "unread", reqId: str(raw, "reqId"), m: str(raw, "m"), sessionId: str(raw, "sessionId") },
+		};
+	}
+	if (raw.t === "pr.link" || raw.t === "pr.unlink") {
+		const ref = parsePullRequestUrl(str(raw, "url"));
+		if (!ref) throw new Error("not the address of a GitHub pull request (https://github.com/owner/repo/pull/123)");
+		return {
+			kind: "gateway",
+			message: {
+				t: raw.t,
+				reqId: str(raw, "reqId"),
+				m: str(raw, "m"),
+				sessionId: str(raw, "sessionId"),
+				url: ref.url,
+			},
 		};
 	}
 	if (raw.t === "read") {

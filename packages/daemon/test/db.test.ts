@@ -32,6 +32,7 @@ describe("schema migrations", () => {
 			"replica_files",
 			"session_index",
 			"thread_hops",
+			"thread_pull_requests",
 			"thread_sessions",
 			"threads",
 		]);

@@ -278,6 +278,7 @@ async function run(args: string[]): Promise<void> {
 		antigravity: antigravity
 			? { available: true, ...(antigravity.version ? { version: antigravity.version } : {}) }
 			: { available: false },
+		pullRequests: true,
 		leaseWarnings,
 	};
 	const projects = await ProjectRegistry.open(join(config.stateDir, "projects.json"), join(config.stateDir, "chats"));

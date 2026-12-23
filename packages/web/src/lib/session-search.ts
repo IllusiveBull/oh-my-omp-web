@@ -1,4 +1,5 @@
 import { type GatewaySessionInfo, mergeSessionRanking, rankSessionSearchMatches } from "@omp-web/protocol";
+import { pullRequestNumber } from "./pull-request";
 
 const textCache = new WeakMap<GatewaySessionInfo, string>();
 
@@ -6,7 +7,15 @@ const textCache = new WeakMap<GatewaySessionInfo, string>();
 function listedText(session: GatewaySessionInfo): string {
 	let text = textCache.get(session);
 	if (text === undefined) {
-		text = [session.id, session.title, session.cwd, session.preview, session.file, session.model]
+		text = [
+			session.id,
+			session.title,
+			session.cwd,
+			session.preview,
+			session.file,
+			session.model,
+			...(session.pullRequests ?? []).flatMap(link => [pullRequestNumber(link), link.url, link.status?.title]),
+		]
 			.filter(Boolean)
 			.join(" ")
 			.toLowerCase();
