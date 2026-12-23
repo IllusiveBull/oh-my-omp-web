@@ -77,6 +77,7 @@ Every `font-size` in app-owned CSS must use one of the six scale tokens:
 - **Buttons (`.btn`):** Secondary raised hairline by default (`min-height: 32px`, `16px` Lucide icon). Combine with at most one variant: `--primary`, `--ghost`, or `--danger`, plus optional `--small` (`28px`, `14px` icon) and `--on`.
 - **Icon buttons (`.icon-btn`):** `28px` circle (`16px` icon, `14px` in `--small`). Always use the `IconButton` wrapper so every icon-only control has an accessible `aria-label` and `title`.
 - **Dropdowns:** Use `Select` (`src/components/ui/select.tsx`), never a native `<select>`, and never wrap it in a `<label>`.
+- **Errors:** Report a failed action with `toasts.error` (`src/lib/toasts.ts`). Inside a menu or dialog, or beside a button that resolves it (Retry, Open Accounts), use an inline `.form-error`; on the page itself it needs a dismiss button.
 - **Focus visibility:** Never use `outline: none` without a `forced-colors`-safe fallback (`outline: 2px solid transparent` + `:focus-visible` ring).
 - **Modals, Drawers & Popovers:**
   - Set `role="dialog"` and `aria-modal="true"` on modal dialogs.

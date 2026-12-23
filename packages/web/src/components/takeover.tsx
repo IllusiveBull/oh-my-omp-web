@@ -1,6 +1,7 @@
 import type { AckErrorCode, SessionBackend } from "@omp-web/protocol";
 import { type ReactNode, useState } from "react";
 import { ackedSessionId } from "../lib/ack";
+import { toasts } from "../lib/toasts";
 import type { DaemonClient } from "../store/daemon-client";
 
 interface Props {
@@ -23,17 +24,15 @@ interface Props {
 export function Takeover({ client, machine, sessionId, backend = "omp", prompt, action, onOpen }: Props): ReactNode {
 	const [busy, setBusy] = useState(false);
 	const [confirm, setConfirm] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
 
 	const resume = async (confirmed: boolean): Promise<void> => {
 		setBusy(true);
-		setError(null);
 		const ack = await client.request(machine, { t: "session.resume", sessionId, confirm: confirmed });
 		setBusy(false);
 		if (ack.ok) {
 			const resumed = ackedSessionId(ack.data);
 			if (resumed === null) {
-				setError("the daemon did not report the session to open");
+				toasts.error("the daemon did not report the session to open");
 				return;
 			}
 			setConfirm(null);
@@ -42,7 +41,7 @@ export function Takeover({ client, machine, sessionId, backend = "omp", prompt, 
 		}
 		const code: AckErrorCode | undefined = ack.code;
 		if (code === "confirm_takeover") setConfirm(ack.error);
-		else setError(ack.error);
+		else toasts.error(ack.error);
 	};
 
 	const text =
@@ -72,7 +71,6 @@ export function Takeover({ client, machine, sessionId, backend = "omp", prompt, 
 					</button>
 				</>
 			)}
-			{error && <span className="form-error">{error}</span>}
 		</div>
 	);
 }

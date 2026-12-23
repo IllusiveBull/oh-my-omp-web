@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { TerminalTab } from "../../lib/terminal";
+import { toasts } from "../../lib/toasts";
 import { IconButton } from "../ui/icon-button";
 
 interface Props {
@@ -24,12 +25,11 @@ interface Props {
 export function TerminalTabs({ tabs, active, newBlocked, onSelect, onCreate, onKill, onDismiss }: Props): ReactNode {
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 
 	const act = async (task: () => Promise<string | null>): Promise<void> => {
 		setBusy(true);
-		setError(null);
-		setError(await task());
+		const error = await task();
+		if (error !== null) toasts.error(error);
 		setBusy(false);
 	};
 
@@ -105,11 +105,6 @@ export function TerminalTabs({ tabs, active, newBlocked, onSelect, onCreate, onK
 					>
 						Cancel
 					</button>
-				</div>
-			)}
-			{error && (
-				<div className="form-error" role="alert" data-role="term-error">
-					{error}
 				</div>
 			)}
 		</div>

@@ -3,6 +3,7 @@ import { Pencil } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Selection, selectMachine } from "../lib/environment";
 import { type DotCounts, DOT_LABEL, DOT_ORDER } from "../lib/session-dot";
+import { toasts } from "../lib/toasts";
 import type { DaemonClient } from "../store/daemon-client";
 import { ProjectPicker } from "./project-picker";
 import { IconButton } from "./ui/icon-button";
@@ -33,14 +34,12 @@ export function EnvironmentSelector({
 	const machine = machines.find(m => m.id === selection.machine);
 	const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 
 	/** Like a session's rename: Enter saves, Escape or leaving the field cancels; empty restores the original name. */
 	const save = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (!editing || busy) return;
 		setBusy(true);
-		setError(null);
 		try {
 			const response = await fetch(`${MACHINES_API}/${encodeURIComponent(editing.id)}`, {
 				method: "PATCH",
@@ -54,7 +53,7 @@ export function EnvironmentSelector({
 			}
 			setEditing(null);
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
+			toasts.error(cause instanceof Error ? cause.message : String(cause));
 		} finally {
 			setBusy(false);
 		}
@@ -107,25 +106,19 @@ export function EnvironmentSelector({
 								disabled={busy}
 								// Keep focus until click so blur cannot cancel and then reopen the editor.
 								onMouseDown={event => event.preventDefault()}
-								onClick={() => {
-									setError(null);
+								onClick={() =>
 									setEditing(current =>
 										current?.id === m.id
 											? null
 											: { id: m.id, draft: m.originalName === undefined ? "" : m.name },
-									);
-								}}
+									)
+								}
 							/>
 						</span>
 					</li>
 				))}
 				{machines.length === 0 && <li className="side-none">No machines yet</li>}
 			</ul>
-			{error && (
-				<div className="form-error" role="alert">
-					{error}
-				</div>
-			)}
 			{machine && (
 				<ProjectPicker
 					client={client}

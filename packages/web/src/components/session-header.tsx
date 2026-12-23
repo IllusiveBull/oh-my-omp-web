@@ -14,6 +14,7 @@ import type { SwitchAvailability } from "../lib/handoff";
 import { ModelSearch, modelRef } from "../lib/model-search";
 import { savePermissionModePreference } from "../lib/new-session";
 import { sessionLabel } from "../lib/session-label";
+import { toasts } from "../lib/toasts";
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
 import { ompColor, ThinkingSector, thinkingToken } from "./status-line";
@@ -65,7 +66,6 @@ export const SessionHeader = memo(function SessionHeader({
 	const [options, setOptions] = useState<SessionOptions | null>(null);
 	const [optionsError, setOptionsError] = useState<string | null>(null);
 	const [filter, setFilter] = useState("");
-	const [error, setError] = useState<string | null>(null);
 	const [switchAlert, setSwitchAlert] = useState<string | null>(null);
 	const queued = status ? status.queue.steering.length + status.queue.followUp.length : 0;
 
@@ -90,9 +90,8 @@ export const SessionHeader = memo(function SessionHeader({
 	};
 
 	const run = async (request: ClientRequest): Promise<void> => {
-		setError(null);
 		const ack = await client.request(machine, request);
-		if (!ack.ok) setError(ack.error);
+		if (!ack.ok) toasts.error(ack.error);
 	};
 
 	const search = useMemo(
@@ -330,11 +329,6 @@ export const SessionHeader = memo(function SessionHeader({
 				<div className="handoff-switch-alert" role="alert" data-testid="switch-reason">
 					<span>{switchAlert}</span>
 					<IconButton icon={X} label="Dismiss" onClick={() => setSwitchAlert(null)} />
-				</div>
-			)}
-			{error && (
-				<div className="form-error" role="alert">
-					{error}
 				</div>
 			)}
 		</header>

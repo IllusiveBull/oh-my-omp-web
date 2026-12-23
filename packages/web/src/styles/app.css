@@ -34,6 +34,46 @@ textarea:focus-visible {
 	font-size: var(--fs-sm);
 }
 
+/* Error toasts, over everything else on the page; only the cards take the pointer. */
+.toasts {
+	position: fixed;
+	top: calc(12px + env(safe-area-inset-top) + var(--vv-top, 0px));
+	left: calc(12px + env(safe-area-inset-left));
+	right: calc(12px + env(safe-area-inset-right));
+	z-index: 70;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	pointer-events: none;
+}
+.toast {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	box-sizing: border-box;
+	max-width: min(560px, 100%);
+	padding: 8px 8px 8px 14px;
+	border: 1px solid color-mix(in oklch, var(--err) 35%, transparent);
+	border-radius: var(--radius);
+	background: color-mix(in oklch, var(--err) 10%, var(--bg-raised));
+	color: var(--err-text);
+	font-size: var(--fs-md);
+	box-shadow: var(--shadow-overlay);
+	pointer-events: auto;
+}
+.toast-text {
+	min-width: 0;
+	max-height: 10em;
+	padding: 4px 0;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+.toast .icon-btn {
+	flex: none;
+}
+
 .session {
 	position: relative;
 	display: flex;
@@ -443,9 +483,6 @@ textarea:focus-visible {
 }
 .takeover .btn {
 	flex: none;
-}
-.takeover .form-error {
-	flex-basis: 100%;
 }
 
 .notices {

@@ -123,6 +123,7 @@ export function useSessionCreation(
 		create,
 		leave,
 		failure,
+		dismissFailure: (): void => setFailure(null),
 		busy: (machine: string, cwd: string, backend: SessionBackend) =>
 			pending.some(p => p.machine.id === machine && p.cwd === cwd && p.backend === backend),
 		// The daemon publishes the real row before acknowledging the request.

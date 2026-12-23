@@ -19,6 +19,7 @@ import { ImageViewer } from "./components/image-viewer";
 import { SessionList, type NewSessionCommand } from "./components/session-list";
 import { SessionView } from "./components/session-view";
 import { TerminalNav } from "./components/terminal/terminal-nav";
+import { Toaster } from "./components/toaster";
 import { IconButton } from "./components/ui/icon-button";
 import { UsageMenu } from "./components/usage-menu";
 import { accountsAttention } from "./lib/accounts";
@@ -675,6 +676,7 @@ export function App({ client }: { client: DaemonClient }): ReactNode {
 				</Suspense>
 			)}
 			<ImageViewer />
+			<Toaster />
 		</div>
 	);
 }

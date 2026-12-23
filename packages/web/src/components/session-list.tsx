@@ -44,6 +44,7 @@ import { type DotCounts, DOT_LABEL, sessionDot } from "../lib/session-dot";
 import { sessionLabel } from "../lib/session-label";
 import { searchSessions } from "../lib/session-search";
 import { formatAbsolute, formatStamp } from "../lib/time";
+import { toasts } from "../lib/toasts";
 import { useDaemonSessionSearch } from "../lib/use-session-search";
 import type { DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
@@ -466,7 +467,8 @@ export function SessionList({
 		setSearching(false);
 		setQuery("");
 	};
-	const [notice, setNotice] = useState<{ text: string; needsAuth?: boolean } | null>(null);
+	/** A resume refused for want of a login: stays in the sidebar beside its "Open Accounts" button. */
+	const [notice, setNotice] = useState<{ text: string; needsAuth: true } | null>(null);
 	const creation = useSessionCreation(
 		client,
 		sessions,
@@ -636,7 +638,7 @@ export function SessionList({
 			setRowPending(key, "closing");
 			const ack = await client.request(machineId, { t: "session.close", sessionId: id });
 			setRowPending(key, null);
-			if (!ack.ok) setNotice({ text: ack.error });
+			if (!ack.ok) toasts.error(ack.error);
 			// Only the session still open is left; one picked while this closed stays.
 			else if (current.current?.machine === machineId && current.current.id === id) onSelect(null);
 		},
@@ -669,9 +671,8 @@ export function SessionList({
 				setTakeoverTarget(cur =>
 					cur && cur.machineId === machineId && cur.session.id === id ? { ...cur, error: ack.error } : cur,
 				);
-			} else {
-				setNotice({ text: ack.error, needsAuth: ack.code === "auth_required" });
-			}
+			} else if (ack.code === "auth_required") setNotice({ text: ack.error, needsAuth: true });
+			else toasts.error(ack.error);
 		},
 		[client, onSelect, setRowPending],
 	);
@@ -704,7 +705,7 @@ export function SessionList({
 			const ack = session.unread
 				? await client.markRead(machineId, session)
 				: await client.markUnread(machineId, session);
-			if (!ack.ok) setNotice({ text: ack.error });
+			if (!ack.ok) toasts.error(ack.error);
 		},
 		[client],
 	);
@@ -722,7 +723,7 @@ export function SessionList({
 				sessionId: draft.id,
 				title: draft.draft.trim(),
 			});
-			if (!ack.ok) setNotice({ text: ack.error });
+			if (!ack.ok) toasts.error(ack.error);
 			else setRenaming(null);
 		},
 		[client],
@@ -996,6 +997,15 @@ export function SessionList({
 							</button>
 						</>
 					)}
+					<IconButton
+						icon={X}
+						small
+						label="Dismiss"
+						onClick={() => {
+							setNotice(null);
+							creation.dismissFailure();
+						}}
+					/>
 				</div>
 			)}
 			{deleteTarget && (

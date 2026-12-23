@@ -47,6 +47,7 @@ import {
 import { type AgentCounts, countRunningAgents } from "../lib/subagents";
 import { switchAvailability, visibleHandoff } from "../lib/handoff";
 import { loadPermissionModePreference, savePermissionModePreference } from "../lib/new-session";
+import { toasts } from "../lib/toasts";
 import { useModelRoles } from "../lib/use-model-roles";
 import { useOmpTheme } from "../lib/use-omp-theme";
 import { useReadReport } from "../lib/use-read-report";
@@ -598,16 +599,13 @@ export function SessionView({
 	// directory is fixed for a process). The status line offers it in place of the directory.
 	const fresh = hosted && !view.working && omitted === 0 && !view.entries.some(e => e.type === "message");
 	const here: Selection = { machine, project: info?.projectRoot ?? "", worktree: info?.worktreeRoot ?? "" };
-	const [moveError, setMoveError] = useState<string | null>(null);
 	// Read when a move's new session is ready: the session may have stopped being hosted while it started.
 	const writable = useRef(!readOnly);
 	writable.current = !readOnly;
-	// Failures of the status line's goal and loop actions and of commands run from their window (the composer shows those of typed ones).
-	const [modeError, setModeError] = useState<string | null>(null);
+	/** The status line's goal and loop actions, and commands run from their window. */
 	const modeAction = (message: ClientRequest): void => {
-		setModeError(null);
 		void client.request(machine, message, COMMAND_TIMEOUT_MS).then(ack => {
-			if (!ack.ok) setModeError(ack.error);
+			if (!ack.ok) toasts.error(ack.error);
 			else if (message.t === "session.delete") onShowList();
 		});
 	};
@@ -616,7 +614,6 @@ export function SessionView({
 		const samePlace = target.machine === machine && target.worktree === here.worktree;
 		const sameBackend = nextBackend === backend;
 		if (!fresh || !target.machine || target.worktree === "" || (samePlace && sameBackend)) return;
-		setMoveError(null);
 		if (!sameBackend) {
 			setSwitching({ generation, kind: "backend", to: nextBackend });
 		} else if (target.machine !== machine || target.project !== here.project) {
@@ -664,7 +661,7 @@ export function SessionView({
 			return;
 		}
 		if (id === null) {
-			setMoveError(created.ok ? "the daemon did not report the new session" : created.error);
+			toasts.error(created.ok ? "the daemon did not report the new session" : created.error);
 			return;
 		}
 		// The empty session here is not needed any more.
@@ -1028,16 +1025,6 @@ export function SessionView({
 									: () => modeAction({ t: "session.loop", sessionId, args: "" })
 							}
 						/>
-					)}
-					{moveError && (
-						<div className="form-error session-move-error" role="alert">
-							{moveError}
-						</div>
-					)}
-					{modeError && (
-						<div className="form-error session-move-error" role="alert">
-							{modeError}
-						</div>
 					)}
 					<ExtensionWidgets widgets={view.widgets} placement="belowEditor" />
 				</div>
