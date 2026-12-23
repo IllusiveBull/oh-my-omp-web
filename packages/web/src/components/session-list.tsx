@@ -1,5 +1,6 @@
 import type { GatewaySessionInfo, MachineSummary, SessionBackend } from "@omp-web/protocol";
 import {
+	ArrowDownUp,
 	Check,
 	CircleDot,
 	Ellipsis,
@@ -43,6 +44,7 @@ import { environmentLabel, listedSessions } from "../lib/handoff";
 import { type DotCounts, DOT_LABEL, sessionDot } from "../lib/session-dot";
 import { sessionLabel } from "../lib/session-label";
 import { searchSessions } from "../lib/session-search";
+import { loadSessionSort, saveSessionSort, SESSION_SORTS, type SessionSort, sortSessions } from "../lib/session-sort";
 import { formatAbsolute, formatStamp } from "../lib/time";
 import { toasts } from "../lib/toasts";
 import { useDaemonSessionSearch } from "../lib/use-session-search";
@@ -84,16 +86,8 @@ const INITIAL_VISIBLE = 80;
 const VISIBLE_STEP = 80;
 const MORE_TRIGGER_PX = 240;
 
-/** A row's second line: where it ran, with what, and when it was created. Parts a session lacks leave no dangling separator. */
-function SessionSub({
-	session: s,
-	machine,
-	now,
-}: {
-	session: GatewaySessionInfo;
-	machine: MachineSummary;
-	now: number;
-}): ReactNode {
+/** A row's second line: where it ran and with what. Parts a session lacks leave no dangling separator. */
+function SessionSub({ session: s, machine }: { session: GatewaySessionInfo; machine: MachineSummary }): ReactNode {
 	const detail = [
 		displayPath(s.cwd, machine) === "~" ? "~" : basename(s.cwd),
 		s.model && s.access !== "hosted" ? s.model : "",
@@ -101,23 +95,18 @@ function SessionSub({
 	]
 		.filter(Boolean)
 		.join(", ");
-	return (
-		<span className="side-sub">
-			{detail}
-			{s.createdAt > 0 && (
-				<>
-					{detail && ", "}
-					<time
-						className="side-created"
-						dateTime={new Date(s.createdAt).toISOString()}
-						title={`Created ${formatAbsolute(s.createdAt)}`}
-					>
-						{formatStamp(s.createdAt, now)}
-					</time>
-				</>
-			)}
-		</span>
-	);
+	return <span className="side-sub">{detail}</span>;
+}
+
+/** A row's tooltip: the full directory and both times (the row itself shows one, shortened). */
+function rowTitle(s: GatewaySessionInfo, machine: MachineSummary): string {
+	return [
+		displayPath(s.cwd, machine),
+		s.modifiedAt > 0 ? `Updated ${formatAbsolute(s.modifiedAt)}` : "",
+		s.createdAt > 0 ? `Created ${formatAbsolute(s.createdAt)}` : "",
+	]
+		.filter(Boolean)
+		.join("\n");
 }
 
 type PendingAction = "closing" | "resuming" | "deleting";
@@ -223,6 +212,8 @@ interface SessionRowProps {
 	pendingAction: PendingAction | undefined;
 	renamingDraft: string | null;
 	now: number;
+	/** Which time the row shows: the one the list is sorted by. */
+	timeOf: "modifiedAt" | "createdAt";
 	onSelect: (ref: SessionRef) => void;
 	onOpenHandoff: (id: string) => void;
 	onStartRename: (id: string, title: string) => void;
@@ -244,6 +235,7 @@ const SessionRow = memo(function SessionRow({
 	pendingAction,
 	renamingDraft,
 	now,
+	timeOf,
 	onSelect,
 	onOpenHandoff,
 	onStartRename,
@@ -258,6 +250,7 @@ const SessionRow = memo(function SessionRow({
 	const isRunning = s.access === "hosted" && s.phase !== "closed";
 	const isHeld = s.access === "held";
 	const blockedReason = offline ? "Machine is offline" : isHeld ? "Open in another omp process" : undefined;
+	const time = s[timeOf];
 
 	return (
 		<li
@@ -284,7 +277,7 @@ const SessionRow = memo(function SessionRow({
 					type="button"
 					className="side-pick"
 					onClick={() => onSelect({ machine: machine.id, id: s.id })}
-					title={displayPath(s.cwd, machine)}
+					title={rowTitle(s, machine)}
 				>
 					<span
 						className={`dot dot--${sessionDot(s)}`}
@@ -302,8 +295,15 @@ const SessionRow = memo(function SessionRow({
 							</span>
 						)}
 					</span>
-					{s.unread && <span className="side-unread" role="img" aria-label="unread" />}
-					<SessionSub session={s} machine={machine} now={now} />
+					<span className="side-when">
+						{s.unread && <span className="side-unread" role="img" aria-label="unread" />}
+						{time > 0 && (
+							<time className="side-time" dateTime={new Date(time).toISOString()}>
+								{formatStamp(time, now)}
+							</time>
+						)}
+					</span>
+					<SessionSub session={s} machine={machine} />
 					<span
 						className={`side-backend side-backend--${s.backend === "antigravity" ? "agy" : "omp"}`}
 						title={s.backend === "antigravity" ? "Antigravity ACP session" : "omp session"}
@@ -465,6 +465,13 @@ export function SessionList({
 	const [query, setQuery] = useState("");
 	// The filter field opens from the Sessions header; closing it clears the filter so no hidden query narrows the list.
 	const [searching, setSearching] = useState(false);
+	const [sort, setSort] = useState(() =>
+		loadSessionSort(typeof localStorage === "undefined" ? undefined : localStorage),
+	);
+	const pickSort = (next: SessionSort): void => {
+		setSort(next);
+		saveSessionSort(typeof localStorage === "undefined" ? undefined : localStorage, next);
+	};
 	const closeSearch = (): void => {
 		setSearching(false);
 		setQuery("");
@@ -574,12 +581,9 @@ export function SessionList({
 	const daemonSearch = useDaemonSessionSearch(client, machine?.id, !offline, query, revision);
 	const daemonMatches = daemonSearch.state === "ready" ? daemonSearch.matches : undefined;
 	const shown = useMemo(() => {
-		const matched = searchSessions(scoped, query, daemonMatches);
-		// Without a filter, sessions running in an omp process here (hosted) lead; a filter keeps its relevance order.
-		return query.trim()
-			? matched
-			: [...matched.filter(s => s.access === "hosted"), ...matched.filter(s => s.access !== "hosted")];
-	}, [scoped, query, daemonMatches]);
+		// A filter keeps its relevance order.
+		return query.trim() ? searchSessions(scoped, query, daemonMatches) : sortSessions(scoped, sort);
+	}, [scoped, query, daemonMatches, sort]);
 	const activeCounts = useMemo(
 		() =>
 			Object.fromEntries(
@@ -599,7 +603,7 @@ export function SessionList({
 	const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE);
 	useEffect(() => {
 		setVisibleLimit(INITIAL_VISIBLE);
-	}, [selection.machine, selection.project, query]);
+	}, [selection.machine, selection.project, query, sort]);
 	const selectedIndex = machine && selected?.machine === machine.id ? shown.findIndex(s => s.id === selected.id) : -1;
 	const effectiveLimit = Math.max(visibleLimit, selectedIndex >= 0 ? selectedIndex + 20 : 0);
 	const visible = useMemo(() => shown.slice(0, effectiveLimit), [shown, effectiveLimit]);
@@ -809,6 +813,34 @@ export function SessionList({
 						aria-expanded={searching}
 						onClick={() => (searching ? closeSearch() : setSearching(true))}
 					/>
+					<ChipMenu
+						buttonClass="icon-btn side-sort-button"
+						ariaLabel="Sort sessions"
+						title={`Sort sessions: ${SESSION_SORTS.find(option => option.id === sort)!.label}`}
+						label={<ArrowDownUp size={16} aria-hidden="true" />}
+					>
+						{close => (
+							<div className="chip-list side-action-menu" role="menu" aria-label="Sort sessions by">
+								{SESSION_SORTS.map(option => (
+									<button
+										type="button"
+										role="menuitemradio"
+										className="chip-option side-action-item side-sort-option"
+										key={option.id}
+										data-sort={option.id}
+										aria-checked={sort === option.id}
+										onClick={() => {
+											close();
+											pickSort(option.id);
+										}}
+									>
+										<Check size={14} aria-hidden="true" />
+										<span>{option.label}</span>
+									</button>
+								))}
+							</div>
+						)}
+					</ChipMenu>
 					{machine &&
 					!reason &&
 					(choices.length > 1 || agyAvailable || confirmTarget || confirmBackend || confirmChat) ? (
@@ -947,6 +979,7 @@ export function SessionList({
 								pendingAction={pending.get(rowKey)}
 								renamingDraft={renaming?.id === s.id ? renaming.draft : null}
 								now={now}
+								timeOf={sort === "created" ? "createdAt" : "modifiedAt"}
 								onSelect={onSelect}
 								onOpenHandoff={onOpenHandoff}
 								onStartRename={startRename}

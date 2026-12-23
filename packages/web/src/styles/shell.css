@@ -310,10 +310,29 @@
 	flex: 1;
 	min-width: 0;
 }
-.side-unread {
+/* A row's top right corner: the unread dot, then the time the list is sorted by. */
+.side-when {
+	display: flex;
 	grid-row: 1;
 	grid-column: 3;
+	gap: 6px;
+	align-items: center;
 	justify-self: end;
+}
+.side-time {
+	color: var(--fg-faint);
+	font-size: var(--fs-xs);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.side-sort-option[aria-checked="true"] {
+	color: var(--accent);
+}
+.side-sort-option[aria-checked="false"] svg {
+	visibility: hidden;
+}
+.side-unread {
+	flex: none;
 	width: 7px;
 	height: 7px;
 	border-radius: 50%;
@@ -331,7 +350,7 @@
 	white-space: nowrap;
 }
 
-/* Row actions appear over the row's right end on hover / keyboard focus / open menu; the backend pill steps aside for them.
+/* Row actions appear over the row's right end on hover / keyboard focus / open menu; the time and the backend pill step aside for them.
    Their fade ends in the row's own tint, so the patch does not read as a separate chip. Avoid `transform` here so fixed
    popovers opened from the menu stay pinned to the viewport and are not clipped by `.side-list`. */
 .side-actions {
@@ -366,9 +385,9 @@
 		linear-gradient(to right, transparent, var(--bg) 12px);
 }
 @media (hover: hover) {
-	.side-item:hover .side-backend,
-	.side-item:has(:focus-visible) .side-backend,
-	.side-item:has([aria-expanded="true"]) .side-backend {
+	.side-item:hover :is(.side-when, .side-backend),
+	.side-item:has(:focus-visible) :is(.side-when, .side-backend),
+	.side-item:has([aria-expanded="true"]) :is(.side-when, .side-backend) {
 		visibility: hidden;
 	}
 }

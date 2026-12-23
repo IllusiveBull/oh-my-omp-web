@@ -247,7 +247,7 @@ describe("SessionList", () => {
 		expect(onlineHtml).not.toContain("side-replica");
 	});
 
-	test("hosted sessions lead the list, without their model; every row shows when it was created", () => {
+	test("hosted sessions lead the list, without their model; every row shows its time", () => {
 		const rows = {
 			home: [
 				gatewaySession({ id: "stored", access: "free", phase: "stored", model: "a/old" }),
@@ -271,7 +271,7 @@ describe("SessionList", () => {
 		expect(html.indexOf('data-session="live"')).toBeLessThan(html.indexOf('data-session="stored"'));
 		expect(html).not.toContain("a/live");
 		expect(html).toContain("a/old");
-		expect(count(html, 'class="side-created"')).toBe(2);
+		expect(count(html, 'class="side-time"')).toBe(2);
 	});
 
 	test("a long session list renders the first page with a Show more control, and always includes the selected row", () => {
@@ -414,6 +414,30 @@ describe("SessionList: New session", () => {
 	const closeRow = async (view: Mounted, id: string): Promise<void> => {
 		await clickRowAction(view, id, "close");
 	};
+
+	test("the sort menu reorders the rows, and each row shows the time it is sorted by", async () => {
+		const at = (day: number): number => new Date(2020, 0, day, 12).getTime();
+		const view = await rig().mount({
+			sessions: [
+				gatewaySession({ id: "a", title: "b2", access: "free", createdAt: at(1), modifiedAt: at(9) }),
+				gatewaySession({ id: "b", title: "b10", access: "free", createdAt: at(5), modifiedAt: at(6) }),
+			],
+			selection: { machine: "home", project: "", worktree: "" },
+		});
+		const rows = () => view.queryAll(".side-item").map(el => el.getAttribute("data-session"));
+		const times = () =>
+			view.queryAll(".side-time").map(el => el.getAttribute("dateTime") ?? el.getAttribute("datetime"));
+		expect(rows()).toEqual(["a", "b"]);
+		expect(times()).toEqual([new Date(at(9)).toISOString(), new Date(at(6)).toISOString()]);
+		await view.click(".side-sort-button");
+		await view.click('[data-sort="created"]');
+		expect(rows()).toEqual(["b", "a"]);
+		expect(times()).toEqual([new Date(at(5)).toISOString(), new Date(at(1)).toISOString()]);
+		await view.click(".side-sort-button");
+		await view.click('[data-sort="name"]');
+		expect(rows()).toEqual(["a", "b"]);
+		await view.unmount();
+	});
 
 	test("rename opens from the action menu, cancels on Escape or blur, and only submit sends the draft", async () => {
 		Object.assign(dom.document.documentElement, { dataset: {} });
