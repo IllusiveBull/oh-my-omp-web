@@ -119,7 +119,8 @@ interface PullRequestNode {
 			commit: {
 				statusCheckRollup: {
 					state: string;
-					contexts: { pageInfo: { hasNextPage: boolean }; nodes: CheckNode[] };
+					/** GitHub lists a check it could not return as null. */
+					contexts: { pageInfo: { hasNextPage: boolean }; nodes: (CheckNode | null)[] };
 				} | null;
 			};
 		}[];
@@ -154,7 +155,12 @@ function checksOf(node: PullRequestNode): { checks: PullRequestChecks; failed: s
 	if (!rollup) return { checks: "none", failed: [] };
 	// A check that was started again on the same commit is listed once per start: the newest counts, as in `gh pr checks`.
 	const latest = new Map<string, { label: string; startedAt: string; outcome: Outcome }>();
+	let incomplete = rollup.contexts.pageInfo.hasNextPage;
 	for (const check of rollup.contexts.nodes) {
+		if (!check) {
+			incomplete = true;
+			continue;
+		}
 		const run = check.checkSuite?.workflowRun;
 		const name = check.name ?? check.context ?? "";
 		const label = run ? `${run.workflow.name} / ${name}` : name;
@@ -168,8 +174,8 @@ function checksOf(node: PullRequestNode): { checks: PullRequestChecks; failed: s
 		if (!known || startedAt >= known.startedAt) latest.set(key, { label, startedAt, outcome });
 	}
 	const all = [...latest.values()];
-	// Checks past the first page are only known through GitHub's own summary.
-	const rest = rollup.contexts.pageInfo.hasNextPage ? OUTCOMES[rollup.state] : undefined;
+	// Checks past the first page, and ones listed as null, are only known through GitHub's own summary.
+	const rest = incomplete ? OUTCOMES[rollup.state] : undefined;
 	const has = (outcome: Outcome): boolean => rest === outcome || all.some(check => check.outcome === outcome);
 	return {
 		checks: has("fail")
@@ -178,7 +184,7 @@ function checksOf(node: PullRequestNode): { checks: PullRequestChecks; failed: s
 				? "pending"
 				: has("cancel")
 					? "cancelled"
-					: all.length > 0
+					: all.length > 0 || rest === "pass"
 						? "passing"
 						: "none",
 		failed: [...new Set(all.filter(c => c.outcome === "fail").map(c => c.label))].slice(0, MAX_FAILED_CHECKS),
@@ -241,7 +247,15 @@ async function readBatch(run: RunGh, host: string, refs: readonly PullRequestRef
 	}
 	return refs.map(({ url }, i) => {
 		const node = response.data?.[`p${i}`]?.pullRequest;
-		if (node) return { url, status: statusOf(node) };
+		if (node) {
+			try {
+				return { url, status: statusOf(node) };
+			} catch (error) {
+				// An answer of an unexpected shape costs this pull request its status, not the daemon its life.
+				const reason = error instanceof Error ? error.message : String(error);
+				return { url, error: `cannot read GitHub's answer: ${reason}`.slice(0, 300) };
+			}
+		}
 		const error = response.errors?.find(e => e.path === undefined || e.path[0] === `p${i}`)?.message;
 		return { url, error: error?.slice(0, 300) ?? "pull request not found" };
 	});
