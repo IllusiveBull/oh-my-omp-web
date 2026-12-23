@@ -191,6 +191,23 @@ CREATE TABLE thread_pull_requests (
 );
 `,
 	},
+	{
+		version: 9,
+		sql: `
+-- A thread can show several notifications on a device: one of its own (topic is the thread id) and one per pull request.
+CREATE TABLE push_notified_topics (
+	subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+	thread_id TEXT NOT NULL,
+	topic TEXT NOT NULL,
+	sent_at INTEGER NOT NULL,
+	PRIMARY KEY (subscription_id, thread_id, topic)
+);
+INSERT INTO push_notified_topics (subscription_id, thread_id, topic, sent_at)
+	SELECT subscription_id, thread_id, thread_id, sent_at FROM push_notified;
+DROP TABLE push_notified;
+ALTER TABLE push_notified_topics RENAME TO push_notified;
+`,
+	},
 ];
 
 /** Brings `db` to the newest schema; refuses a database written by a newer build (it would be misread). */
@@ -785,22 +802,28 @@ export class GatewayStore {
 		this.#db.query("UPDATE push_subscriptions SET last_delivered_at = ? WHERE id = ?").run(this.#now(), id);
 	}
 
-	/** `thread` was pushed to device `subscriptionId`: a later read of the thread must clear it there. */
-	markNotified(subscriptionId: string, threadId: string): void {
+	/** `thread` was pushed to device `subscriptionId` under `topic`: a later read of the thread must clear it there. */
+	markNotified(subscriptionId: string, threadId: string, topic: string): void {
 		this.#db
-			.query("INSERT OR REPLACE INTO push_notified (subscription_id, thread_id, sent_at) VALUES (?, ?, ?)")
-			.run(subscriptionId, threadId, this.#now());
+			.query("INSERT OR REPLACE INTO push_notified (subscription_id, thread_id, topic, sent_at) VALUES (?, ?, ?, ?)")
+			.run(subscriptionId, threadId, topic, this.#now());
 	}
 
-	/** The devices still showing a notification for `threadId` (forgets them: the caller is about to clear it). */
-	takeNotified(threadId: string): string[] {
-		const ids = (
-			this.#db.query("SELECT subscription_id FROM push_notified WHERE thread_id = ?").all(threadId) as {
-				subscription_id: string;
-			}[]
-		).map(r => r.subscription_id);
+	/**
+	 * The devices still showing notifications for `threadId`, with the push topics they were sent under (forgets them:
+	 * the caller is about to clear them).
+	 */
+	takeNotified(threadId: string): Map<string, string[]> {
+		const topics = new Map<string, string[]>();
+		for (const r of this.#db
+			.query("SELECT subscription_id, topic FROM push_notified WHERE thread_id = ?")
+			.all(threadId) as { subscription_id: string; topic: string }[]) {
+			const list = topics.get(r.subscription_id);
+			if (list) list.push(r.topic);
+			else topics.set(r.subscription_id, [r.topic]);
+		}
 		this.#db.query("DELETE FROM push_notified WHERE thread_id = ?").run(threadId);
-		return ids;
+		return topics;
 	}
 
 	// -- environment switches -----------------------------------------------------

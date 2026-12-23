@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AttentionEvent, PushPayload } from "@omp-web/protocol";
 import type { AttentionSink } from "../attention";
 import type { GatewayStore } from "../db";
@@ -33,6 +34,12 @@ const isApple = (endpoint: string): boolean => /(^|\.)push\.apple\.com$/.test(ne
 
 const CLEAR_DELIVERY: Omit<PushDelivery, "topic"> = { urgency: "low", ttlSeconds: 600 };
 
+/** The push topic of a thread's notification: its own for each pull request. At most 32 base64url characters (RFC 8030). */
+const topicOf = (thread: string, pullRequest: string | undefined): string =>
+	pullRequest === undefined
+		? thread
+		: createHash("sha256").update(`${thread}\0${pullRequest}`).digest("base64url").slice(0, 32);
+
 /** Someone is waiting for it with the settings open: wake the device now, and drop it if it cannot arrive soon. */
 const TEST_DELIVERY: PushDelivery = { urgency: "high", ttlSeconds: 60, topic: "test" };
 const TEST_PAYLOAD: PushPayload = {
@@ -67,6 +74,7 @@ export class PushNotifier implements AttentionSink {
 			const payload: PushPayload = {
 				type: "notify",
 				thread,
+				...(event.pullRequest === undefined ? {} : { pullRequest: event.pullRequest }),
 				machine,
 				sessionId: event.sessionId,
 				kind: event.kind,
@@ -74,11 +82,12 @@ export class PushNotifier implements AttentionSink {
 				body: event.detail === "" ? FALLBACK_BODY[event.kind] : event.detail,
 				url: `#/m/${encodeURIComponent(machine)}/s/${encodeURIComponent(event.sessionId)}`,
 			};
-			const delivery: PushDelivery = { ...DELIVERY[event.kind], topic: thread };
+			const topic = topicOf(thread, event.pullRequest);
+			const delivery: PushDelivery = { ...DELIVERY[event.kind], topic };
 			await Promise.all(
 				this.#store.pushSubscriptions().map(async sub => {
 					if ((await this.#sender.send(sub, payload, delivery)) === "delivered")
-						this.#store.markNotified(sub.id, thread);
+						this.#store.markNotified(sub.id, thread, topic);
 				}),
 			);
 		} catch (error) {
@@ -90,15 +99,19 @@ export class PushNotifier implements AttentionSink {
 		try {
 			const thread = this.#store.threadOf(machine, sessionId);
 			if (thread === undefined) return;
-			const notified = new Set(this.#store.takeNotified(thread));
+			const notified = this.#store.takeNotified(thread);
 			if (notified.size === 0) return;
 			const payload: PushPayload = { type: "clear", thread };
-			const delivery: PushDelivery = { ...CLEAR_DELIVERY, topic: thread };
+			// One per topic: it also replaces a notification the push service still holds for an offline device.
 			await Promise.all(
 				this.#store
 					.pushSubscriptions()
-					.filter(sub => notified.has(sub.id) && !isApple(sub.endpoint))
-					.map(sub => this.#sender.send(sub, payload, delivery)),
+					.filter(sub => !isApple(sub.endpoint))
+					.flatMap(sub =>
+						(notified.get(sub.id) ?? []).map(topic =>
+							this.#sender.send(sub, payload, { ...CLEAR_DELIVERY, topic }),
+						),
+					),
 			);
 		} catch (error) {
 			console.warn(`push: could not clear (${error instanceof Error ? error.message : String(error)})`);

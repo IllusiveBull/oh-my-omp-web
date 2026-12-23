@@ -32,14 +32,29 @@ export function parsePushPayload(value: unknown): PushPayload | null {
 	const title = field(value, "title");
 	const body = field(value, "body");
 	const url = field(value, "url");
+	const pullRequest = field(value, "pullRequest");
 	if (typeof thread !== "string" || !thread) return null;
+	if (pullRequest !== undefined && typeof pullRequest !== "string") return null;
 	if (typeof machine !== "string" || typeof sessionId !== "string") return null;
 	if (kind !== "turn_end" && kind !== "input_needed" && kind !== "checks_failed") return null;
 	if (typeof title !== "string" || typeof body !== "string") return null;
 	// The click opens this route; a payload carrying anything else is not something this gateway sent.
 	if (typeof url !== "string" || parseSessionHash(url) === null) return null;
-	return { type: "notify", thread, machine, sessionId, kind, title, body, url };
+	return {
+		type: "notify",
+		thread,
+		...(pullRequest === undefined ? {} : { pullRequest }),
+		machine,
+		sessionId,
+		kind,
+		title,
+		body,
+		url,
+	};
 }
+
+/** Thread ids are base64url, so the slash cannot be part of one. */
+const pullRequestTagPrefix = (thread: string): string => `${thread}/`;
 
 /** The decision for one push message body (the raw text of the event's data, or null when it had none). Never throws. */
 export function planPush(text: string | null): PushPlan {
@@ -60,16 +75,21 @@ export function planPush(text: string | null): PushPlan {
 			options: { body: payload.body, tag: TEST_TAG, renotify: true, data: {} },
 		};
 	}
+	const tag =
+		payload.pullRequest === undefined
+			? payload.thread
+			: `${pullRequestTagPrefix(payload.thread)}${payload.pullRequest}`;
 	return {
 		action: "show",
 		title: payload.title,
-		options: { body: payload.body, tag: payload.thread, renotify: true, data: { url: payload.url } },
+		options: { body: payload.body, tag, renotify: true, data: { url: payload.url } },
 	};
 }
 
-/** The notifications of `thread` among the open ones: a `clear` closes exactly those. */
+/** The notifications of `thread` among the open ones, those about its pull requests included: a `clear` closes exactly those. */
 export function notificationsOfThread<T extends { tag: string }>(thread: string, open: readonly T[]): T[] {
-	return open.filter(notification => notification.tag === thread);
+	const prefix = pullRequestTagPrefix(thread);
+	return open.filter(({ tag }) => tag === thread || tag.startsWith(prefix));
 }
 
 /** The route a clicked notification carries in its `data`, or null when it has none that is valid. */

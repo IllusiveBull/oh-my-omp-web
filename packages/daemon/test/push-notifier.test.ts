@@ -98,12 +98,34 @@ describe("attention", () => {
 		expect(request.headers.get("topic")).toBe(threads.s1!);
 		expect(request.headers.get("urgency")).toBe("normal");
 		expect(request.headers.get("ttl")).toBe("3600");
-		expect(store.takeNotified(threads.s1!).sort()).toEqual(
-			store
-				.pushSubscriptions()
-				.map(s => s.id)
-				.sort(),
+		expect(store.takeNotified(threads.s1!)).toEqual(
+			new Map(store.pushSubscriptions().map(s => [s.id, [threads.s1!]])),
 		);
+	});
+
+	test("failed checks of each pull request keep a topic of their own, apart from the thread's; reading clears them all", async () => {
+		const phone = await addDevice("phone");
+		const failed = (number: number) =>
+			event({ kind: "checks_failed", pullRequest: `https://github.com/acme/app/pull/${number}` });
+		for (const e of [failed(1), failed(2), event(), failed(1)]) await notifier.attention("m1", e);
+		const topics = sentTo(phone).map(r => r.headers.get("topic")!);
+		expect(new Set(topics).size).toBe(3);
+		expect(topics[2]).toBe(threads.s1!);
+		expect(topics[3]).toBe(topics[0]!);
+		for (const topic of topics) expect(topic).toMatch(/^[\w-]{1,32}$/);
+		expect(await openRequest(sentTo(phone)[1]!, phone)).toMatchObject({
+			thread: threads.s1,
+			pullRequest: "https://github.com/acme/app/pull/2",
+		});
+		service.requests.length = 0;
+		await notifier.seen("m1", "s1");
+		expect(
+			sentTo(phone)
+				.map(r => r.headers.get("topic")!)
+				.sort(),
+		).toEqual([...new Set(topics)].sort());
+		for (const request of sentTo(phone))
+			expect(await openRequest(request, phone)).toEqual({ type: "clear", thread: threads.s1 });
 	});
 
 	test("a question is urgent and lives a day; ids in the url are escaped; an empty detail gets a fixed text", async () => {
@@ -145,7 +167,7 @@ describe("attention", () => {
 		viewed.add("m1/s1");
 		await notifier.attention("m1", event());
 		expect(service.requests).toEqual([]);
-		expect(store.takeNotified(threads.s1!)).toEqual([]);
+		expect(store.takeNotified(threads.s1!).size).toBe(0);
 		await notifier.attention("m1", event({ sessionId: "s2" }));
 		expect(sentTo(phone)).toHaveLength(1);
 	});
@@ -168,7 +190,7 @@ describe("attention", () => {
 		expect(service.requests).toHaveLength(3);
 		expect(store.pushSubscriptions().map(s => s.label)).toEqual(["flaky", "ok"]);
 		const okId = store.pushSubscriptions().find(s => s.label === "ok")!.id;
-		expect(store.takeNotified(threads.s1!)).toEqual([okId]);
+		expect([...store.takeNotified(threads.s1!).keys()]).toEqual([okId]);
 	});
 
 	test("nothing happens without subscriptions, and storage failures do not escape", async () => {
@@ -253,7 +275,7 @@ describe("test", () => {
 		expect(request.headers.get("urgency")).toBe("high");
 		expect(request.headers.get("ttl")).toBe("60");
 		// a test is not a thread: nothing to clear later
-		expect(store.takeNotified(threads.s1!)).toEqual([]);
+		expect(store.takeNotified(threads.s1!).size).toBe(0);
 		statuses.set(laptop.endpoint, 410);
 		expect(await notifier.test(laptopId!)).toBe("gone");
 		expect(await notifier.test("ghost")).toBe("unknown");

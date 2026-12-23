@@ -12,7 +12,7 @@ import {
 	Unlink,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { pullRequestNumber, pullRequestSummary, pullRequestTone } from "../lib/pull-request";
+import { badgeOrder, pullRequestNumber, pullRequestSummary, pullRequestTone } from "../lib/pull-request";
 import { formatAbsolute } from "../lib/time";
 import type { DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
@@ -55,9 +55,9 @@ function PullRequestBadge({ link }: { link: PullRequestLink }): ReactNode {
 	);
 }
 
-/** The newest links lead: an agent's last pull request is the one it works on. */
+/** The first `limit` links in {@link badgeOrder}, and how many more there are. */
 export function PullRequestBadges({ links, limit }: { links: readonly PullRequestLink[]; limit: number }): ReactNode {
-	const shown = links.toReversed().slice(0, limit);
+	const shown = badgeOrder(links).slice(0, limit);
 	return (
 		<span className="pr-badges">
 			{shown.map(link => (

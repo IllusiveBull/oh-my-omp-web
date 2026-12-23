@@ -884,6 +884,7 @@ export class Gateway {
 					title: session.title ?? after.title,
 					detail:
 						detail.length > ATTENTION_DETAIL_CHARS ? `${detail.slice(0, ATTENTION_DETAIL_CHARS - 1)}…` : detail,
+					pullRequest: link.url,
 				});
 			}
 		}

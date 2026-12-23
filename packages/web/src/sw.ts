@@ -116,7 +116,7 @@ sw.addEventListener("fetch", e => {
 	e.respondWith(caches.match(request).then(hit => hit ?? fetch(request)));
 });
 
-// A `notify` shows (or replaces, by thread tag) a notification; a `clear` closes the thread's notifications and shows
+// A `notify` shows (or replaces, by its tag) a notification; a `clear` closes the thread's notifications and shows
 // nothing. Malformed or unknown messages are dropped.
 sw.addEventListener("push", e => {
 	const plan = planPush(e.data?.text() ?? null);

@@ -30,6 +30,21 @@ describe("planPush", () => {
 		expect(planPush(JSON.stringify({ ...notify, kind: "input_needed" })).action).toBe("show");
 	});
 
+	test("each pull request of a thread has a tag of its own, which the thread's clear still finds", () => {
+		const tagOf = (overrides: object): string => {
+			const plan = planPush(JSON.stringify({ ...notify, ...overrides }));
+			if (plan.action !== "show") throw new Error(plan.action);
+			return plan.options.tag;
+		};
+		const failed = (number: number, thread = "t1") =>
+			tagOf({ thread, kind: "checks_failed", pullRequest: `https://github.com/acme/app/pull/${number}` });
+		const own = [tagOf({}), failed(1), failed(2)];
+		expect(new Set(own).size).toBe(3);
+		expect(failed(1)).toBe(own[1]!);
+		const open = [...own, failed(1, "t10"), "t10"].map(tag => ({ tag }));
+		expect(notificationsOfThread("t1", open).map(n => n.tag)).toEqual(own);
+	});
+
 	test("a clear names the thread and shows nothing", () => {
 		expect(planPush(JSON.stringify({ type: "clear", thread: "t1" }))).toEqual({ action: "clear", thread: "t1" });
 	});
@@ -61,6 +76,7 @@ describe("planPush", () => {
 			JSON.stringify({ type: "test", body: "hi", title: 1 }),
 			JSON.stringify({ ...notify, thread: undefined }),
 			JSON.stringify({ ...notify, kind: "boom" }),
+			JSON.stringify({ ...notify, pullRequest: 1 }),
 			JSON.stringify({ ...notify, title: 5 }),
 			JSON.stringify({ ...notify, body: null }),
 			JSON.stringify({ ...notify, machine: 1 }),

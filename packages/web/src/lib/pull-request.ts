@@ -1,4 +1,4 @@
-import { parsePullRequestUrl, type PullRequestLink } from "@omp-web/protocol";
+import { isPullRequestOver, parsePullRequestUrl, type PullRequestLink } from "@omp-web/protocol";
 
 export type PullRequestTone = "ok" | "warn" | "err" | "muted";
 
@@ -38,3 +38,13 @@ export function pullRequestTone({ status }: PullRequestLink): PullRequestTone {
 	if (status.checks === "pending" || status.checks === "cancelled") return "warn";
 	return status.checks === "passing" ? "ok" : "muted";
 }
+
+const badgeRank = (link: PullRequestLink): number =>
+	pullRequestTone(link) === "err" ? 0 : isPullRequestOver(link) ? 2 : 1;
+
+/**
+ * Links (oldest first) in the order badges show them, so that what is cut off matters least: the ones that need work, the
+ * other open ones, then merged and closed ones; the newest first within each.
+ */
+export const badgeOrder = (links: readonly PullRequestLink[]): PullRequestLink[] =>
+	links.toReversed().sort((a, b) => badgeRank(a) - badgeRank(b));
