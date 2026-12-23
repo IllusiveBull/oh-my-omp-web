@@ -369,6 +369,7 @@ async function run(args: string[]): Promise<void> {
 		await manager.reopenSessions();
 	})().catch(error => console.warn(`omp-webd: reopening the last run's sessions failed: ${error}`));
 	installShutdown(async () => {
+		manager.beginShutdown();
 		await stop();
 		broker.stop();
 		host.close();

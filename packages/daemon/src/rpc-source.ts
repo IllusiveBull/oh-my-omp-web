@@ -84,6 +84,8 @@ export interface RpcSource {
 	followUp(message: string, images?: ImageContent[]): Promise<void>;
 	removeQueuedMessage(message: string, queue: "steering" | "followUp"): Promise<RpcRemoveQueuedMessageResult>;
 	abort(): Promise<void>;
+	/** omp's `.` shortcut: goes on with an interrupted run (a running one is interrupted first). Absent: send a prompt. */
+	resume?(): Promise<void>;
 	respondUi(response: RpcExtensionUIResponse): void;
 	/** Opt in to omp's structured `ask` dialog (otherwise it falls back to select/input). */
 	enableAskDialog(): Promise<void>;

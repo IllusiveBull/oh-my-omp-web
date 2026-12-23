@@ -364,6 +364,9 @@ export class OmpRpcSource implements RpcSource {
 	abort(): Promise<void> {
 		return this.#client.abort();
 	}
+	resume(): Promise<void> {
+		return this.#client.resume();
+	}
 	respondUi(response: RpcExtensionUIResponse): void {
 		if (!this.#stdin || this.#exited) throw new Error("omp process is not running");
 		this.#stdin.write(`${JSON.stringify(response)}\n`);
