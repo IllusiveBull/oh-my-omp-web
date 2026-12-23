@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import "./components/ask-record";
+import { followCodeBlocks } from "./components/code-copy";
 import { initializeTheme } from "./components/theme-toggle";
 import { routeOfOpenMessage } from "./lib/push-message";
 import { notificationSounds } from "./lib/notification-sound";
@@ -27,6 +28,7 @@ initializeTheme();
 followVisualViewport();
 followBackToLeft();
 followMermaid();
+followCodeBlocks();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");

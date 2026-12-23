@@ -291,6 +291,45 @@ textarea:focus-visible {
 .tr-md pre.md-mermaid > svg {
 	height: auto;
 }
+/* The box components/code-copy.ts puts around each code block. The button sits on it, not in the `<pre>`, so it stays in the
+ * corner while long lines scroll. A single class, so upstream's `.tr-md > :first-child` / `:last-child` still drop the margin. */
+.md-code {
+	position: relative;
+	margin: 10px 0;
+}
+.tr-md .md-code > pre {
+	margin: 0;
+}
+.md-code-copy {
+	position: absolute;
+	top: 7px;
+	right: 7px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--panel);
+	color: var(--fg-muted);
+	cursor: pointer;
+	transition: color 120ms;
+}
+.md-code-copy > svg {
+	width: 14px;
+	height: 14px;
+}
+.md-code-copy:hover {
+	color: var(--fg);
+}
+.md-code-copy[data-state="copied"] {
+	color: var(--ok);
+}
+.md-code-copy[data-state="failed"] {
+	color: var(--err);
+}
 
 /* User prompts read like a chat app: a tinted bubble on the right. The gutter's `host` label goes (the side already says
  * who spoke); a guest's name badge stays, above the bubble. `.tr-root` outranks upstream's `.tr-row--user` rules. */
@@ -1966,6 +2005,11 @@ button.tr-think-head {
 	}
 	.tr-copy::after {
 		inset: -13px;
+	}
+	.md-code-copy::after {
+		content: "";
+		position: absolute;
+		inset: -8px;
 	}
 	.transcript-jump {
 		width: 44px;
