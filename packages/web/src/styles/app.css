@@ -486,16 +486,66 @@ textarea:focus-visible {
 }
 
 .notices {
-	list-style: none;
-	padding: 4px 16px 0;
+	border-top: 1px solid var(--border);
+	padding: 6px 16px;
 	font-size: var(--fs-sm);
 	/* Slash-command output and omp's own notices can be long; the list scrolls instead of pushing the composer away. */
-	max-height: 7.5em;
+	max-height: 30vh;
 	overflow-y: auto;
 }
+.notices-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 4px;
+}
+.notices-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
 .notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 4px;
+	padding: 4px 4px 4px 10px;
+	border-radius: var(--radius);
+	background: var(--bg-inset);
+}
+.notice-text {
+	flex: 1;
+	min-width: 0;
+	/* One line sits level with the buttons beside it. */
+	align-self: center;
+	padding: 3px 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+.notice-text--folded {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	/* The clamped third line would show through a bottom padding. */
+	padding-bottom: 0;
+	overflow: hidden;
+}
+.notice-btn {
+	flex: none;
+}
+/* A divider that opens its summary (transcript-summaries.tsx). */
+.tr-divider[role="button"] {
+	cursor: pointer;
+}
+.tr-divider[role="button"] > span {
+	text-decoration: underline dotted;
+	text-underline-offset: 3px;
+}
+.tr-divider[role="button"]:hover {
+	color: var(--fg-muted);
 }
 .notice--error {
 	color: var(--err-text);
@@ -1130,8 +1180,13 @@ ol.uireq-text {
 		overflow-y: auto;
 	}
 	.notices {
-		max-height: 5em;
+		max-height: 25dvh;
 	}
+	.tr-divider[role="button"] {
+		min-height: 40px;
+		margin: 4px 0;
+	}
+	.notice-btn,
 	.queue-edit,
 	.queue-x {
 		width: 40px;
@@ -1672,6 +1727,15 @@ ol.uireq-text {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.status-line .status-progress {
+	max-width: min(100%, 60ch);
+	color: var(--fg);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.status-progress svg.lucide {
+		animation: handoff-spin 1s linear infinite;
+	}
 }
 .status-line .status-model {
 	color: color-mix(in oklch, var(--omp-statusLineModel) 72%, var(--fg));

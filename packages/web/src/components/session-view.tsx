@@ -69,12 +69,14 @@ import { ReplicaBanner } from "./replica-banner";
 import { SessionHeader } from "./session-header";
 import { ShellRun, type ShellRunState } from "./shell-run";
 import { Takeover } from "./takeover";
+import { NoticeList } from "./notice-list";
 import { HandoffChip } from "./handoff/handoff-chip";
 import { StatusLine } from "./status-line";
 import { HopHistory } from "./handoff/hop-history";
 import { MovedBanner } from "./handoff/moved-banner";
 import { TodoPanel } from "./todo-panel";
 import { useTranscriptTail } from "./transcript-follow";
+import { SummaryDialog, type TranscriptSummary, useTranscriptSummaries } from "./transcript-summaries";
 import { useTranscriptTimes } from "./transcript-times";
 import { UiRequestDialog } from "./ui-request";
 import { IconButton } from "./ui/icon-button";
@@ -143,8 +145,6 @@ interface Props {
 	}): void;
 }
 
-/** Slash command output arrives as notices and can be long and multi-line. */
-const NOTICE_MAX_CHARS = 2000;
 /** `/compact`, `/commit`, … answer when they are done; the daemon gives up after 10 min. */
 const COMMAND_TIMEOUT_MS = 620_000;
 /** A `!` command runs until it ends or is stopped. */
@@ -207,12 +207,16 @@ export function SessionView({
 		lost,
 		retrying,
 		attention,
+		dismissedNotices,
 		replica,
 		omitted,
 		loadingEarlier,
 		earlierError,
 	} = useSyncExternalStore(store.subscribe, store.getSnapshot);
 	const status = view.status;
+	// A running operation's progress goes to the status line; the warnings raised during it stay notices.
+	const progress = view.notices.findLast(n => n.op !== undefined && n.level === "info");
+	const notices = view.notices.filter(n => !(n.op !== undefined && n.level === "info") && !dismissedNotices.has(n));
 	const promptHistory = useMemo(
 		() =>
 			view.entries.flatMap(entry => {
@@ -325,6 +329,9 @@ export function SessionView({
 	useToolPathLinks(transcriptRef, toolLinks);
 	useMarkdownImages(transcriptRef, client, machine, sessionId);
 	useTranscriptTimes(transcriptRef, shownEntries);
+	const [summary, setSummary] = useState<TranscriptSummary | null>(null);
+	const closeSummary = useCallback((): void => setSummary(null), []);
+	useTranscriptSummaries(transcriptRef, shownEntries, setSummary);
 	// Entries read from before the tail are not news: count everything the transcript has, read or not.
 	const tail = useTranscriptTail(transcriptRef, omitted + view.entries.length + (view.stream ? 1 : 0));
 	// A long transcript arrives tail first; reaching the top of everything shown (upstream reveals its own hidden rows
@@ -850,17 +857,7 @@ export function SessionView({
 							</>
 						)}
 					</div>
-					{view.notices.length > 0 && (
-						<ul className="notices">
-							{view.notices.slice(-3).map(n => (
-								<li key={`${n.at}:${n.message}`} className={`notice notice--${n.level}`}>
-									{n.message.length > NOTICE_MAX_CHARS
-										? `${n.message.slice(0, NOTICE_MAX_CHARS)}…`
-										: n.message}
-								</li>
-							))}
-						</ul>
-					)}
+					<NoticeList notices={notices} onDismiss={store.dismissNotices} />
 					{status && <TodoPanel todos={status.todos} />}
 					<ExtensionWidgets widgets={view.widgets} placement="aboveEditor" />
 					{!readOnly && (
@@ -1032,6 +1029,7 @@ export function SessionView({
 								) : undefined
 							}
 							status={status}
+							progress={progress}
 							roles={caps.roles ? roles : null}
 							thinkingLevels={effortLevels}
 							onUseRole={readOnly || !caps.roles ? undefined : switchRole}
@@ -1082,6 +1080,7 @@ export function SessionView({
 					/>
 				</Suspense>
 			)}
+			{summary && <SummaryDialog summary={summary} onClose={closeSummary} />}
 			{contextAnchor && !readOnly && caps.context && (
 				<Suspense fallback={null}>
 					<ContextPanel

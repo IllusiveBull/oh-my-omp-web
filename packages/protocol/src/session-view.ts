@@ -219,15 +219,12 @@ function applyAgentEvent(view: SessionView, event: AgentEvent, now: number): Ses
 		case "auto_compaction_start":
 			return withNotice(view, "info", `compacting context (${event.reason})`, now, "compaction");
 		case "auto_compaction_end":
-			if (event.skipped) return endOperation(view, "compaction");
+			// Success needs no notice: the compaction's entry is a divider in the transcript.
+			if (event.skipped || (!event.aborted && !event.errorMessage)) return endOperation(view, "compaction");
 			return withNotice(
 				endOperation(view, "compaction"),
 				event.errorMessage ? "error" : "info",
-				event.aborted
-					? "compaction aborted"
-					: event.errorMessage
-						? `compaction failed: ${event.errorMessage}`
-						: "context compacted",
+				event.aborted ? "compaction aborted" : `compaction failed: ${event.errorMessage}`,
 				now,
 			);
 		default:
@@ -274,16 +271,15 @@ export function applySessionEvent(view: SessionView, ev: SessionEvent, now: numb
 			return { ...view, commands: ev.commands };
 		case "compaction":
 			if (ev.phase === "start") return withNotice(view, "info", "compacting context…", now, "compaction");
+			if (ev.outcome === "compacted") return endOperation(view, "compaction");
 			return withNotice(
 				endOperation(view, "compaction"),
 				ev.outcome === "failed" ? "error" : "info",
-				ev.outcome === "compacted"
-					? "context compacted"
-					: ev.outcome === "aborted"
-						? "compaction aborted"
-						: ev.outcome === "skipped"
-							? `nothing to compact${ev.message ? `: ${ev.message}` : ""}`
-							: `compaction failed${ev.message ? `: ${ev.message}` : ""}`,
+				ev.outcome === "aborted"
+					? "compaction aborted"
+					: ev.outcome === "skipped"
+						? `nothing to compact${ev.message ? `: ${ev.message}` : ""}`
+						: `compaction failed${ev.message ? `: ${ev.message}` : ""}`,
 				now,
 			);
 		case "subagents":

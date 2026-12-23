@@ -1,5 +1,5 @@
 import { formatNumber, normalizePremiumRequests } from "@oh-my-pi/pi-utils/format";
-import type { GoalWire, LoopWire, MachineSummary, ModelRolesWire, SessionStatus } from "@omp-web/protocol";
+import type { GoalWire, LoopWire, MachineSummary, ModelRolesWire, NoticeWire, SessionStatus } from "@omp-web/protocol";
 import {
 	Check,
 	ChevronUp,
@@ -7,6 +7,7 @@ import {
 	Gauge,
 	GitBranch,
 	Infinity as InfinityIcon,
+	LoaderCircle,
 	type LucideIcon,
 	Pause,
 	Repeat,
@@ -25,6 +26,8 @@ import { formatElapsed } from "../lib/time";
 
 interface Props {
 	status: SessionStatus;
+	/** The operation running now (a compaction, an automatic retry), shown first until it ends. */
+	progress?: NoticeWire;
 	machineInfo?: MachineSummary;
 	/** omp's model roles; the ones in its cycle order are offered in the role menu. Null: not loaded or read-only. */
 	roles: ModelRolesWire | null;
@@ -436,6 +439,7 @@ function TimeSegment({ totalMs, lastMs }: { totalMs: number; lastMs: number | un
  */
 export function StatusLine({
 	status,
+	progress,
 	machineInfo,
 	roles,
 	thinkingLevels,
@@ -495,6 +499,12 @@ export function StatusLine({
 	};
 	return (
 		<footer className="status-line" aria-label="Status">
+			{progress && (
+				<span className="status-seg status-progress" role="status" title={progress.message}>
+					<LoaderCircle aria-hidden="true" />
+					<span className="status-text">{progress.message}</span>
+				</span>
+			)}
 			{status.goal && <GoalSegment goal={status.goal} onGoal={onGoal} />}
 			{status.loop && <LoopSegment loop={status.loop} now={now} onLoopOff={onLoopOff} />}
 			{activeMs >= 1000 && <TimeSegment totalMs={activeMs} lastMs={lastMs} />}
