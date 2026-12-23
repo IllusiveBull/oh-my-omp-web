@@ -13,6 +13,7 @@ import type {
 import { SessionView } from "../src/components/session-view";
 import type { DraftAttachments } from "../src/lib/draft-attachments";
 import type { Selection } from "../src/lib/environment";
+import { toasts } from "../src/lib/toasts";
 import { type ClientRequest, DaemonClient } from "../src/store/daemon-client";
 import { type FakeDom, installFakeDom, type Mounted } from "./fake-dom";
 import { emptySnapshot, gatewaySession, machineSummary, project, userEntry, worktree } from "./fixtures";
@@ -581,8 +582,8 @@ describe("SessionView of a fresh session moving to another project or worktree",
 		client.created = { t: "ack", reqId: "", ok: false, error: "no such directory" };
 		await view.click(".status-line .chip--button[title='Worktree and branch']");
 		await view.click(".chip-option[data-worktree='/wt/x']");
-		await view.until(() => view.query(".session-move-error") !== null);
-		expect(view.query(".session-move-error")?.textContent).toBe("no such directory");
+		await view.until(() => toasts.getSnapshot().length > 0);
+		expect(toasts.getSnapshot().at(-1)?.message).toBe("no such directory");
 		expect(client.requests.map(r => r.t)).toEqual(["session.create"]);
 		expect(moved).toEqual([]);
 		await view.unmount();

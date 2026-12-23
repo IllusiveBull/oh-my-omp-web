@@ -1,7 +1,8 @@
 import type { QueueWire } from "@omp-web/protocol";
 import { X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { textKeys } from "../lib/keys";
+import { toasts } from "../lib/toasts";
 import { IconButton } from "./ui/icon-button";
 
 interface Props {
@@ -12,15 +13,13 @@ interface Props {
 
 /** Messages waiting for the running turn: steering ones (the first `liveSteered` are already sent) and follow-ups. */
 export function QueueList({ queue, onRemove }: Props): ReactNode {
-	const [error, setError] = useState<string | null>(null);
 	if (queue.steering.length === 0 && queue.followUp.length === 0) return null;
 	const steeringKeys = textKeys(queue.steering);
 	const followKeys = textKeys(queue.followUp);
 
 	const remove = async (message: string, which: "steering" | "followUp"): Promise<void> => {
-		setError(null);
 		const ack = await onRemove?.(message, which);
-		if (ack && !ack.ok) setError(ack.error ?? "remove failed");
+		if (ack && !ack.ok) toasts.error(ack.error ?? "remove failed");
 	};
 
 	const row = (key: string, label: string, text: string, which: "steering" | "followUp", removable: boolean) => (
@@ -54,7 +53,6 @@ export function QueueList({ queue, onRemove }: Props): ReactNode {
 				)}
 				{queue.followUp.map((text, i) => row(`f:${followKeys[i]}`, "follow-up", text, "followUp", true))}
 			</ul>
-			{error && <div className="form-error">{error}</div>}
 		</div>
 	);
 }

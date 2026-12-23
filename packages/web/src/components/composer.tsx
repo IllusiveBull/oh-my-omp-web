@@ -42,6 +42,7 @@ import {
 } from "../lib/draft-attachments";
 import { parseShellCommand } from "../lib/shell-command";
 import { enterAction, type SlashItem, slashMenu, wantsModels } from "../lib/slash-menu";
+import { toasts } from "../lib/toasts";
 import { ChipMenu } from "./chip-menu";
 import { IconButton } from "./ui/icon-button";
 
@@ -141,7 +142,6 @@ export const Composer = memo(function Composer({
 	canShell = false,
 	agentLabel = "omp",
 }: Props): ReactNode {
-	const [error, setError] = useState<string | null>(null);
 	const [selected, setSelected] = useState(0);
 	/** Moved through the menu with the arrows since the draft last changed. */
 	const [navigated, setNavigated] = useState(false);
@@ -253,7 +253,6 @@ export const Composer = memo(function Composer({
 
 	/** Images become `[Image #N]` markers, other files `[File #N, name]` markers of their text. */
 	const addFiles = async (files: readonly File[]): Promise<void> => {
-		setError(null);
 		try {
 			const read = await Promise.all(files.filter(f => IMAGE_TYPES.includes(f.type)).map(readImage));
 			if (read.length > 0) {
@@ -275,7 +274,7 @@ export const Composer = memo(function Composer({
 				insertMarker(n => fileMarker(n, file.name), wrapAttachment(text, file.name));
 			}
 		} catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
+			toasts.error(e instanceof Error ? e.message : String(e));
 		}
 	};
 
@@ -323,12 +322,11 @@ export const Composer = memo(function Composer({
 		const body = composed.message.trim();
 		const images = body.startsWith("/") || (canShell && body.startsWith("!")) ? [] : composed.images;
 		if ((!body && images.length === 0) || disabled || sendingRef.current) return;
-		setError(null);
 		sendingRef.current = true;
 		setSending(true);
 		try {
 			const ack = await deliver(body, images.length > 0 ? images : undefined);
-			if (!ack.ok) return setError(ack.error ?? "send failed");
+			if (!ack.ok) return toasts.error(ack.error ?? "send failed");
 			change("", NO_ATTACHMENTS);
 		} finally {
 			sendingRef.current = false;
@@ -448,11 +446,6 @@ export const Composer = memo(function Composer({
 
 	return (
 		<div className="composer">
-			{error && (
-				<div className="form-error" role="alert">
-					{error}
-				</div>
-			)}
 			{menuOpen && (
 				<ul
 					id={slashMenuId}

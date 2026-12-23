@@ -9,6 +9,7 @@ import type { Selection } from "../src/lib/environment";
 import type { TerminalRef } from "../src/lib/route";
 import type { TerminalTab } from "../src/lib/terminal";
 import { KEY_BAR } from "../src/lib/terminal-input";
+import { toasts } from "../src/lib/toasts";
 import {
 	type AuthRequest,
 	type AuthViewState,
@@ -136,7 +137,7 @@ describe("TerminalTabs", () => {
 		const { view } = await mountTabs([tab("a")], { kill: "no such terminal" });
 		await view.click("[data-role=term-kill]");
 		await view.click("[data-role=term-confirm-yes]");
-		expect(view.query("[data-role=term-error]")?.textContent).toBe("no such terminal");
+		expect(toasts.getSnapshot().at(-1)?.message).toBe("no such terminal");
 		await view.unmount();
 	});
 
@@ -144,7 +145,7 @@ describe("TerminalTabs", () => {
 		const { view, calls } = await mountTabs([tab("a")], { create: "too many terminals" });
 		await view.click("[data-role=term-new]");
 		expect(calls.created).toBe(1);
-		expect(view.query("[data-role=term-error]")?.textContent).toBe("too many terminals");
+		expect(toasts.getSnapshot().at(-1)?.message).toBe("too many terminals");
 		await view.unmount();
 
 		const blocked = await mountTabs([tab("a")], { newBlocked: "Pick a worktree." });
@@ -292,7 +293,7 @@ describe("TerminalNav", () => {
 			{ t: "term.open", cwd: "/work/app" },
 		]);
 		expect(refreshed).toBe(1);
-		expect(view.query("[data-role=term-error]")).toBeNull();
+		expect(toasts.getSnapshot().some(t => t.message.startsWith("cwd does not exist"))).toBe(false);
 		await view.unmount();
 	});
 
@@ -314,8 +315,7 @@ describe("TerminalNav", () => {
 		const second = await refusing.mount();
 		await second.until(() => !second.query("[data-role=term-new]")!.hasAttribute("disabled"));
 		await second.click("[data-role=term-new]");
-		await second.until(() => second.query("[data-role=term-error]") !== null);
-		expect(second.query("[data-role=term-error]")?.textContent).toBe("terminal limit reached (8)");
+		await second.until(() => toasts.getSnapshot().some(t => t.message === "terminal limit reached (8)"));
 		expect(refusing.opened).toEqual([]);
 		await second.unmount();
 	});

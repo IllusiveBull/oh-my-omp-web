@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 import { basename, displayPath, type Selection } from "../../lib/environment";
 import type { TerminalRef } from "../../lib/route";
 import { disabledMessage, openTerminal, tabsOf, terminalFallbackCwds, terminalTarget } from "../../lib/terminal";
+import { toasts } from "../../lib/toasts";
 import type { TerminalClient } from "../../store/terminal-client";
 
 interface NavProps {
@@ -56,13 +57,11 @@ export function TerminalNav({
 }: NavProps): ReactNode {
 	const state = useSyncExternalStore(terminals.subscribe, terminals.getSnapshot);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 	const machineId = machine?.id ?? null;
 	useEffect(() => {
 		if (machineId === null) return;
 		return terminals.watch(machineId);
 	}, [terminals, machineId]);
-	useEffect(() => setError(null), [machineId]);
 
 	if (!machine) return null;
 	const view = state.machines[machine.id];
@@ -75,13 +74,12 @@ export function TerminalNav({
 	const create = async (): Promise<void> => {
 		if (!target.ok) return;
 		setBusy(true);
-		setError(null);
 		const result = await openTerminal(terminals, machine.id, target.cwd, {
 			fallbacks: fallbackCwds ?? terminalFallbackCwds(machine, selection, target.cwd),
 			onMissingCwd,
 		});
 		setBusy(false);
-		if (!result.ok) setError(result.code === "terminal_disabled" ? disabledMessage(machine.name) : result.error);
+		if (!result.ok) toasts.error(result.code === "terminal_disabled" ? disabledMessage(machine.name) : result.error);
 		else onOpen({ machine: machine.id, id: result.terminal.id });
 	};
 
@@ -112,11 +110,6 @@ export function TerminalNav({
 				</div>
 			)}
 			{!disabled && blocked !== null && tabs.length === 0 && <div className="term-nav-hint">{blocked}</div>}
-			{error && (
-				<div className="form-error" role="alert" data-role="term-error">
-					{error}
-				</div>
-			)}
 			{tabs.length > 0 && (
 				<ul className="term-nav-list">
 					{tabs.map(tab => {

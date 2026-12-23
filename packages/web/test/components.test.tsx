@@ -598,6 +598,8 @@ describe("SessionList: New session", () => {
 		expect(view.query(".form-error")?.textContent).toContain("omp is not installed");
 		expect(r.selected).toEqual([]);
 		expect(button(view).hasAttribute("disabled")).toBe(false); // can retry
+		await view.click(".form-error button[aria-label=Dismiss]");
+		expect(view.query(".form-error")).toBeNull();
 		await view.unmount();
 	});
 
