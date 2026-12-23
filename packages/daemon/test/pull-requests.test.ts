@@ -140,6 +140,32 @@ describe("reading pull requests", () => {
 		expect(await checksOf([failed, { ...passed, event: "pull_request" }])).toEqual(["failing", ["CI / a"]]);
 	});
 
+	test("a check GitHub lists as null counts through GitHub's own summary", async () => {
+		const withNull = async (state: string, checks: Check[]) => {
+			const data = node(checks);
+			const rollup = data.pullRequest.commits.nodes[0]!.commit.statusCheckRollup!;
+			rollup.state = state;
+			(rollup.contexts.nodes as unknown[]).push(null);
+			const [report] = await readOnce(async () => answer({ p0: data }), [URL_1]);
+			return report && "status" in report ? [report.status.checks, report.status.failed] : report;
+		};
+		const passed = { name: "a", conclusion: "SUCCESS" };
+		expect(await withNull("SUCCESS", [passed])).toEqual(["passing", []]);
+		expect(await withNull("SUCCESS", [])).toEqual(["passing", []]);
+		expect(await withNull("PENDING", [passed])).toEqual(["pending", []]);
+		expect(await withNull("FAILURE", [passed])).toEqual(["failing", []]);
+		expect(await withNull("FAILURE", [{ name: "b", conclusion: "FAILURE" }])).toEqual(["failing", ["CI / b"]]);
+	});
+
+	test("an answer of an unexpected shape is an error of that pull request only", async () => {
+		const reports = await readOnce(
+			async () => answer({ p0: node([], { commits: null }), p1: node([]) }),
+			[URL_1, URL_2],
+		);
+		expect(reports[0]).toMatchObject({ url: URL_1, error: expect.stringContaining("cannot read GitHub's answer") });
+		expect(reports[1]).toMatchObject({ url: URL_2, status: { state: "open" } });
+	});
+
 	test("one unreadable pull request does not hide the others of its request", async () => {
 		const calls: (readonly string[])[] = [];
 		const reports = await readOnce(
