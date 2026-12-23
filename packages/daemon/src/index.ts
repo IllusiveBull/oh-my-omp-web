@@ -15,6 +15,7 @@ import { GatewayStore } from "./db";
 import { HandoffService } from "./handoff-service";
 import { readAccountHashes } from "./cache-facts";
 import { EnvBroker, linkProtection } from "./env-broker";
+import { OpenSessions } from "./open-sessions";
 import { FileOwnedSessions } from "./owned";
 import { removeMachineReplicas } from "./replica-gateway";
 import { EnvDialer } from "./env-dialer";
@@ -53,6 +54,9 @@ interface TerminalWiring {
 
 /** How often the session store and lease state are rescanned while a browser is connected. */
 const SESSION_SCAN_INTERVAL_MS = 4_000;
+
+/** How long reopening the last run's sessions waits for the credential broker before trying without it. */
+const REOPEN_BROKER_WAIT_MS = 60_000;
 
 /**
  * Timing knobs for the browser smoke only (undocumented outside it): how often an environment probes its broker and how long the
@@ -293,6 +297,7 @@ async function run(args: string[]): Promise<void> {
 	}
 	const broker = new EnvBroker({ local: localBroker, intervalMs: testMs("OMP_WEB_BROKER_PROBE_MS") });
 	const antigravityRegistry = new AntigravitySessionRegistry(join(config.stateDir, "antigravity-sessions.json"));
+	const openSessions = new OpenSessions(join(config.stateDir, "open-sessions.json"));
 	const manager = new SessionManager({
 		ompPath: omp.path,
 		antigravity: {
@@ -307,6 +312,7 @@ async function run(args: string[]): Promise<void> {
 		historyMatcher: promptHistoryMatcher(),
 		resolveCwd: projects.resolveCwd.bind(projects),
 		owned: FileOwnedSessions.open(join(config.stateDir, "owned-sessions.json")),
+		open: openSessions,
 		childEnv: () => broker.childEnv(),
 		explainSpawnError: error => broker.explainSpawnError(error),
 	});
@@ -353,6 +359,15 @@ async function run(args: string[]): Promise<void> {
 		config.role === "gateway"
 			? await runGateway(config, { host, base, ompPath: omp.path, terminalWiring })
 			: await runEnv(config, host, base, terminalWiring);
+	void (async () => {
+		const open = openSessions.list();
+		if (open.length === 0) return;
+		// omp reads the broker's address from its environment at startup, and the gateway hands it over only once linked.
+		if ((config.role === "gateway" && config.broker.enabled) || open.some(session => session.broker)) {
+			await broker.whenOk(REOPEN_BROKER_WAIT_MS);
+		}
+		await manager.reopenSessions();
+	})().catch(error => console.warn(`omp-webd: reopening the last run's sessions failed: ${error}`));
 	installShutdown(async () => {
 		await stop();
 		broker.stop();

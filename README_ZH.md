@@ -226,6 +226,8 @@ bun run start
 
 在终端里用 `omp` 开的会话也会显示在这里。终端还占着的会话只能只读查看，空闲的会话确认后可以接管。如果会话的工作目录不在任何已添加的项目内，确认接管时也会将该目录添加为项目。
 
+守护进程停止、崩溃或被强制结束时还开着的会话，会在下次启动时自动重新打开。当时还没回复完的那一轮会中断，会话恢复后处于空闲状态。手动关闭的会话不会恢复，没发过消息的会话不保留，期间被其他 `omp` 进程占用的会话也不会抢回。
+
 从 `omp` 19.5 起，会话占用由共享的 `omp` 守护进程管理，不再使用锁文件。同一台机器上的 Web 服务和终端应使用相同版本的 `omp`，并连接同一个守护进程。请核对 `HOME`、`PI_CONFIG_DIR`、Linux 上的 `XDG_STATE_HOME` 以及自定义的 `OMP_DAEMON_DIR` 或 `OMP_DAEMON_TCP`。升级前先关闭旧会话；离线或连接其他守护进程的会话可能被误判为空闲。
 
 支持长时间推理的模型会在思考菜单中列出 `persistent`。状态栏的角色快捷菜单按当前会话的预设显示。模型角色窗口顶部有预设下拉框：选择预设即切换当前会话；选 `No preset` 退出预设（即 `/modelpreset clear`，同时清除新会话的默认预设）。`Save to <预设>` 和 `Save as preset` 把会话当前的角色和思考级别保存到该预设或新预设。修改角色时，会话在预设上就写入该预设，否则写入全局设置。
@@ -324,7 +326,7 @@ bun run start machine remove <machine-id>
 | 内容 | 路径 | 说明 |
 | --- | --- | --- |
 | 配置和密钥 | `~/.config/omp-web`（Windows：`%APPDATA%\omp-web`） | `config.json`、`token`、`machine-keys.json`、`credential`、`vapid.json`（权限 `600` / 受限 ACL） |
-| 运行状态和数据库 | `~/.local/state/omp-web`（Windows：`%LOCALAPPDATA%\omp-web`） | `gateway.db`、`replicas/<machine-id>/`、`projects.json`、`chats/`、`owned-sessions.json`、`machine-id` |
+| 运行状态和数据库 | `~/.local/state/omp-web`（Windows：`%LOCALAPPDATA%\omp-web`） | `gateway.db`、`replicas/<machine-id>/`、`projects.json`、`chats/`、`owned-sessions.json`、`open-sessions.json`、`machine-id` |
 | Auth Broker 状态 | `<state dir>/auth-broker/.omp/` | `agent.db`、`auth-broker.token`（可以用 `broker.home` 改位置） |
 
 **默认的安全设置：**

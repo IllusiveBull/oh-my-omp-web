@@ -123,6 +123,32 @@ describe("session index folding", () => {
 		expect(byId.get("open")).toBe(T0 + 900_000); // no exit record: the file's mtime
 	});
 
+	test("neither are the records of reopening it, however many restarts and however long the last message", async () => {
+		const record = (n: number) => ({
+			type: "custom",
+			customType: n % 2 === 0 ? "session_activation" : "session_exit",
+			id: `r${n}`,
+			parentId: "a1",
+			timestamp: new Date(T0 + 600_000 + n).toISOString(),
+		});
+		const mtime = new Date(T0 + 900_000);
+		writeSessionFile(dir, {
+			id: "restarted",
+			created: iso(0),
+			entries: [...turns("a", ["q", "a"], T0 + 1000), ...Array.from({ length: 401 }, (_, n) => record(n))],
+			mtime,
+		});
+		writeSessionFile(dir, {
+			id: "long",
+			created: iso(1),
+			entries: [...turns("b", ["q", "a".repeat(100_000)], T0 + 1000), record(0)],
+			mtime,
+		});
+		const byId = new Map((await scanConversations(dir)).map(conv => [conv.id, conv.modifiedAt]));
+		expect(byId.get("restarted")).toBe(T0 + 2000);
+		expect(byId.get("long")).toBe(T0 + 2000);
+	});
+
 	test("content-less stubs are not listed, and a continuation whose parent file is gone stands alone", async () => {
 		writeSessionFile(dir, { id: "EMPTY", created: iso(0), entries: [] });
 		writeSessionFile(dir, {
