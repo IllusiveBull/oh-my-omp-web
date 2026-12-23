@@ -709,9 +709,10 @@ describe("Antigravity ACP RPC end-to-end", () => {
 			// 4. Follow-up queue while working (and queue removal)
 			const resultsBeforeQueue = events.filter(e => e.k === "prompt_result").length;
 			await session.prompt("SLOW_TURN");
-			await session.followUp("discard me");
+			const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
+			await session.followUp("discard me", [image]);
 			await session.followUp("queued follow-up");
-			expect(await session.removeQueued("discard me", "followUp")).toBe(true);
+			expect(await session.removeQueued("discard me", "followUp")).toEqual({ removed: true, images: [image] });
 			await new Promise<void>(resolve => {
 				const check = setInterval(() => {
 					if (events.filter(e => e.k === "prompt_result").length >= resultsBeforeQueue + 2) {

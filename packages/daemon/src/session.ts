@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import type { RpcRemoveQueuedMessageResult, RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type {
 	CredentialPinEntry,
 	ModelPresetEntry,
@@ -459,9 +459,9 @@ export class HostedSession implements SessionHandle {
 		this.#prompted = true;
 	}
 
-	async removeQueued(message: string, queue: "steering" | "followUp"): Promise<boolean> {
+	async removeQueued(message: string, queue: "steering" | "followUp"): Promise<RpcRemoveQueuedMessageResult> {
 		this.#assertOpen();
-		return (await this.#source.removeQueuedMessage(message, queue)).removed;
+		return this.#source.removeQueuedMessage(message, queue);
 	}
 
 	/** omp's `/context` report, for the client that asked only. */

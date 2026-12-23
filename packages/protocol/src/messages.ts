@@ -298,6 +298,16 @@ export interface TodoPhaseWire {
 	tasks: { content: string; status: TodoStatus }[];
 }
 
+/** What `queue.remove` acks with. */
+export interface QueueRemoveResult {
+	/** False when the message was no longer pending (already sent, or removed before). */
+	removed: boolean;
+	/** The removed message's images, for putting it back into the composer: the N-th is the text's `[Image #N]`. */
+	images?: ImageWire[];
+	/** The message was removed, but its images were too large to return. */
+	imagesDropped?: true;
+}
+
 /** The steering / follow-up queue as omp reports it (`queue_update`, `get_state.queuedMessages`). */
 export interface QueueWire {
 	steering: string[];
@@ -855,7 +865,7 @@ export type ClientMessage =
 	| { t: "steer"; reqId: string; sessionId: string; message: string; images?: ImageWire[] }
 	/** Queue a message for after the running turn. */
 	| { t: "follow_up"; reqId: string; sessionId: string; message: string; images?: ImageWire[] }
-	/** Withdraws a still-pending queued message (the text shown in the queue). Acks `{ removed }`. */
+	/** Withdraws a still-pending queued message (the text shown in the queue). Acks a {@link QueueRemoveResult}. */
 	| { t: "queue.remove"; reqId: string; sessionId: string; message: string; queue: "steering" | "followUp" }
 	| { t: "abort"; reqId: string; sessionId: string }
 	| { t: "ui.response"; reqId: string; sessionId: string; requestId: string; response: UiResponseBody }

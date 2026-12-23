@@ -973,7 +973,7 @@ describe("HostedSession controls", () => {
 		await session.compact("keep the API notes");
 		await session.compact();
 		await session.followUp("later");
-		expect(await session.removeQueued("later", "followUp")).toBe(true);
+		expect(await session.removeQueued("later", "followUp")).toEqual({ removed: true });
 		expect([source.compactions, source.followUps, source.removed]).toEqual([
 			["keep the API notes", undefined],
 			["later"],

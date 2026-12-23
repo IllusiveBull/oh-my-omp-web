@@ -8,6 +8,7 @@ import {
 	type ImageWire,
 	type OmpUsageAck,
 	type ProjectInfo,
+	type QueueRemoveResult,
 	type SequencedEvent,
 	type SessionSearchAck,
 	isTerminalOneway,
@@ -370,8 +371,18 @@ export class EnvClient {
 			case "follow_up":
 				await this.#session(msg.sessionId).followUp(msg.message, imagesOf(msg.images));
 				return undefined;
-			case "queue.remove":
-				return { removed: await this.#session(msg.sessionId).removeQueued(msg.message, msg.queue) };
+			case "queue.remove": {
+				const { images, ...result } = await this.#session(msg.sessionId).removeQueued(msg.message, msg.queue);
+				return {
+					...result,
+					...(images && {
+						images: images.map(({ data, mimeType }) => ({
+							data,
+							mimeType: mimeType as ImageWire["mimeType"],
+						})),
+					}),
+				} satisfies QueueRemoveResult;
+			}
 			case "abort":
 				await this.#session(msg.sessionId).abort();
 				return undefined;

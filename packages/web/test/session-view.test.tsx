@@ -248,6 +248,56 @@ test("composer text survives leaving the view, stays session-local, and clears o
 	await view.unmount();
 });
 
+test("a queued message goes back into the composer after what is typed there, unless it was already sent", async () => {
+	class QueueClient extends DaemonClient {
+		removed = true;
+		override request(_machine: string, request: ClientRequest): Promise<Ack> {
+			return Promise.resolve(
+				request.t === "queue.remove"
+					? { t: "ack", reqId: "", ok: true, data: { removed: this.removed } }
+					: { t: "ack", reqId: "", ok: false, error: "not in this test" },
+			);
+		}
+	}
+	const client = new QueueClient("ws://x/ws");
+	const store = client.store("m1", "a");
+	const status = {
+		cwd: "/w",
+		todos: [],
+		queue: { steering: ["sent", "fix it"], followUp: [], liveSteered: 1 },
+	} as unknown as SessionStatus;
+	store.applySnapshot(1, "e", emptySnapshot({ working: true, status }));
+	store.setDraft("typed");
+	const view = await dom.mount(
+		<SessionView
+			client={client}
+			machine="m1"
+			machineInfo={machineSummary({ id: "m1" })}
+			sessionId="a"
+			info={gatewaySession({ id: "a", access: "hosted" })}
+			onOpen={() => {}}
+			onShowList={() => {}}
+			dockSlot={null}
+			toolbar={() => null}
+			machineSessions={[]}
+			onRelocate={() => {}}
+			handoffs={[]}
+			onSwitch={() => {}}
+			onOpenHandoff={() => {}}
+			onNewSession={async () => null}
+			onShowDock={() => {}}
+			onOpenAccounts={() => {}}
+		/>,
+	);
+	client.removed = false;
+	await view.click(".queue-edit");
+	expect(view.query("textarea[name=message]")?.value).toBe("typed");
+	client.removed = true;
+	await view.click(".queue-edit");
+	expect(view.query("textarea[name=message]")?.value).toBe("typed\nfix it");
+	await view.unmount();
+});
+
 describe("omp's terminal-only builtins run as omp-web's own actions", () => {
 	const COMMAND_REQUESTS: Record<string, true> = {
 		"session.fork": true,
