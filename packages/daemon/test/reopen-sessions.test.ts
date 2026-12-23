@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { PermissionMode } from "@omp-web/protocol";
 import { SessionManager, type SessionSpec } from "../src/manager";
 import { OpenSessions } from "../src/open-sessions";
@@ -185,6 +186,135 @@ describe("sessions open when the daemon stopped", () => {
 		expect(recorded()).toEqual([]);
 		manager.release("op");
 		expect(recorded()).toEqual(["A"]);
+	});
+
+	describe("with a run in progress", () => {
+		const RUNNING = { type: "agent_start" } as AgentSessionEvent;
+		const ENDED = { type: "agent_end", messages: [] } as unknown as AgentSessionEvent;
+
+		class ResumableSource extends FakeSource {
+			resumes = 0;
+			failure: Error | undefined;
+			async resume(): Promise<void> {
+				this.resumes++;
+				if (this.failure) throw this.failure;
+				this.start();
+			}
+			start(): void {
+				this.state.isStreaming = true;
+				this.emit(RUNNING);
+			}
+			end(): void {
+				this.state.isStreaming = false;
+				this.emit(ENDED);
+			}
+			/** Like omp told to stop: the run ends before the process does. */
+			override async stop(): Promise<void> {
+				if (this.state.isStreaming) this.end();
+				await super.stop();
+			}
+		}
+
+		/** A daemon run with session A; its source, once hosted. */
+		function runA(prepare: (source: ResumableSource) => void = () => {}) {
+			const started: ResumableSource[] = [];
+			const manager = new SessionManager({
+				ompPath: "unused",
+				sessionDir,
+				resolveCwd: async cwd => cwd,
+				open: new OpenSessions(file),
+				probeLeases: async () => ({ held: new Set(), unknown: new Set() }),
+				createSource: async spec => {
+					const source = new ResumableSource([], "A");
+					source.state.sessionFile = spec.resume;
+					prepare(source);
+					started.push(source);
+					return source;
+				},
+			});
+			managers.push(manager);
+			return { manager, source: () => started[0]! };
+		}
+		const record = () => new OpenSessions(file).list()[0];
+
+		test.each(["shutdown", "kill"])("continue it after a %s", async how => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			if (how === "shutdown") await first.manager.closeAll();
+			const second = runA();
+			await second.manager.reopenSessions();
+			expect(second.source().resumes).toBe(1);
+			expect(second.manager.get("A").info.phase).toBe("working");
+		});
+
+		test("do not continue one that had ended", async () => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			first.source().end();
+			const second = runA();
+			await second.manager.reopenSessions();
+			expect(second.source().resumes).toBe(0);
+		});
+
+		test("do not interrupt a run omp started by itself", async () => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			const second = runA(source => (source.state.isStreaming = true));
+			await second.manager.reopenSessions();
+			expect(second.source().resumes).toBe(0);
+		});
+
+		test("stop continuing one that was cut off again at once, but not one that had gone on for a while", async () => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			await runA().manager.reopenSessions();
+			const { continuedAt, ...rest } = record()!;
+			expect(rest).toMatchObject({ id: "A", running: true });
+
+			const third = runA();
+			await third.manager.reopenSessions();
+			expect(third.source().resumes).toBe(0);
+			expect(record()!.running).toBeUndefined();
+			expect(third.manager.get("A").info.phase).toBe("idle");
+
+			new OpenSessions(file).set({ ...rest, continuedAt: continuedAt! - 60_000 });
+			const fourth = runA();
+			await fourth.manager.reopenSessions();
+			expect(fourth.source().resumes).toBe(1);
+		});
+
+		test("continue one the user started after a continued run had ended", async () => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			const second = runA();
+			await second.manager.reopenSessions();
+			second.source().end();
+			second.source().start();
+			const third = runA();
+			await third.manager.reopenSessions();
+			expect(third.source().resumes).toBe(1);
+		});
+
+		test("say so in the session when it cannot be continued", async () => {
+			seed("A");
+			const first = runA();
+			await first.manager.resume("A", true);
+			first.source().start();
+			const second = runA(source => (source.failure = new Error("no credentials")));
+			await second.manager.reopenSessions();
+			const { result } = second.manager.get("A").subscribe(() => {}, 0, undefined);
+			expect(JSON.stringify(result)).toContain("could not be continued: no credentials");
+		});
 	});
 
 	test("of Antigravity keep the approval policy they were switched to", async () => {

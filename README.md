@@ -226,7 +226,7 @@ bun run start
 
 Sessions you start in the terminal (`omp`) show up here too. While a terminal session holds its lease, it opens read-only. You can take over an idle session after confirmation. If its working directory is outside all projects, confirming also registers that directory as a project.
 
-Sessions that are open when the daemon stops, crashes or is killed are reopened when it starts again. A reply that was still running is cut off, and the session comes back idle. Sessions you closed stay closed, a session without any message is not kept, and one another `omp` process has taken over meanwhile is left to it.
+Sessions that are open when the daemon stops, crashes or is killed are reopened when it starts again. A run that was still going is continued: a prompt without any answer yet runs again, otherwise the agent is told to pick up where it stopped. A command that was cut off may run a second time, and sub-agents do not go on by themselves. A run that is cut off again within a minute of being continued is left idle. Sessions you closed stay closed, a new session that has no reply yet is not kept (`omp` saves it with the first one), and one another `omp` process has taken over meanwhile is left to it.
 
 Since `omp` 19.5, session ownership depends on the shared `omp` daemon, not lock files. Use the same `omp` version and daemon endpoint for the Web service and terminal on each machine. Check `HOME`, `PI_CONFIG_DIR`, Linux `XDG_STATE_HOME` and any `OMP_DAEMON_DIR` or `OMP_DAEMON_TCP` overrides. Close old sessions before upgrading: offline processes or processes using a different daemon may appear idle.
 

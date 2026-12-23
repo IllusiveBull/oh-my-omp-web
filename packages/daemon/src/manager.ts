@@ -75,6 +75,12 @@ export interface SessionSpec {
 /** How many omp processes {@link SessionManager.reopenSessions} starts at a time. */
 const REOPEN_CONCURRENCY = 3;
 
+/**
+ * A continued run cut off again within this time is not continued once more: it may be what takes the daemon down (a
+ * crash, or a run that restarts the daemon), and would do so forever.
+ */
+const CONTINUE_AGAIN_AFTER_MS = 60_000;
+
 /** Ids other than `info.id` that name a hosted session's conversation. */
 function aliasesOf(info: SessionInfo, conversation: Conversation | undefined): string[] {
 	const ids = new Set([info.sessionId, ...(conversation?.memberIds ?? [])]);
@@ -159,6 +165,8 @@ export class SessionManager {
 	readonly #open: OpenSessions;
 	/** Stored conversations being hosted right now, by conversation id: a second request joins instead of starting a second omp. */
 	readonly #reopening = new Map<string, Promise<HostedSession>>();
+	/** When {@link reopenSessions} last continued a session's run, by session id. */
+	readonly #continuedAt = new Map<string, number>();
 	#closing = false;
 	/** Session ids an environment switch is working on, by operation id: clients may not drive them meanwhile. */
 	readonly #reserved = new Map<string, Set<string>>();
@@ -625,8 +633,8 @@ export class SessionManager {
 	}
 
 	/**
-	 * Hosts the sessions again that were open when the previous run ended, however it ended. A run that was in progress
-	 * is not continued: the session comes back idle. One that fails to start stays recorded for the next restart.
+	 * Hosts the sessions again that were open when the previous daemon ended, however it ended, and continues the runs
+	 * that were in progress. A session that fails to start stays recorded for the next restart.
 	 * `leaseWaitMs`: how long to wait for the previous run's omp to let go of a session; whoever holds it after that is
 	 * somebody else, and the session is left to them.
 	 */
@@ -650,17 +658,18 @@ export class SessionManager {
 
 	async #reopenRecorded(recorded: OpenSession, deadline: number, pollMs: number): Promise<void> {
 		// Gone from the record: resumed under its new id, or deleted, by a client meanwhile.
-		while (!this.#closing && this.#open.has(recorded.id)) {
+		while (!this.#closing && this.#open.get(recorded.id)) {
 			const conversation = this.#conversationOf(recorded.sessionId) ?? this.#conversationOf(recorded.id);
 			if (this.#hostedFor(recorded.id, conversation)) return;
 			// A session that never got a message has no file: nothing to reopen.
 			if (!conversation) return this.#open.delete(recorded.id);
 			if (conversation.backend === "antigravity" || !(await this.leaseHeld(conversation.memberIds))) {
 				// The probe took a moment: a client may have resumed or deleted the session.
-				if (this.#closing || !this.#open.has(recorded.id)) return;
+				if (this.#closing || !this.#open.get(recorded.id)) return;
 				if (this.#hostedFor(recorded.id, conversation)) return;
 				const session = await this.#reopen(conversation, { permissionMode: recorded.permissionMode });
 				if (session.id !== recorded.id) this.#open.delete(recorded.id);
+				if (recorded.running) await this.#continueRun(session, recorded.continuedAt);
 				return;
 			}
 			if (Date.now() >= deadline) return this.#open.delete(recorded.id);
@@ -668,16 +677,41 @@ export class SessionManager {
 		}
 	}
 
+	async #continueRun(session: HostedSession, continuedAt: number | undefined): Promise<void> {
+		const now = Date.now();
+		if (continuedAt !== undefined && now - continuedAt < CONTINUE_AGAIN_AFTER_MS) {
+			session.warn(
+				"The daemon stopped again right after this run was continued, so it was not continued a second time. Send a message to go on.",
+			);
+			return;
+		}
+		this.#continuedAt.set(session.id, now);
+		try {
+			await session.continueRun();
+		} catch (error) {
+			if (this.#closing) return;
+			const reason = error instanceof Error ? error.message : String(error);
+			session.warn(`The run the daemon's restart cut off could not be continued: ${reason}`);
+		}
+	}
+
 	/** Records a session, once hosted, for the next run. One an environment switch works on is not: the switch settles it. */
 	#remember(session: HostedSession): void {
-		if (this.#hosted.get(session.id) !== session) return;
+		// Shutting down ends the runs: what was running before that is what counts.
+		if (this.#closing || this.#hosted.get(session.id) !== session) return;
 		if (this.isReserved(session.id) !== undefined) return this.#open.delete(session.id);
 		const { permissionMode } = session;
+		const running = session.info.phase === "working";
+		// The continued run ended: the next one is the user's.
+		if (!running && this.#open.get(session.id)?.running) this.#continuedAt.delete(session.id);
+		const continuedAt = this.#continuedAt.get(session.id);
 		this.#open.set({
 			id: session.id,
 			sessionId: session.info.sessionId,
 			...(permissionMode ? { permissionMode } : {}),
 			...(Object.keys(this.options.childEnv?.() ?? {}).length > 0 ? { broker: true } : {}),
+			...(running ? { running } : {}),
+			...(running && continuedAt !== undefined ? { continuedAt } : {}),
 		});
 	}
 
@@ -1039,9 +1073,17 @@ export class SessionManager {
 		this.#replaced([...ids]);
 	}
 
+	/**
+	 * Freezes the record of open sessions and running runs, and hosts nothing more. Called as soon as the daemon is told
+	 * to stop: a Ctrl-C reaches the omp processes too, and the runs it ends there must still count as cut off.
+	 */
+	beginShutdown(): void {
+		this.#closing = true;
+	}
+
 	/** Stops every hosted session at daemon shutdown; they stay recorded as open, for the next run to host again. */
 	async closeAll(): Promise<void> {
-		this.#closing = true;
+		this.beginShutdown();
 		if (this.#poll) clearInterval(this.#poll);
 		this.#poll = null;
 		await Promise.all([...this.#hosted.values()].map(s => s.close().catch(() => {})));
@@ -1054,5 +1096,6 @@ export class SessionManager {
 		if (creationId !== undefined) this.#creating.delete(creationId);
 		this.#hosted.delete(id);
 		this.#open.delete(id);
+		this.#continuedAt.delete(id);
 	}
 }

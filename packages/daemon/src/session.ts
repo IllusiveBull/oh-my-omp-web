@@ -401,6 +401,21 @@ export class HostedSession implements SessionHandle {
 		this.#prompted = true;
 	}
 
+	/** Goes on with the run the session's previous process was cut off in. */
+	async continueRun(): Promise<void> {
+		this.#assertOpen();
+		// omp may have started by itself (an active goal), and its `resume` would interrupt that.
+		if ((await this.#source.getState()).isStreaming) return;
+		if (this.#source.resume) await this.#source.resume();
+		else await this.#source.prompt("Continue where you left off.");
+		this.#prompted = true;
+	}
+
+	/** Shows the session's viewers a warning that is not omp's own. */
+	warn(message: string): void {
+		this.#emit({ k: "notify", level: "warning", message });
+	}
+
 	/** Stopping a run also pauses the loop (as Esc does in omp's terminal UI): the next prompt sent resumes it. */
 	async abort(): Promise<void> {
 		this.#assertOpen();

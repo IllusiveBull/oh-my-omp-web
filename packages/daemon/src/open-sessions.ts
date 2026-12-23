@@ -12,6 +12,10 @@ export interface OpenSession {
 	permissionMode?: PermissionMode;
 	/** This machine used a credential broker: omp must not be started again before the broker answers. */
 	broker?: true;
+	/** A run was in progress: it is continued once the session is hosted again. */
+	running?: true;
+	/** When that run was itself continued after a restart (ms); absent when a client started it. */
+	continuedAt?: number;
 }
 
 function isOpenSession(value: unknown): value is OpenSession {
@@ -49,19 +53,12 @@ export class OpenSessions {
 		return [...this.#sessions.values()];
 	}
 
-	has(id: string): boolean {
-		return this.#sessions.has(id);
+	get(id: string): OpenSession | undefined {
+		return this.#sessions.get(id);
 	}
 
 	set(session: OpenSession): void {
-		const known = this.#sessions.get(session.id);
-		if (
-			known?.sessionId === session.sessionId &&
-			known.permissionMode === session.permissionMode &&
-			known.broker === session.broker
-		) {
-			return;
-		}
+		if (JSON.stringify(this.#sessions.get(session.id)) === JSON.stringify(session)) return;
 		this.#sessions.set(session.id, session);
 		this.#save();
 	}
