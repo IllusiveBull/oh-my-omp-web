@@ -56,7 +56,7 @@ function Device({
 			<span className="notif-label">{device.label}</span>
 			{self && <span className="notif-this">this device</span>}
 			<span className="notif-meta">
-				added <Moment at={device.createdAt} now={now} /> ·{" "}
+				added <Moment at={device.createdAt} now={now} />,{" "}
 				{device.lastDeliveredAt === null ? (
 					"no push yet"
 				) : (

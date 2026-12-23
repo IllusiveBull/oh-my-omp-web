@@ -183,7 +183,7 @@ export function SettingsPanel({ client, machine, sessionId, initialTab, onClose 
 	);
 	const groups = useMemo(
 		() => [
-			...Map.groupBy(shown, s => (query === "" ? (s.group ?? "") : [s.tab, s.group].filter(Boolean).join(" · "))),
+			...Map.groupBy(shown, s => (query === "" ? (s.group ?? "") : [s.tab, s.group].filter(Boolean).join(": "))),
 		],
 		[shown, query],
 	);

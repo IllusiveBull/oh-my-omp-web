@@ -445,8 +445,8 @@ describe("AccountsPanel: usage", () => {
 		expect(bars[1]!.getAttribute("data-status")).toBe("warning");
 		expect(bars[0]!.textContent).toContain("42%");
 		expect(bars[1]!.textContent).toContain("93%");
-		expect(bars[0]!.textContent).not.toContain("5 Hour · 5 Hour"); // the window label is already in the label
-		expect(view.query("[data-account='anthropic#3']")?.textContent).toContain("2 saved resets · 1 usable now");
+		expect(bars[0]!.textContent).not.toContain("5 Hour 5 Hour"); // the window label is already in the label
+		expect(view.query("[data-account='anthropic#3']")?.textContent).toContain("2 saved resets, 1 usable now");
 		// One account per window: pooled capacity would only repeat its bars.
 		expect(view.query("[data-provider='anthropic'] [data-role='capacity']")).toBeNull();
 		expect(view.query("[data-section='accounts'] [data-usage-provider='openai-codex']")?.textContent).toContain(

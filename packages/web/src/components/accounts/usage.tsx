@@ -13,9 +13,9 @@ import { formatCountdown } from "../../lib/time";
 import { providerName, type UsageEntry } from "../../lib/usage";
 import { Moment } from "../moment";
 
-/** "Claude 5 Hour", not "Claude 5 Hour · 5 Hour": the window label only when the label does not already say it. */
+/** "Claude 5 Hour", not "Claude 5 Hour 5 Hour": the window label only when the label does not already say it. */
 export function limitLabel(label: string, windowLabel: string | undefined): string {
-	return windowLabel && !label.toLowerCase().includes(windowLabel.toLowerCase()) ? `${label} · ${windowLabel}` : label;
+	return windowLabel && !label.toLowerCase().includes(windowLabel.toLowerCase()) ? `${label} ${windowLabel}` : label;
 }
 
 /** One report's limits as bars; the rows share columns so labels, bars, percentages and resets line up. */
@@ -47,7 +47,7 @@ export function LimitBars({ report, now }: { report: UsageReportWire; now: numbe
 						{limit.used !== undefined && limit.limit !== undefined && limit.unit !== "percent" && (
 							<span className="faint">
 								{limit.used.toLocaleString()} / {limit.limit.toLocaleString()} {limit.unit}
-								{" · "}
+								{", "}
 							</span>
 						)}
 						{limit.usedFraction === undefined ? "?" : percent(limit.usedFraction)}
@@ -60,7 +60,7 @@ export function LimitBars({ report, now }: { report: UsageReportWire; now: numbe
 						)}
 					</span>
 					{limit.notes && limit.notes.length > 0 && (
-						<span className="acct-limit-notes">{limit.notes.join(" · ")}</span>
+						<span className="acct-limit-notes">{limit.notes.join("; ")}</span>
 					)}
 				</li>
 			))}
@@ -131,8 +131,7 @@ export function UsageSection({ usage, children, now, onRefresh }: Props): ReactN
 						updated <Moment at={usage.fetchedAt} now={now} />
 						{usage.generatedAt !== null && usage.generatedAt !== usage.fetchedAt && (
 							<>
-								{" "}
-								· broker data from <Moment at={usage.generatedAt} now={now} />
+								, broker data from <Moment at={usage.generatedAt} now={now} />
 							</>
 						)}
 					</span>
@@ -156,7 +155,7 @@ export function UsageSection({ usage, children, now, onRefresh }: Props): ReactN
 	);
 }
 
-/** A report's saved resets, led by a sparkle icon: "2 saved resets · 1 usable now · soonest expires in 3d 4h"; nothing when it has none. */
+/** A report's saved resets, led by a sparkle icon: "2 saved resets, 1 usable now, soonest expires in 3d 4h"; nothing when it has none. */
 export function SavedResets({
 	report,
 	now,
@@ -176,12 +175,11 @@ export function SavedResets({
 			<Sparkles size={12} className="acct-inline-icon" aria-hidden="true" /> {reset.availableCount} saved reset
 			{reset.availableCount === 1 ? "" : "s"}
 			{reset.redeemableCount !== undefined && reset.redeemableCount !== reset.availableCount
-				? ` · ${reset.redeemableCount} usable now`
+				? `, ${reset.redeemableCount} usable now`
 				: ""}
 			{expiry !== undefined && (
 				<>
-					{" "}
-					· {expiry > now ? "soonest expires " : "expired "}
+					, {expiry > now ? "soonest expires " : "expired "}
 					<Moment at={expiry} now={now} precise /> ({new Date(expiry).toISOString().slice(0, 10)})
 				</>
 			)}

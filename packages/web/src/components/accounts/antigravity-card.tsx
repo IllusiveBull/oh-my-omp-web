@@ -24,12 +24,12 @@ interface MachineAuthState {
 	notice: { ok: boolean; text: string } | null;
 }
 
-/** "Signed in · me@example.com", "Not signed in": a sign-in state as a chip. */
+/** "Signed in: me@example.com", "Not signed in": a sign-in state as a chip. */
 export function SignInChip({ signIn, identity }: { signIn: SignIn; identity?: string | null }): ReactNode {
 	return (
 		<span className={`acct-chip acct-chip--${signIn.tone}`} data-role="agy-sign-in" data-tone={signIn.tone}>
 			{signIn.label}
-			{identity ? ` · ${identity}` : ""}
+			{identity ? `: ${identity}` : ""}
 		</span>
 	);
 }

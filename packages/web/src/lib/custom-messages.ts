@@ -169,7 +169,7 @@ function ircCard(entry: CustomEntry): CustomEntry | null {
 		details.progress === true ? "progress" : undefined,
 		str("replyTo") ? "reply" : undefined,
 	].filter(Boolean);
-	return { ...entry, customType: [title, ...meta].join(" · "), content: body };
+	return { ...entry, customType: meta.length > 0 ? `${title} (${meta.join(", ")})` : title, content: body };
 }
 
 const IRC_KINDS: Record<string, "incoming" | "autoreply" | "relay" | "workpool"> = {
@@ -221,7 +221,7 @@ function asyncNotify(
 	const body = reports
 		.map(report => {
 			const name = report.id.replace(/[\\`*_[\]<>]/g, "\\$&");
-			const head = [`**${name}**`, report.type, report.running ? "running" : "ended"].join(" · ");
+			const head = `**${name}** ${[report.type, report.running ? "running" : "ended"].join(", ")}`;
 			const command = report.type === "job" ? notifyCommand(text, report.id) : undefined;
 			const parts = [head];
 			if (command !== undefined) parts.push(inlineCode(command));
@@ -367,7 +367,7 @@ function header(job: JobDetails): string {
 	const mark = job.status === "failed" ? "✗" : job.status === "cancelled" ? "⊘" : "✓";
 	const name = job.type === "task" ? (job.label ?? job.jobId) : job.jobId;
 	const facts = [job.type, typeof job.durationMs === "number" ? formatDuration(job.durationMs) : undefined];
-	const head = [`**${mark} ${name.replace(/[\\`*_[\]<>]/g, "\\$&")}**`, ...facts.filter(Boolean)].join(" · ");
+	const head = `**${mark} ${name.replace(/[\\`*_[\]<>]/g, "\\$&")}** ${facts.filter(Boolean).join(", ")}`;
 	if (job.type === "task" || job.label === undefined || job.label === job.jobId) return head;
 	// A command's first line names it; a multi-line one would break the inline code span.
 	const [first, ...more] = job.label.split("\n");

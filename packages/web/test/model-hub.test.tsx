@@ -287,7 +287,7 @@ describe("ModelHub", () => {
 		const ran: string[] = [];
 		const view = await dom.mount(hub(client, ran, { n: 0 }));
 		await view.until(() => view.queryAll("[data-role]").length === 4);
-		expect(view.query("h2")?.textContent).toBe("Model roles · fast");
+		expect(view.query("h2")?.textContent).toBe("Model roles: fast");
 		await view.click(".model-preset-pick .btn");
 		const presetOptions = () => view.queryAll(".model-preset-pick .chip-option");
 		expect(presetOptions().map(o => o.textContent)).toEqual(["No preset (global roles)", "deep", "fast"]);

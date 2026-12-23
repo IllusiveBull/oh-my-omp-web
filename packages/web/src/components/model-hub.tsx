@@ -501,13 +501,13 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 				onKeyDown={onModalKeyDown}
 			>
 				<div className="handoff-head">
-					<h2>{preset === undefined ? "Global model roles" : `Model roles · ${preset}`}</h2>
+					<h2>{preset === undefined ? "Global model roles" : `Model roles: ${preset}`}</h2>
 					<IconButton icon={X} className="handoff-close" label="Close" onClick={onClose} />
 				</div>
 				<div className="handoff-title">
 					<div>
 						This session: <span className="mono">{model ?? "no model"}</span>
-						{thinkingLevel && <span className="mono"> · think: {thinkingLevel}</span>}
+						{thinkingLevel && <span className="mono">, think: {thinkingLevel}</span>}
 					</div>
 					{roles && (
 						<div className="model-preset" data-testid="model-preset">

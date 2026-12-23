@@ -94,7 +94,7 @@ export function EnvironmentSelector({
 								<span className="machine-name">{m.name}</span>
 								{m.gateway && <span className="machine-tag">gateway</span>}
 								<span className="machine-state">
-									{m.online ? <ActiveDots counts={activeCounts[m.id]} /> : "offline · cached"}
+									{m.online ? <ActiveDots counts={activeCounts[m.id]} /> : "offline, cached"}
 								</span>
 							</button>
 						)}

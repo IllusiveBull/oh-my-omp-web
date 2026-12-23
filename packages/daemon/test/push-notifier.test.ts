@@ -86,7 +86,7 @@ describe("attention", () => {
 			machine: "m1",
 			sessionId: "s1",
 			kind: "turn_end",
-			title: "box · Fix the bug",
+			title: "box: Fix the bug",
 			body: "All tests pass now.",
 			url: "#/m/m1/s/s1",
 		};
@@ -132,7 +132,7 @@ describe("attention", () => {
 			machine: "m 2/x",
 			sessionId: "a b",
 			kind: "input_needed",
-			title: "m 2/x · Fix the bug",
+			title: "m 2/x: Fix the bug",
 			body: "Waiting for your input",
 			url: "#/m/m%202%2Fx/s/a%20b",
 		});

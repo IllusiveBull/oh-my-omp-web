@@ -284,7 +284,7 @@ export function parseAntigravityQuotaSummary(response: unknown, requestedAt: num
 				windowId === "weekly" ? "Weekly" : windowId === "5h" ? "5-hour" : (bucketDisplayName ?? "Quota");
 			// The bucket's description ("You have used some of your weekly limit, it will fully refresh in …") only
 			// restates the bar and its reset, so it is not shown.
-			const limit = makeQuotaLimit(bucketId, `${family} · ${windowLabel}`, remainingFraction, resetTime, {
+			const limit = makeQuotaLimit(bucketId, `${family} ${windowLabel}`, remainingFraction, resetTime, {
 				windowId,
 				windowLabel,
 				durationMs,
@@ -321,7 +321,7 @@ export function parseAntigravityAvailableModelsQuota(response: unknown): UsageLi
 			const windowLabel = suffix === "weekly" ? "Weekly" : "Reported quota";
 			const limit = makeQuotaLimit(
 				`${family.toLowerCase()}-${suffix}`,
-				`${family} · ${windowLabel}`,
+				`${family} ${windowLabel}`,
 				finite(rawQuota.remainingFraction),
 				nonEmpty(rawQuota.resetTime),
 				{

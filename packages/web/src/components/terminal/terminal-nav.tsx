@@ -135,7 +135,7 @@ export function TerminalNav({
 										{tab.purpose === "broker-login" && <span className="term-badge">broker login</span>}
 									</span>
 									<span className="side-sub">
-										{info ? `${displayPath(info.cwd, machine) === "~" ? "~" : basename(info.cwd)} · ` : ""}
+										{info ? `${displayPath(info.cwd, machine) === "~" ? "~" : basename(info.cwd)}, ` : ""}
 										{STATE_LABEL[tab.state]}
 									</span>
 								</button>

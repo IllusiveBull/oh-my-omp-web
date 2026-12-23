@@ -85,7 +85,7 @@ describe("StatusLine", () => {
 			/>,
 		);
 		const text = view.query(".status-line")!.textContent;
-		for (const part of ["Opus 5.5 · high", "~/develop/omp-web", "main *32 ?6", "2.9%/1M", "2m5s"]) {
+		for (const part of ["Opus 5.5 high", "~/develop/omp-web", "main *32 ?6", "2.9%/1M", "2m5s"]) {
 			expect(text).toContain(part);
 		}
 		expect(text).not.toContain("$"); // no spend yet

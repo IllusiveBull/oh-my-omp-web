@@ -99,7 +99,7 @@ export function mcpRows(text: string): PanelRow[] | null {
 		return {
 			key: `${scope}/${name}`,
 			title: name,
-			detail: `${type} · ${where} · ${scope}`,
+			detail: `${type}, ${where} (${scope})`,
 			badge: state,
 			on,
 			actions: [
@@ -143,7 +143,7 @@ export function sshRows(text: string): PanelRow[] | null {
 		return {
 			key: `${scope}/${name}`,
 			title: name,
-			detail: `${user === "-" ? "" : `${user}@`}${host}:${port} · ${scope}`,
+			detail: `${user === "-" ? "" : `${user}@`}${host}:${port} (${scope})`,
 			actions: [
 				{
 					label: "Remove",
@@ -172,7 +172,7 @@ export function pluginRows(text: string): PanelRow[] | null {
 			title: name,
 			detail: [market?.[2] ?? npm?.[2], scope ?? "npm", market?.[4]?.trim().replace(/^\[|\]$/g, "")]
 				.filter(Boolean)
-				.join(" · "),
+				.join(", "),
 			badge: on ? "enabled" : "disabled",
 			on,
 			actions: [
@@ -277,7 +277,7 @@ export function jobRows(text: string): PanelRow[] | null {
 			rows.push({
 				key: id,
 				title: id,
-				detail: `${type} · ${rest}`,
+				detail: `${type}, ${rest}`,
 				badge: status,
 				on: running,
 				actions: running ? [{ label: "Stop", danger: true, run: slash(`/jobs kill ${id}`) }] : [],
@@ -372,7 +372,7 @@ export function resetRows(text: string): PanelRow[] | null {
 		return {
 			key: target,
 			title: label,
-			detail: `${provider} · ${detail}`,
+			detail: `${provider}: ${detail}`,
 			actions:
 				usable > 0
 					? [

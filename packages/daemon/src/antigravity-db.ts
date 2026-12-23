@@ -639,7 +639,7 @@ export function formatAntigravityContextReport(input: AntigravityContextReportIn
 				? `${t.output.toLocaleString("en-US")} output (${t.reasoningTokens.toLocaleString("en-US")} thinking)`
 				: `${t.output.toLocaleString("en-US")} output`;
 		parts.push(outPart);
-		notes.push(`Last turn: ${parts.join(" · ")}`);
+		notes.push(`Last turn: ${parts.join(", ")}`);
 	}
 	if (input.sessionTotals && input.sessionTotals.callCount > 0) {
 		const s = input.sessionTotals;
@@ -648,7 +648,7 @@ export function formatAntigravityContextReport(input: AntigravityContextReportIn
 		if (s.cacheWrite > 0) parts.push(`${s.cacheWrite.toLocaleString("en-US")} cache write`);
 		parts.push(`${s.output.toLocaleString("en-US")} output`);
 		if (s.costUsd !== undefined && s.costUsd > 0) parts.push(`~$${s.costUsd.toFixed(2)}`);
-		notes.push(`Session total (${s.callCount} ${s.callCount === 1 ? "call" : "calls"}): ${parts.join(" · ")}`);
+		notes.push(`Session total (${s.callCount} ${s.callCount === 1 ? "call" : "calls"}): ${parts.join(", ")}`);
 	}
 	if (used !== undefined) {
 		notes.push(

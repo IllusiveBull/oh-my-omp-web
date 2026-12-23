@@ -45,7 +45,7 @@ describe("presentEntries", () => {
 		].join("\n");
 		const { chip, text: body } = shown(custom("async-result", text, { jobs: [job("FpvDrone", "task", 52_100)] }));
 		expect(chip).toBe("background job");
-		expect(body).toBe("**✓ FpvDrone** · task · 52.1s\n\n未实现，等你定控制和镜头方案。\n\n## 需要你决定的两件事");
+		expect(body).toBe("**✓ FpvDrone** task, 52.1s\n\n未实现，等你定控制和镜头方案。\n\n## 需要你决定的两件事");
 	});
 
 	test("several jobs: command jobs as bash tool cards, the rest as one report, in job order", () => {
@@ -115,9 +115,9 @@ describe("presentEntries", () => {
 		expect(report.id).toBe("async-result/2");
 		expect(report.customType).toBe("2 background jobs");
 		const [agent, other] = report.content.split("\n\n---\n\n");
-		expect(agent).toBe("**✓ Scout** · task · 5.0s\n\nFound it.");
+		expect(agent).toBe("**✓ Scout** task, 5.0s\n\nFound it.");
 		// a fence longer than any backtick run in the output
-		expect(other).toBe("**✓ ev\\_1** · eval · 1.0s\n\n`eval`\n\n````text\n3 pass ```\n````");
+		expect(other).toBe("**✓ ev\\_1** eval, 1.0s\n\n`eval`\n\n````text\n3 pass ```\n````");
 	});
 
 	test("output notices: regex and lines as code, so `\\[` and `*` are not read as math or Markdown", () => {
@@ -142,7 +142,7 @@ describe("presentEntries", () => {
 		);
 		expect(shown(service)).toEqual({
 			chip: "service output",
-			text: `**mailbox-watch2** · service · running\n\nmatched \`/${pattern}/\`\n\n\`\`\`text\n${line}\n\`\`\``,
+			text: `**mailbox-watch2** service, running\n\nmatched \`/${pattern}/\`\n\n\`\`\`text\n${line}\n\`\`\``,
 		});
 
 		const command = "tail -f log | grep -E '(a) (b)'\nsecond line";
@@ -157,7 +157,7 @@ describe("presentEntries", () => {
 		);
 		expect(shown(job).text).toBe(
 			[
-				"**bg\\_3** · job · ended",
+				"**bg\\_3** job, ended",
 				"`tail -f log | grep -E '(a) (b)' …`",
 				"matched `/ERR/`",
 				"```text\nERR 1\n```",
@@ -171,7 +171,7 @@ describe("presentEntries", () => {
 		const text =
 			"<system-notice>\nBackground job Town has completed. Resume your work using the result below.\nAll 13 pass.\n</system-notice>";
 		expect(shown(custom("async-result", text, { jobs: [job("Town", "task", 60_000)] })).text).toBe(
-			"**✓ Town** · task · 1m\n\nAll 13 pass.",
+			"**✓ Town** task, 1m\n\nAll 13 pass.",
 		);
 	});
 
@@ -211,17 +211,17 @@ describe("presentEntries", () => {
 			}),
 		);
 		expect(incoming).toEqual({
-			chip: "IRC ← Instances · reply",
+			chip: "IRC ← Instances (reply)",
 			text: "Proposed API: `new GrassInstances(group, material)`. Confirm?",
 		});
 		const relay = shown(
 			custom("irc:relay", "[IRC `A` → `B`]\n\nhello", { from: "A", to: "B", body: "hello", progress: true }),
 		);
-		expect(relay).toEqual({ chip: "IRC A → B · progress", text: "hello" });
+		expect(relay).toEqual({ chip: "IRC A → B (progress)", text: "hello" });
 		const pool = shown(
 			custom("irc:workpool", "[pool p → W1]\n\ngo", { pool: "p", to: "W1", body: "go", mode: "dispatched" }),
 		);
-		expect(pool).toEqual({ chip: "Pool p → W1 · dispatched", text: "go" });
+		expect(pool).toEqual({ chip: "Pool p → W1 (dispatched)", text: "go" });
 	});
 
 	test("thinking text loses the blank lines models end it with; other blocks stay as they are", () => {

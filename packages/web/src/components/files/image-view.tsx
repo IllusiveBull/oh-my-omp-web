@@ -65,7 +65,7 @@ export function ImageView({ api, path, size, mtimeMs, mime }: Props): ReactNode 
 				/>
 			)}
 			<div className="files-image-meta">
-				{dimensions ? `${dimensions.width}×${dimensions.height} · ` : ""}
+				{dimensions ? `${dimensions.width}×${dimensions.height}, ` : ""}
 				{formatSize(size)}
 			</div>
 		</div>

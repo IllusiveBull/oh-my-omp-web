@@ -20,7 +20,7 @@ const payload: PushPayload = {
 	machine: "m1",
 	sessionId: "s1",
 	kind: "turn_end",
-	title: "box · fix the bug",
+	title: "box: fix the bug",
 	body: "Done",
 	url: "#/m/m1/s/s1",
 };

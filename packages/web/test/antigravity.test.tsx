@@ -352,7 +352,7 @@ describe("Antigravity web UI", () => {
 							limits: [
 								{
 									id: "gemini-5h",
-									label: "Gemini · 5-hour",
+									label: "Gemini 5-hour",
 									windowLabel: "5-hour",
 									usedFraction: 0.25,
 									status: "ok",
@@ -360,7 +360,7 @@ describe("Antigravity web UI", () => {
 								},
 								{
 									id: "3p-weekly",
-									label: "Claude & GPT (shared) · Weekly",
+									label: "Claude & GPT (shared) Weekly",
 									windowLabel: "Weekly",
 									usedFraction: 0.85,
 									status: "warning",
@@ -425,7 +425,7 @@ describe("Antigravity web UI", () => {
 			expect(mounted.query('[data-testid="antigravity-auth-card"]')).not.toBeNull();
 			// The sign-in state is visible on the machine's row; the quota lives with the other accounts' usage.
 			expect(mounted.query('[data-testid="antigravity-identity-m1"]')?.textContent).toBe(
-				"Signed in · agy-user@example.com",
+				"Signed in: agy-user@example.com",
 			);
 			expect(mounted.query('[data-testid="antigravity-auth-card"] [data-limit="gemini-5h"]')).toBeNull();
 			expect(mounted.query('[data-section="accounts"] [data-limit="gemini-5h"]')?.textContent).toContain("25%");
@@ -559,7 +559,7 @@ describe("Antigravity web UI", () => {
 							limits: [
 								{
 									id: "gemini-5h",
-									label: "Gemini · 5-hour",
+									label: "Gemini 5-hour",
 									windowId: "5h",
 									windowLabel: "5-hour",
 									usedFraction: 0.2,
@@ -568,7 +568,7 @@ describe("Antigravity web UI", () => {
 								},
 								{
 									id: "gemini-weekly",
-									label: "Gemini · Weekly",
+									label: "Gemini Weekly",
 									windowId: "weekly",
 									windowLabel: "Weekly",
 									usedFraction: 0.35,
@@ -577,7 +577,7 @@ describe("Antigravity web UI", () => {
 								},
 								{
 									id: "3p-5h",
-									label: "Claude & GPT (shared) · 5-hour",
+									label: "Claude & GPT (shared) 5-hour",
 									windowId: "5h",
 									windowLabel: "5-hour",
 									usedFraction: 1,
@@ -586,7 +586,7 @@ describe("Antigravity web UI", () => {
 								},
 								{
 									id: "3p-weekly",
-									label: "Claude & GPT (shared) · Weekly",
+									label: "Claude & GPT (shared) Weekly",
 									windowId: "weekly",
 									windowLabel: "Weekly",
 									usedFraction: 0.95,
@@ -627,10 +627,10 @@ describe("Antigravity web UI", () => {
 			await mounted.until(() => mounted.query('[data-testid="usage-panel"]') !== null);
 			const rows = mounted.queryAll(".usage-limit").map(el => el.textContent ?? "");
 			expect(rows).toHaveLength(4);
-			expect(rows.some(r => r.includes("Gemini · 5-hour") && r.includes("20%"))).toBe(true);
-			expect(rows.some(r => r.includes("Gemini · Weekly") && r.includes("35%"))).toBe(true);
-			expect(rows.some(r => r.includes("Claude & GPT (shared) · 5-hour") && r.includes("100%"))).toBe(true);
-			expect(rows.some(r => r.includes("Claude & GPT (shared) · Weekly") && r.includes("95%"))).toBe(true);
+			expect(rows.some(r => r.includes("Gemini 5-hour") && r.includes("20%"))).toBe(true);
+			expect(rows.some(r => r.includes("Gemini Weekly") && r.includes("35%"))).toBe(true);
+			expect(rows.some(r => r.includes("Claude & GPT (shared) 5-hour") && r.includes("100%"))).toBe(true);
+			expect(rows.some(r => r.includes("Claude & GPT (shared) Weekly") && r.includes("95%"))).toBe(true);
 		} finally {
 			await mounted.unmount();
 		}
