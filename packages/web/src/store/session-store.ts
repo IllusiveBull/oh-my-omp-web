@@ -2,6 +2,7 @@ import {
 	applySessionEvent,
 	emptySessionView,
 	fromSnapshot,
+	type NoticeWire,
 	type ReplicaInfo,
 	type SequencedEvent,
 	type SessionEvent,
@@ -61,6 +62,8 @@ export interface SessionState {
 	replica: ReplicaInfo | null;
 	/** Undismissed attention items, newest last, each identified by the seq of its event. Cleared by a snapshot. */
 	attention: readonly AttentionItem[];
+	/** Notices of `view.notices` this client's user closed (the view is shared by all clients). Cleared by a snapshot. */
+	dismissedNotices: ReadonlySet<NoticeWire>;
 	/** Committed entries before the first of `view.entries` not read yet (a long transcript arrives tail first). */
 	omitted: number;
 	/** A page of earlier entries is being read. */
@@ -68,6 +71,8 @@ export interface SessionState {
 	/** Why the last read of earlier entries failed; cleared by the next attempt. */
 	earlierError: string | null;
 }
+
+const NONE_DISMISSED: ReadonlySet<NoticeWire> = new Set();
 
 /** High-rate events whose publish may wait for the next animation frame; every other event publishes synchronously. */
 function isCoalescable(ev: SessionEvent): boolean {
@@ -114,6 +119,7 @@ export class SessionStore {
 		waiting: null,
 		replica: null,
 		attention: [],
+		dismissedNotices: NONE_DISMISSED,
 		omitted: 0,
 		loadingEarlier: false,
 		earlierError: null,
@@ -182,6 +188,7 @@ export class SessionStore {
 			waiting: this.#state.replica === null ? null : this.#state.waiting,
 			replica: this.#state.replica,
 			attention: [],
+			dismissedNotices: NONE_DISMISSED,
 			omitted: snapshot.omitted ?? 0,
 			loadingEarlier: false,
 			earlierError: null,
@@ -247,6 +254,14 @@ export class SessionStore {
 		this.#state = { ...this.#state, attention: this.#state.attention.filter(item => item.id !== id) };
 		this.#publish();
 	}
+
+	dismissNotices = (notices: readonly NoticeWire[]): void => {
+		const { view, dismissedNotices } = this.#state;
+		// Only what the view still holds: the set never outgrows the notices.
+		const dismissed = view.notices.filter(n => dismissedNotices.has(n) || notices.includes(n));
+		this.#state = { ...this.#state, dismissedNotices: new Set(dismissed) };
+		this.#publish();
+	};
 
 	markLost(reason: string): void {
 		this.#state = { ...this.#state, loading: false, lost: reason, retrying: false };

@@ -265,7 +265,7 @@ describe("session view reducer", () => {
 			],
 			running,
 		);
-		expect(done.notices.map(n => [n.level, n.message])).toEqual([["info", "context compacted"]]);
+		expect(done.notices).toEqual([]); // the transcript's divider says it
 		const outcomes = (outcome: "skipped" | "failed" | "aborted", message?: string) =>
 			fold([{ k: "compaction", phase: "end", outcome, message }]).notices.map(n => [n.level, n.message]);
 		expect(outcomes("skipped", "Already compacted")).toEqual([["info", "nothing to compact: Already compacted"]]);
@@ -278,7 +278,12 @@ describe("session view reducer", () => {
 			agent({ type: "auto_retry_end", success: true, attempt: 1 }),
 			agent({ type: "auto_compaction_end", aborted: false, willRetry: false } as never),
 		]);
-		expect(auto.notices.map(n => n.message)).toEqual(["context compacted"]);
+		expect(auto.notices).toEqual([]);
+		const autoFailed = fold([
+			agent({ type: "auto_compaction_start", reason: "threshold" } as never),
+			agent({ type: "auto_compaction_end", aborted: false, willRetry: false, errorMessage: "boom" } as never),
+		]);
+		expect(autoFailed.notices.map(n => [n.level, n.message])).toEqual([["error", "compaction failed: boom"]]);
 	});
 
 	test("notices are about the current turn: the next run clears them for everyone, and a late joiner's snapshot holds the same list", () => {

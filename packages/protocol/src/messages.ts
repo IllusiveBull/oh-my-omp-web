@@ -807,7 +807,7 @@ export interface ActiveToolWire {
 /**
  * A line under the transcript. Notices describe the current turn: the next run (`agent_start`) clears them all. Those
  * tagged with `op` belong to a running operation (a compaction, an automatic retry): when the operation ends they are
- * replaced by its outcome, so no "compacting…" or intermediate warning outlives it.
+ * replaced by its outcome (a successful one leaves none), so no "compacting…" or intermediate warning outlives it.
  */
 export interface NoticeWire {
 	level: "info" | "warning" | "error";

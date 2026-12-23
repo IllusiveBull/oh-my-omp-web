@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ModelRolesWire, SessionStatus } from "@omp-web/protocol";
+import type { ModelRolesWire, NoticeWire, SessionStatus } from "@omp-web/protocol";
 import { parseContextReport } from "../src/lib/context-overview";
 import { activeRole, splitSelector, StatusLine } from "../src/components/status-line";
 import { type FakeDom, installFakeDom } from "./fake-dom";
@@ -72,6 +72,17 @@ const STATUS: SessionStatus = {
 };
 
 describe("StatusLine", () => {
+	test("a running operation is named first, and goes away with its notice", async () => {
+		const line = (progress?: NoticeWire) => (
+			<StatusLine status={STATUS} roles={null} thinkingLevels={LEVELS} progress={progress} />
+		);
+		const view = await dom.mount(line({ level: "info", message: "retry 1/3: overloaded", at: 1, op: "retry" }));
+		expect(view.query(".status-line")!.textContent.startsWith("retry 1/3: overloaded")).toBe(true);
+		await view.rerender(line());
+		expect(view.query(".status-progress")).toBeNull();
+		await view.unmount();
+	});
+
 	test("shows omp's segments, and the role menu switches the session to a role", async () => {
 		const used: string[] = [];
 		const view = await dom.mount(
