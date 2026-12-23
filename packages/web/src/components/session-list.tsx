@@ -86,16 +86,23 @@ const INITIAL_VISIBLE = 80;
 const VISIBLE_STEP = 80;
 const MORE_TRIGGER_PX = 240;
 
-/** A row's second line: where it ran and with what. Parts a session lacks leave no dangling separator. */
+/**
+ * A row's second line: where it ran, its pull requests, and with what. Parts a session lacks leave no dangling
+ * separator.
+ */
 function SessionSub({ session: s, machine }: { session: GatewaySessionInfo; machine: MachineSummary }): ReactNode {
-	const detail = [
-		displayPath(s.cwd, machine) === "~" ? "~" : basename(s.cwd),
-		s.model && s.access !== "hosted" ? s.model : "",
-		s.files > 1 ? `${s.files} files` : "",
-	]
-		.filter(Boolean)
-		.join(", ");
-	return <span className="side-sub">{detail}</span>;
+	const project = displayPath(s.cwd, machine) === "~" ? "~" : basename(s.cwd);
+	const detail = [s.model && s.access !== "hosted" ? s.model : "", s.files > 1 ? `${s.files} files` : ""].filter(
+		Boolean,
+	);
+	if (!s.pullRequests) return <span className="side-sub">{[project, ...detail].filter(Boolean).join(", ")}</span>;
+	return (
+		<span className="side-sub side-sub--prs">
+			<span className="side-project">{project}</span>
+			<PullRequestBadges links={s.pullRequests} limit={1} />
+			{detail.length > 0 && <span className="side-detail">{detail.join(", ")}</span>}
+		</span>
+	);
 }
 
 /** A row's tooltip: the full directory and both times (the row itself shows one, shortened). */
@@ -310,7 +317,6 @@ const SessionRow = memo(function SessionRow({
 					>
 						{s.backend === "antigravity" ? "agy" : "omp"}
 					</span>
-					{s.pullRequests && <PullRequestBadges links={s.pullRequests} limit={3} />}
 					{s.hops && s.hops.length > 0 && (
 						<>
 							<span className="side-env" data-testid="side-env">
