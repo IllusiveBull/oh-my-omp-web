@@ -26,7 +26,8 @@ describe("linked pull requests", () => {
 	test("an open one is as bad as its worst part; a merged one is settled whatever its checks said", () => {
 		expect(pullRequestTone(link(1, { checks: "passing", review: "changes_requested" }))).toBe("err");
 		expect(pullRequestTone(link(1, { checks: "passing", review: "approved" }))).toBe("ok");
-		expect(pullRequestTone(link(1, { state: "merged", checks: "failing" }))).toBe("muted");
+		expect(pullRequestTone(link(1, { state: "merged", checks: "failing" }))).toBe("merged");
+		expect(pullRequestTone(link(1, { state: "closed", checks: "failing" }))).toBe("muted");
 		expect(pullRequestSummary(link(1, { checks: "failing", review: "required" }))).toBe(
 			"Open, Checks failed, Review required",
 		);

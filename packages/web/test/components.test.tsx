@@ -247,6 +247,40 @@ describe("SessionList", () => {
 		expect(onlineHtml).not.toContain("side-replica");
 	});
 
+	test("a row's pull requests follow its project name, before the model", () => {
+		const rows = {
+			home: [
+				gatewaySession({
+					id: "a",
+					cwd: "/p/app",
+					access: "free",
+					phase: "stored",
+					model: "a/old",
+					pullRequests: [{ url: "https://github.com/acme/app/pull/7" }],
+				}),
+				gatewaySession({ id: "b", cwd: "/p/app", access: "free", phase: "stored", model: "a/old" }),
+			],
+		};
+		const html = renderToStaticMarkup(
+			<SessionList
+				onBackend={noop}
+				client={client}
+				machines={[home]}
+				sessions={rows}
+				selection={{ machine: "home", project: "", worktree: "" }}
+				selected={null}
+				onSelection={noop}
+				onSelect={noop}
+				accounts={noAccounts}
+				onOpenHandoff={noop}
+			/>,
+		);
+		const line = (id: string): string =>
+			html.split(`data-session="${id}"`)[1]!.split('class="side-sub')[1]!.split('class="side-backend')[0]!;
+		expect(line("a")).toMatch(/>app<.*#7.*>a\/old</);
+		expect(line("b")).toContain(">app, a/old<");
+	});
+
 	test("hosted sessions lead the list, without their model; every row shows its time", () => {
 		const rows = {
 			home: [

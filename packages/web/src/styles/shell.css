@@ -223,6 +223,21 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+/* With pull requests: they stay whole, the model gives way first and then the project name. */
+.side-sub--prs {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.side-project,
+.side-detail {
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+}
+.side-detail {
+	flex: 1 1 0;
+}
 /* Linked pull requests: badges in a session row and in the header's chip, and that chip's menu. */
 .pr-badges {
 	display: inline-flex;
@@ -232,8 +247,8 @@
 	font-family: var(--font-mono);
 	font-size: var(--fs-xs);
 }
-.side-pick .pr-badges {
-	grid-column: 2;
+.side-sub .pr-badges {
+	flex: none;
 }
 .pr-badge {
 	display: inline-flex;
@@ -252,6 +267,9 @@
 }
 .pr-badge--err {
 	color: var(--err-text);
+}
+.pr-badge--merged {
+	color: var(--merged);
 }
 .pr-more {
 	color: var(--fg-muted);

@@ -33,6 +33,8 @@
 	--ok-text: color-mix(in oklab, var(--ok) 80%, var(--fg));
 	--warn-text: color-mix(in oklab, var(--warn) 65%, var(--fg));
 	--err-text: light-dark(color-mix(in oklab, var(--err) 75%, var(--fg)), color-mix(in oklab, var(--err) 55%, var(--fg)));
+	/* GitHub's own purple for a merged pull request, unmixed so it is recognized as such. */
+	--merged: light-dark(#8250df, #ab7df8);
 	--border: light-dark(oklch(0.80 0.01 260 / 0.25), oklch(0.30 0.01 260 / 0.3));
 	--border-strong: light-dark(oklch(0.75 0.01 260 / 0.35), oklch(0.35 0.01 260 / 0.5));
 	--edge-top: var(--border-strong);
