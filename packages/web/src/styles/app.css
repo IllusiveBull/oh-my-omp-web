@@ -1107,7 +1107,6 @@ ol.uireq-text {
 
 	/* iOS zooms on focus below 16px. */
 	input,
-	select,
 	textarea {
 		font-size: var(--fs-lg);
 	}
@@ -1206,9 +1205,6 @@ ol.uireq-text {
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
-}
-.model-preset-pick select {
-	max-width: 220px;
 }
 .model-hub .mono {
 	font-family: var(--font-mono);
@@ -1350,10 +1346,6 @@ ol.uireq-text {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-}
-.cmd-field select,
-.setting-control select {
-	max-width: 100%;
 }
 .cmd-output,
 .shell-run-output {

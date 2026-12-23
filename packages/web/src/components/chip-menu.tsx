@@ -73,6 +73,8 @@ export function ChipMenu({
 		};
 		const onKey = (e: KeyboardEvent): void => {
 			if (e.key === "Escape") {
+				// The menu is on top: a dialog holding it (which listens on the window) stays open.
+				e.stopPropagation();
 				setOpen(false);
 				trigger.current?.focus();
 			}

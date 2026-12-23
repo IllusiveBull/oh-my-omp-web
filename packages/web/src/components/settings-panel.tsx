@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useModalFocus } from "../hooks/use-modal-focus";
 import type { DaemonClient } from "../store/daemon-client";
 import { IconButton } from "./ui/icon-button";
+import { Select } from "./ui/select";
 
 interface Props {
 	client: DaemonClient;
@@ -85,20 +86,14 @@ function Control({
 	}
 	if (options && options.length > 0) {
 		return (
-			<select
-				name={setting.id}
-				aria-label={label}
+			<Select
+				label={label}
 				value={current}
+				options={options.map(o => ({ value: o.value, label: o.label, title: o.description }))}
+				placeholder={current || "unset"}
 				disabled={busy}
-				onChange={e => onSave(e.target.value)}
-			>
-				{!options.some(o => o.value === current) && <option value={current}>{current || "unset"}</option>}
-				{options.map(option => (
-					<option key={option.value} value={option.value} title={option.description}>
-						{option.label}
-					</option>
-				))}
-			</select>
+				onChange={onSave}
+			/>
 		);
 	}
 	return (

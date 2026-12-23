@@ -8,6 +8,7 @@ import type { PanelAction, PanelField, PanelRow, PanelSection, PanelSpec, PanelV
 import type { ClientRequest, DaemonClient } from "../store/daemon-client";
 import { CopyButton } from "./accounts/copy-button";
 import { IconButton } from "./ui/icon-button";
+import { Select } from "./ui/select";
 
 /** Slash commands may compact, consolidate memory or install plugins before they answer; the daemon gives up after 10 min. */
 const COMMAND_TIMEOUT_MS = 620_000;
@@ -74,18 +75,18 @@ function Field({
 			</label>
 		);
 	}
+	if (kind === "select") {
+		return (
+			<div className="cmd-field">
+				<span className="cmd-field-label">{label}</span>
+				<Select label={label} value={value} options={field.options ?? []} onChange={onChange} />
+			</div>
+		);
+	}
 	return (
 		<label className="cmd-field">
 			<span className="cmd-field-label">{label}</span>
-			{kind === "select" ? (
-				<select name={name} value={value} onChange={e => onChange(e.target.value)}>
-					{field.options?.map(option => (
-						<option key={option.value} value={option.value}>
-							{option.label}
-						</option>
-					))}
-				</select>
-			) : kind === "textarea" ? (
+			{kind === "textarea" ? (
 				<textarea
 					name={name}
 					value={value}

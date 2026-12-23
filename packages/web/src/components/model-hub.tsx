@@ -13,6 +13,7 @@ import { cacheModelRoles, getCachedModelRoles, invalidateCachedModelRoles } from
 import type { DaemonClient } from "../store/daemon-client";
 import { ompText, thinkingToken } from "./status-line";
 import { IconButton } from "./ui/icon-button";
+import { Select } from "./ui/select";
 
 interface Props {
 	client: DaemonClient;
@@ -511,31 +512,24 @@ export function ModelHub({ client, machine, sessionId, model, thinkingLevel, onR
 					{roles && (
 						<div className="model-preset" data-testid="model-preset">
 							<div className="model-preset-row">
-								<label className="model-preset-pick">
+								<div className="model-preset-pick">
 									<span className="faint">Preset</span>
-									<select
-										name="model-preset"
+									<Select
+										label="Preset"
 										value={preset ?? ""}
+										options={[
+											{ value: "", label: "No preset (global roles)" },
+											...presetNames.map(name => ({ value: name, label: name })),
+										]}
+										placeholder={`${preset} (deleted)`}
 										disabled={busy}
-										onChange={e =>
-											void runPreset(
-												e.target.value === ""
-													? "/modelpreset clear"
-													: `/modelpreset switch ${e.target.value}`,
-											)
-										}
-									>
-										<option value="">No preset (global roles)</option>
-										{preset !== undefined && !presetNames.includes(preset) && (
-											<option value={preset}>{preset} (deleted)</option>
-										)}
-										{presetNames.map(name => (
-											<option key={name} value={name}>
-												{name}
-											</option>
-										))}
-									</select>
-								</label>
+										onChange={name => {
+											// The trigger is disabled while the command runs: keep focus in the dialog.
+											sheet.current?.focus({ preventScroll: true });
+											void runPreset(name === "" ? "/modelpreset clear" : `/modelpreset switch ${name}`);
+										}}
+									/>
+								</div>
 								{preset !== undefined && roles.preset?.edited && (
 									<span className="chip model-hub-warning" title="Not saved to the preset yet">
 										unsaved edits

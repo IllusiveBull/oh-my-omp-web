@@ -10,6 +10,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { FormValue, UiResponseBody } from "@omp-web/protocol";
 import { type ReactNode, useMemo, useState } from "react";
+import { Select } from "./ui/select";
 
 /** What the human has entered in one field: a choice's checked options and "Other" answer, or a text field's text. */
 type FieldState = { checked: ReadonlySet<number>; otherOn: boolean; other: string } | { text: string };
@@ -499,29 +500,25 @@ function ChoiceFieldView({
 			<Spans spans={field.label} />
 		</span>
 	);
-	// A single <select>: one dropdown, with an empty choice when nothing is preselected.
+	// A single <select>: one dropdown, showing a dash when nothing is preselected.
 	if (field.select && !field.multi) {
 		const current = [...state.checked][0];
 		return (
-			<label className="uireq-text-field">
+			<div className="uireq-text-field">
 				{label}
-				<select
-					className="uireq-input"
-					name={field.name}
+				<Select
+					label={field.label.map(span => span.text).join("") || field.name}
 					value={current === undefined ? "" : String(current)}
+					options={field.options.map((option, index) => ({
+						value: String(index),
+						label: option.label.map(span => span.text).join(""),
+						disabled: option.disabled,
+					}))}
+					placeholder="—"
 					disabled={readOnly}
-					onChange={e =>
-						onChange?.({ ...state, checked: new Set(e.target.value === "" ? [] : [Number(e.target.value)]) })
-					}
-				>
-					{current === undefined && <option value="">—</option>}
-					{field.options.map((option, index) => (
-						<option key={index} value={String(index)} disabled={option.disabled}>
-							{option.label.map(span => span.text).join("")}
-						</option>
-					))}
-				</select>
-			</label>
+					onChange={index => onChange?.({ ...state, checked: new Set([Number(index)]) })}
+				/>
+			</div>
 		);
 	}
 	// A lone checkbox is a toggle, never an array; radios and checkbox groups get rows.

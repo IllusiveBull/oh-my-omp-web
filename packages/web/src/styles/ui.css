@@ -102,6 +102,23 @@
 	font-size: var(--fs-sm);
 }
 
+/* A dropdown (`Select`): a small button with the chosen option, cut short when it is long. */
+.select,
+.select > .chip-menu {
+	display: flex;
+	min-width: 0;
+	max-width: 100%;
+}
+.select > .chip-menu > .btn {
+	min-width: 0;
+	max-width: min(280px, 100%);
+}
+
+/* The list scrolls, so a ring outside the option would be cut off. */
+.select .chip-option:focus-visible {
+	outline-offset: -2px;
+}
+
 /* An on/off switch (`role="switch"`): a pill whose thumb slides right and fills with the accent when checked. */
 .switch {
 	position: relative;

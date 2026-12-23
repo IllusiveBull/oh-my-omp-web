@@ -10,7 +10,7 @@ import {
 	removeFallback,
 } from "../src/components/model-hub";
 import { type ClientRequest, DaemonClient } from "../src/store/daemon-client";
-import { FakeElement, type FakeDom, installFakeDom, makeEvent } from "./fake-dom";
+import { type FakeDom, installFakeDom } from "./fake-dom";
 
 const ROLES: ModelRolesWire = {
 	roles: [
@@ -288,23 +288,28 @@ describe("ModelHub", () => {
 		const view = await dom.mount(hub(client, ran, { n: 0 }));
 		await view.until(() => view.queryAll("[data-role]").length === 4);
 		expect(view.query("h2")?.textContent).toBe("Model roles · fast");
-		expect(view.queryAll("select[name=model-preset] option").map(o => o.textContent)).toEqual([
-			"No preset (global roles)",
-			"deep",
-			"fast",
-		]);
+		await view.click(".model-preset-pick .btn");
+		const presetOptions = () => view.queryAll(".model-preset-pick .chip-option");
+		expect(presetOptions().map(o => o.textContent)).toEqual(["No preset (global roles)", "deep", "fast"]);
+		expect(presetOptions().map(o => o.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+		// Picking the preset the session is on only closes the menu.
+		await view.act(() => presetOptions()[2]!.click());
+		expect(presetOptions()).toEqual([]);
+		expect(ran).toEqual([]);
 		expect(view.query("[data-testid=model-preset]")?.textContent).toContain("unsaved edits");
 
-		const choose = (value: string) =>
-			view.act(() => {
-				const select = view.query("select[name=model-preset]")!;
-				Object.getOwnPropertyDescriptor(FakeElement.prototype, "value")?.set?.call(select, value);
-				select.dispatchEvent(makeEvent("change"));
-			});
+		const choose = async (label: string) => {
+			await view.click(".model-preset-pick .btn");
+			await view.act(() =>
+				presetOptions()
+					.find(o => o.textContent === label)!
+					.click(),
+			);
+		};
 		await choose("deep");
 		await view.until(() => ran.length === 1);
 		expect(ran).toEqual(["/modelpreset switch deep"]);
-		await choose("");
+		await choose("No preset (global roles)");
 		await view.until(() => ran.length === 2);
 		expect(ran.at(-1)).toBe("/modelpreset clear");
 
