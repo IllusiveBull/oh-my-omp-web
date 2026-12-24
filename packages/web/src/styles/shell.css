@@ -1017,7 +1017,8 @@
 	.dock {
 		position: fixed;
 		inset: var(--vv-top, 0px) 0 var(--vv-bottom, 0px);
-		z-index: 40;
+		/* Under the sub-agent drawer its Agents list opens (backdrop 35, drawer 40 in upstream's agents.css). */
+		z-index: 34;
 		width: auto !important;
 		min-width: 0;
 		max-width: none;
