@@ -9,7 +9,7 @@ import {
 	type TextField,
 } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { FormValue, UiResponseBody } from "@omp-web/protocol";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "./ui/select";
 
 /** What the human has entered in one field: a choice's checked options and "Other" answer, or a text field's text. */
@@ -270,9 +270,25 @@ export function FormRecord({
 	);
 }
 
+/** How far a pointer moves before it is a swipe (sideways) or something else, such as scrolling (up or down). */
+const SWIPE_START_PX = 8;
+/** How far a card must be dragged for letting go to give its verdict. */
+const SWIPE_VERDICT_PX = 72;
+
+/** The click that ends a mouse drag must not press the button or open the image it ends on. */
+function swallowNextClick(): void {
+	const swallow = (e: MouseEvent): void => {
+		e.preventDefault();
+		e.stopPropagation();
+	};
+	// On window: the image viewer takes clicks in the capture phase of the document.
+	window.addEventListener("click", swallow, true);
+	setTimeout(() => window.removeEventListener("click", swallow, true));
+}
+
 /**
- * One `<booldeck>` card to answer. The buttons stand on the sides omp swipes to: no left, yes right; pressing the
- * chosen one again takes the verdict back.
+ * One `<booldeck>` card to answer: swiped as in omp, left for no and right for yes, or with the button on that side;
+ * pressing the chosen button again takes the verdict back.
  */
 function CardRequest({
 	card,
@@ -285,10 +301,47 @@ function CardRequest({
 	verdict: boolean | undefined;
 	onChange(verdict: boolean | undefined): void;
 }): ReactNode {
+	const start = useRef<{ pointer: number; x: number; y: number; swiping: boolean } | null>(null);
+	/** How far the card is dragged sideways; null while it is not. */
+	const [offset, setOffset] = useState<number | null>(null);
+	const verdictAt = (dx: number): boolean | undefined => (Math.abs(dx) < SWIPE_VERDICT_PX ? verdict : dx > 0);
+	const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
+		const from = start.current;
+		if (from?.pointer !== e.pointerId) return;
+		const dx = e.clientX - from.x;
+		if (!from.swiping) {
+			const dy = Math.abs(e.clientY - from.y);
+			if (Math.max(Math.abs(dx), dy) < SWIPE_START_PX) return;
+			if (Math.abs(dx) <= dy) {
+				start.current = null;
+				return;
+			}
+			from.swiping = true;
+			e.currentTarget.setPointerCapture?.(e.pointerId);
+		}
+		setOffset(dx);
+	};
+	const onPointerUp = (e: PointerEvent<HTMLDivElement>): void => {
+		const from = start.current;
+		if (from?.pointer !== e.pointerId) return;
+		start.current = null;
+		if (!from.swiping) return;
+		setOffset(null);
+		swallowNextClick();
+		const next = verdictAt(e.clientX - from.x);
+		if (next !== verdict) onChange(next);
+	};
+	const cancelSwipe = (e: PointerEvent<HTMLDivElement>): void => {
+		if (start.current?.pointer !== e.pointerId) return;
+		start.current = null;
+		setOffset(null);
+	};
+	// While dragged, the card shows the verdict that letting go would give.
+	const shown = offset === null ? verdict : verdictAt(offset);
 	const side = (value: boolean, label: string): ReactNode => (
 		<button
 			type="button"
-			className={verdict === value ? "btn btn--primary" : "btn"}
+			className={shown === value ? "btn btn--primary" : "btn"}
 			aria-pressed={verdict === value}
 			onClick={() => onChange(verdict === value ? undefined : value)}
 		>
@@ -296,7 +349,24 @@ function CardRequest({
 		</button>
 	);
 	return (
-		<div className="uireq-q" role="group">
+		<div
+			className={offset === null ? "uireq-q uireq-card" : "uireq-q uireq-card uireq-card--swiping"}
+			role="group"
+			style={offset === null ? undefined : { transform: `translateX(${offset}px)` }}
+			onPointerDown={e => {
+				if (e.button === 0 && start.current === null)
+					start.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false };
+			}}
+			onPointerMove={onPointerMove}
+			onPointerUp={onPointerUp}
+			onPointerCancel={cancelSwipe}
+			onLostPointerCapture={e => {
+				// A touch starts out captured by the element under it, which loses it to the card as the swipe begins.
+				if (e.target === e.currentTarget) cancelSwipe(e);
+			}}
+			onPointerLeave={cancelSwipe}
+			onDragStart={e => e.preventDefault()}
+		>
 			{card.blocks.map((block, i) =>
 				block.kind === "field" ? null : <ContextBlock key={i} block={block} images={images} />,
 			)}
@@ -382,7 +452,17 @@ function ContextBlock({
 			return block.ordered ? <ol className="uireq-text">{items}</ol> : <ul className="uireq-text">{items}</ul>;
 		}
 		case "pre":
-			return <pre className="uireq-pre">{block.text}</pre>;
+			return (
+				<pre
+					className="uireq-pre"
+					// Dragging sideways scrolls long lines; it does not swipe the card they are in.
+					onPointerDown={e => {
+						if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.stopPropagation();
+					}}
+				>
+					{block.text}
+				</pre>
+			);
 		case "table":
 			return (
 				<table className="uireq-table">

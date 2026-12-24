@@ -1156,6 +1156,39 @@ describe("UiRequestDialog: ask tool selects", () => {
 		await view.unmount();
 	});
 
+	test("a booldeck card swiped right is a yes, left a no; a short or vertical drag changes nothing", async () => {
+		const answers: UiResponseBody[] = [];
+		const view = await dom.mount(
+			<UiRequestDialog request={{ id: "f-swipe", method: "form", html: deck }} onRespond={a => answers.push(a)} />,
+		);
+		const drag = async (card: number, dx: number, dy: number, end = "pointerup"): Promise<void> => {
+			const target = view.queryAll(".uireq-card")[card]!;
+			const fire = (type: string, clientX: number, clientY: number): Promise<void> =>
+				view.act(
+					() =>
+						void target.dispatchEvent(
+							Object.assign(makeEvent(type), { button: 0, pointerId: 1, clientX, clientY }),
+						),
+				);
+			await fire("pointerdown", 200, 200);
+			await fire("pointermove", 200 + dx / 2, 200 + dy / 2);
+			await fire("pointermove", 200 + dx, 200 + dy);
+			await fire(end, 200 + dx, 200 + dy);
+		};
+		await drag(0, 100, 10);
+		await drag(0, 100, 10); // the same side again keeps the verdict
+		await drag(1, 100, 0);
+		await drag(1, -100, 0);
+		await drag(2, 60, 0);
+		await drag(2, 100, 120);
+		await drag(3, 100, 0, "pointercancel");
+		expect(view.queryAll(".uireq-card--swiping")).toHaveLength(0);
+		expect(view.query(".uireq-progress")?.textContent).toBe("2 of 4 answered");
+		await view.click(".uireq-submit .btn--primary");
+		expect(answers).toEqual([{ data: { a: true, b: false } }]);
+		await view.unmount();
+	});
+
 	test("a remounted form goes on from the verdicts already given", async () => {
 		let draft: FormDraft | undefined;
 		const answers: UiResponseBody[] = [];
