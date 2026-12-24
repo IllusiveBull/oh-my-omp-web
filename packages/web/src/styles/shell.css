@@ -281,6 +281,9 @@
 .pr-badge--merged {
 	color: var(--merged);
 }
+.pr-badge--closed {
+	color: var(--closed);
+}
 .pr-more {
 	color: var(--fg-muted);
 }

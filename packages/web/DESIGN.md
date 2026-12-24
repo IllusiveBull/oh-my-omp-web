@@ -28,7 +28,7 @@ This document defines the visual tokens, shape grammar, typography, color rules,
 
 - **Brand accents:** `--accent-a`, `--accent-b`, `--accent`, `--accent-fg`, `--accent-muted`, `--accent-gradient`.
 - **Semantic hues:** `--ok` (green), `--live` (alias of `--ok`), `--warn` (amber), `--err` (red).
-- **Merged pull requests:** `--merged`, GitHub's own purple, used as it is (not mixed with `--fg`).
+- **Merged and closed pull requests:** `--merged` and `--closed`, GitHub's own purple and red, used as they are (not mixed with `--fg`).
 - **Text-safe semantic tokens:** `--ok-text`, `--warn-text`, `--err-text` (mixed in `oklab` with `--fg` for >= 4.5:1 contrast). Always use `--*-text` for small text, labels, and danger button foregrounds rather than raw `--ok` / `--warn` / `--err`.
 
 ### Strict Color & Shadow Rules
