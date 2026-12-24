@@ -406,6 +406,11 @@ export function SessionView({
 	useEffect(() => {
 		if (selectedAgent !== null && !view.subagents.has(selectedAgent)) setSelectedAgent(null);
 	}, [selectedAgent, view.subagents]);
+	// The drawer belongs to the Agents list: leaving the list (the phone's back gesture) closes it too.
+	const agentsShown = dockSlot?.tab === "agents";
+	useEffect(() => {
+		if (!agentsShown) setSelectedAgent(null);
+	}, [agentsShown]);
 
 	const closeDrawer = useCallback((): void => setSelectedAgent(null), []);
 	const loadModels = useCallback(async (): Promise<string[]> => {
