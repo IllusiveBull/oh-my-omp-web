@@ -1,9 +1,12 @@
 import type { AskQuestion, UiRequest, UiResponseBody } from "@omp-web/protocol";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { FormRequest } from "./form-request";
+import { type FormDraft, FormRequest } from "./form-request";
 
 interface Props {
 	request: UiRequest;
+	/** What was entered in this request's form before the dialog was remounted. */
+	draft?: FormDraft;
+	onDraft?(draft: FormDraft): void;
 	onRespond(response: UiResponseBody): void;
 }
 
@@ -36,7 +39,7 @@ function saveHeight(next: number | null): void {
  * and its content scrolls, Cancel (and a form's Submit) staying in view; its top edge drags (or arrow keys move) the
  * cap up and down, remembered per browser; a double click returns it to the default.
  */
-export function UiRequestDialog({ request, onRespond }: Props): ReactNode {
+export function UiRequestDialog({ request, draft, onDraft, onRespond }: Props): ReactNode {
 	const cancel = (): void => onRespond({ cancelled: true });
 	const panel = useRef<HTMLDivElement>(null);
 	const [height, setHeight] = useState(storedHeight);
@@ -145,7 +148,13 @@ export function UiRequestDialog({ request, onRespond }: Props): ReactNode {
 				)}
 				{request.method === "ask" && <AskRequest questions={request.questions} onRespond={onRespond} />}
 				{request.method === "form" && (
-					<FormRequest html={request.html} images={request.images} onRespond={onRespond} />
+					<FormRequest
+						html={request.html}
+						images={request.images}
+						draft={draft}
+						onDraft={onDraft}
+						onRespond={onRespond}
+					/>
 				)}
 			</div>
 			<div className="uireq-foot">

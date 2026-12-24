@@ -103,6 +103,19 @@ describe("parseClientMessage", () => {
 			expect(parseClientMessage(JSON.stringify(msg))).toMatchObject({ t: (msg as { t: string }).t });
 	});
 
+	test("a form answer keeps every value kind, booldeck verdicts included", () => {
+		const data = { keep: true, drop: false, name: "x", port: 1, tags: ["a", "b"] };
+		const frame = { t: "ui.response", reqId: "1", sessionId: "s", requestId: "u", response: { data } };
+		const daemon = parseClientMessage(JSON.stringify(frame));
+		expect(JSON.parse(JSON.stringify(daemon))).toEqual(frame);
+		const gateway = parseBrowserMessage(JSON.stringify({ ...frame, m: "local" }));
+		expect(JSON.parse(JSON.stringify(gateway))).toMatchObject({ kind: "env", machine: "local", message: frame });
+		for (const value of [null, { a: 1 }, [true]]) {
+			const bad = { ...frame, response: { data: { keep: value } } };
+			expect(() => parseClientMessage(JSON.stringify(bad))).toThrow(/malformed form data/);
+		}
+	});
+
 	test("rejects malformed frames with a readable error", () => {
 		const bad: [unknown, RegExp][] = [
 			["{", /JSON/],
