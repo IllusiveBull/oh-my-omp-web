@@ -227,7 +227,7 @@
 .side-sub--prs {
 	display: flex;
 	gap: 8px;
-	align-items: center;
+	align-items: baseline;
 }
 .side-project,
 .side-detail {
@@ -241,7 +241,7 @@
 /* Linked pull requests: badges in a session row and in the header's chip, and that chip's menu. */
 .pr-badges {
 	display: inline-flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 8px;
 	min-width: 0;
 	font-family: var(--font-mono);
@@ -249,15 +249,25 @@
 }
 .side-sub .pr-badges {
 	flex: none;
+	/* Shorter than the project name's line, so a badge does not make its row taller. */
+	line-height: 1;
 }
+/* Everything sits on the number's baseline, so a badge lines up with text in another font. */
 .pr-badge {
 	display: inline-flex;
 	flex: none;
-	align-items: center;
+	align-items: baseline;
 	gap: 3px;
 	color: var(--fg-muted);
 	font-family: var(--font-mono);
 	font-size: var(--fs-xs);
+}
+.pr-badge > svg {
+	flex: none;
+	/* 2px below the baseline centers a 12px icon on the digits; the margin keeps it from making the line taller. */
+	position: relative;
+	top: 2px;
+	margin-top: -2px;
 }
 .pr-badge--ok {
 	color: var(--ok-text);
