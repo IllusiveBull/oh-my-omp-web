@@ -9,11 +9,18 @@ import {
 	type TextField,
 } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { FormValue, UiResponseBody } from "@omp-web/protocol";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Select } from "./ui/select";
 
 /** What the human has entered in one field: a choice's checked options and "Other" answer, or a text field's text. */
 type FieldState = { checked: ReadonlySet<number>; otherOn: boolean; other: string } | { text: string };
+
+/** What the human has entered in a form so far; kept outside the dialog, it survives the dialog being remounted. */
+export interface FormDraft {
+	states: readonly FieldState[];
+	/** Each card's verdict; undefined while undecided, which submits as skipped. */
+	verdicts: readonly (boolean | undefined)[];
+}
 
 /** Input types rendered as themselves; anything else is a plain text input (`range` has no visible value, so a number). */
 const INPUT_TYPES: Record<string, string> = {
@@ -127,10 +134,15 @@ function standaloneSvg(markup: string): string {
 export function FormRequest({
 	html,
 	images,
+	draft,
+	onDraft,
 	onRespond,
 }: {
 	html: string;
 	images?: Readonly<Record<string, string>>;
+	/** Where an earlier mount of this same form left off. */
+	draft?: FormDraft;
+	onDraft?(draft: FormDraft): void;
 	onRespond(response: UiResponseBody): void;
 }): ReactNode {
 	const parsed = useMemo((): HtmlForm | Error => {
@@ -141,21 +153,27 @@ export function FormRequest({
 		}
 	}, [html]);
 	if (parsed instanceof Error) return <div className="uireq-body">This form could not be read: {parsed.message}</div>;
-	return <ParsedForm form={parsed} images={images} onRespond={onRespond} />;
+	return <ParsedForm form={parsed} images={images} draft={draft} onDraft={onDraft} onRespond={onRespond} />;
 }
 
 function ParsedForm({
 	form,
 	images,
+	draft,
+	onDraft,
 	onRespond,
 }: {
 	form: HtmlForm;
 	images?: Readonly<Record<string, string>>;
+	draft?: FormDraft;
+	onDraft?(draft: FormDraft): void;
 	onRespond(response: UiResponseBody): void;
 }): ReactNode {
-	const [states, setStates] = useState<FieldState[]>(() => form.fields.map(initialState));
-	/** Each card's verdict; undefined while undecided, which submits as skipped. */
-	const [verdicts, setVerdicts] = useState<(boolean | undefined)[]>(() => form.cards.map(() => undefined));
+	const [states, setStates] = useState(() => draft?.states ?? form.fields.map(initialState));
+	const [verdicts, setVerdicts] = useState<FormDraft["verdicts"]>(
+		() => draft?.verdicts ?? form.cards.map(() => undefined),
+	);
+	useEffect(() => onDraft?.({ states, verdicts }), [onDraft, states, verdicts]);
 	const [tried, setTried] = useState(false);
 	const indexOf = useMemo(() => new Map(form.fields.map((field, index) => [field, index])), [form]);
 

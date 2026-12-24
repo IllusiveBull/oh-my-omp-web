@@ -14,6 +14,7 @@ import {
 	type SessionOptions,
 	type SessionStatus,
 	type SlashCommandWire,
+	type UiResponseBody,
 } from "@omp-web/protocol";
 import {
 	lazy,
@@ -62,6 +63,7 @@ import { ProjectPicker, WorktreePicker } from "./project-picker";
 import { BtwPanel } from "./btw-panel";
 import { Composer } from "./composer";
 import { ExtensionWidgets } from "./extension-widgets";
+import type { FormDraft } from "./form-request";
 import { useToolPathLinks } from "./files/tool-links";
 import { useMarkdownImages } from "./markdown-images";
 import { QueueList } from "./queue-list";
@@ -236,6 +238,23 @@ export function SessionView({
 		[view.entries],
 	);
 	const request = view.uiRequests[0];
+	const requestId = request?.id;
+	const keepFormDraft = useCallback(
+		(draft: FormDraft): void => {
+			if (requestId !== undefined) store.formDraft = { requestId, draft };
+		},
+		[store, requestId],
+	);
+	// The request whose answer is on its way: a second press of Submit is not another answer.
+	const responding = useRef<string | null>(null);
+	const respond = (id: string, response: UiResponseBody): void => {
+		if (responding.current === id) return;
+		responding.current = id;
+		void client.request(machine, { t: "ui.response", sessionId, requestId: id, response }).then(ack => {
+			if (responding.current === id) responding.current = null;
+			if (!ack.ok) toasts.error(ack.error);
+		});
+	};
 	const offline = machineInfo?.online === false;
 	const canRetry = machineInfo !== undefined && (!offline || info?.replica !== undefined);
 	// Served from the gateway's copy: the machine is offline, so it is read-only and nothing is sent to it.
@@ -891,14 +910,9 @@ export function SessionView({
 							<UiRequestDialog
 								key={request.id}
 								request={request}
-								onRespond={response =>
-									void client.request(machine, {
-										t: "ui.response",
-										sessionId,
-										requestId: request.id,
-										response,
-									})
-								}
+								draft={store.formDraft?.requestId === request.id ? store.formDraft.draft : undefined}
+								onDraft={keepFormDraft}
+								onRespond={response => respond(request.id, response)}
 							/>
 							{backend === "antigravity" && status?.permissionMode !== "auto" && (
 								<div className="ui-perm-bar" data-testid="ui-perm-quick-actions">

@@ -17,7 +17,7 @@ import { ReplicaBanner } from "../src/components/replica-banner";
 import { SessionList, type NewSessionCommand } from "../src/components/session-list";
 import { TodoPanel } from "../src/components/todo-panel";
 import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
-import { FormRecord } from "../src/components/form-request";
+import { type FormDraft, FormRecord } from "../src/components/form-request";
 import { UiRequestDialog } from "../src/components/ui-request";
 import type { Selection } from "../src/lib/environment";
 import type { SessionRef } from "../src/lib/route";
@@ -1154,6 +1154,29 @@ describe("UiRequestDialog: ask tool selects", () => {
 		await view.click(".uireq-submit .btn--primary");
 		expect(answers).toEqual([{ data: { a: true, b: false } }]);
 		await view.unmount();
+	});
+
+	test("a remounted form goes on from the verdicts already given", async () => {
+		let draft: FormDraft | undefined;
+		const answers: UiResponseBody[] = [];
+		const dialog = () => (
+			<UiRequestDialog
+				request={{ id: "f-draft", method: "form", html: deck }}
+				draft={draft}
+				onDraft={next => {
+					draft = next;
+				}}
+				onRespond={a => answers.push(a)}
+			/>
+		);
+		const first = await dom.mount(dialog());
+		await first.act(() => first.queryAll(".uireq-verdict")[0]!.querySelectorAll("button")[1]!.click());
+		await first.unmount();
+		const second = await dom.mount(dialog());
+		expect(second.query(".uireq-progress")?.textContent).toBe("1 of 4 answered");
+		await second.click(".uireq-submit .btn--primary");
+		expect(answers).toEqual([{ data: { a: true } }]);
+		await second.unmount();
 	});
 
 	test("a recorded booldeck calls cards skipped only once answers were submitted", async () => {

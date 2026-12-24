@@ -10,6 +10,7 @@ import {
 	type SessionSnapshot,
 	type SessionView,
 } from "@omp-web/protocol";
+import type { FormDraft } from "../components/form-request";
 import { type DraftAttachments, NO_ATTACHMENTS } from "../lib/draft-attachments";
 
 /**
@@ -127,6 +128,8 @@ export class SessionStore {
 	#published: SessionState = this.#state;
 	#listeners = new Set<() => void>();
 	#cancelFrame: (() => void) | null = null;
+	/** What the user entered in the form omp is asking, not submitted yet; read only when its dialog mounts. */
+	formDraft: { requestId: string; draft: FormDraft } | null = null;
 
 	constructor(
 		readonly id: string,

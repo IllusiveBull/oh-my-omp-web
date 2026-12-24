@@ -1,6 +1,7 @@
 import { type AuthMessage, MAX_LOGIN_INPUT_CHARS } from "./broker";
 import {
 	type ClientMessage,
+	type FormValue,
 	type ImageWire,
 	MAX_MESSAGE_IMAGE_CHARS,
 	MODEL_PRESET_NAME,
@@ -88,14 +89,15 @@ function parseUiResponse(v: unknown): UiResponseBody {
 	}
 	if (isRec(v.data)) {
 		// A null prototype keeps a control named `__proto__` an ordinary key.
-		const data: Record<string, string | number | string[]> = Object.create(null);
+		const data: Record<string, FormValue> = Object.create(null);
 		for (const [name, value] of Object.entries(v.data)) {
 			const ok =
 				typeof value === "string" ||
+				typeof value === "boolean" ||
 				(typeof value === "number" && Number.isFinite(value)) ||
 				(Array.isArray(value) && value.every(item => typeof item === "string"));
 			if (!ok) throw new Error("ui.response: malformed form data");
-			data[name] = value as string | number | string[];
+			data[name] = value as FormValue;
 		}
 		return { data };
 	}
