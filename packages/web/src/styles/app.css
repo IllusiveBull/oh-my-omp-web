@@ -133,6 +133,16 @@ textarea:focus-visible {
 .chip--button > svg {
 	flex: none;
 }
+.output-only {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.output-only[aria-pressed="true"] {
+	background: var(--selected);
+	color: var(--fg);
+}
 .chip-label {
 	min-width: 0;
 	overflow: hidden;

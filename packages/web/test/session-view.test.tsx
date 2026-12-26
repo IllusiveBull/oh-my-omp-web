@@ -1,5 +1,6 @@
 import "./dom-shim";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import type {
 	Ack,
 	GatewaySessionInfo,
@@ -144,6 +145,83 @@ describe("SessionView of an offline machine", () => {
 
 describe("SessionView of an online machine", () => {
 	const online = machineSummary({ id: "m1", name: "Laptop" });
+
+	test("Output only leaves the messages' text, in committed rows, the stream and running tools, and toggles back", async () => {
+		const { view, client } = await open({ machine: online, info: gatewaySession({ id: "a", access: "hosted" }) });
+		const assistant = (content: AssistantMessage["content"], extra: Partial<AssistantMessage> = {}) => ({
+			role: "assistant" as const,
+			model: "m",
+			content,
+			timestamp: 1,
+			stopReason: "stop" as const,
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { total: 0 } },
+			...extra,
+		});
+		const entry = (id: string, message: AssistantMessage): SessionEntry => ({
+			type: "message",
+			id,
+			parentId: null,
+			timestamp: "2026-01-01T00:00:00.000Z",
+			message,
+		});
+		const call = (id: string) => ({ type: "toolCall" as const, id, name: "bash", arguments: { command: "ls" } });
+		await view.act(() => {
+			client.store("m1", "a").applySnapshot(
+				5,
+				"e",
+				emptySnapshot({
+					entries: [
+						userEntry("u", "the question"),
+						entry("a1", assistant([{ type: "thinking", thinking: "secret plan" }, call("t1")])),
+						entry(
+							"a2",
+							assistant([
+								{ type: "thinking", thinking: "more plan" },
+								{ type: "text", text: "the answer" },
+								call("t2"),
+							]),
+						),
+						entry("a3", assistant([], { stopReason: "error", errorMessage: "quota exceeded" })),
+						{
+							type: "custom_message",
+							id: "c",
+							parentId: null,
+							timestamp: "2026-01-01T00:00:00.000Z",
+							customType: "note",
+							content: "a notice",
+							display: true,
+						},
+					],
+					stream: assistant([
+						{ type: "thinking", thinking: "live plan" },
+						{ type: "text", text: "live answer" },
+						call("t3"),
+					]),
+					activeTools: [{ toolCallId: "t4", toolName: "bash", args: { command: "ls" }, startedAt: 1 }],
+					working: true,
+				}),
+			);
+		});
+		const rows = (): number => view.queryAll(".tr-row").length;
+		const toggle = '[data-testid="output-only"]';
+		const before = rows();
+		expect(view.queryAll(".tr-think").length).toBeGreaterThan(0);
+		expect(view.queryAll(".tv-card").length).toBeGreaterThan(0);
+
+		await view.click(toggle);
+		expect(view.query(toggle)?.getAttribute("aria-pressed")).toBe("true");
+		expect(view.queryAll(".tr-think")).toHaveLength(0);
+		expect(view.queryAll(".tv-card")).toHaveLength(0);
+		expect(view.queryAll(".tr-row--custom")).toHaveLength(0);
+		expect(text(view, ".tr-root")).toContain("quota exceeded");
+		// The question, the answer, the failure and the stream: the tool-only reply leaves no empty row.
+		expect(rows()).toBe(4);
+
+		await view.click(toggle);
+		expect(view.query(toggle)?.getAttribute("aria-pressed")).toBe("false");
+		expect(rows()).toBe(before);
+		await view.unmount();
+	});
 
 	test("a hosted session has the composer or the ui-request dialog, and no replica banner", async () => {
 		const { view } = await open({

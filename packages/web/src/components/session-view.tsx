@@ -34,7 +34,7 @@ import { ackedSessionId } from "../lib/ack";
 import { stripAnsi } from "../lib/ansi";
 import { basename, findProject, type Selection, withWorktree, worktreeName } from "../lib/environment";
 import { appendDraft } from "../lib/attention";
-import { backgroundCalls } from "../lib/background-calls";
+import { backgroundCalls, type BackgroundView } from "../lib/background-calls";
 import { presentAssistantMessage, presentEntries } from "../lib/custom-messages";
 import { type DraftAttachments, restoreMessage } from "../lib/draft-attachments";
 import { FilesApi } from "../lib/files-data";
@@ -49,6 +49,7 @@ import {
 import { type AgentCounts, countRunningAgents } from "../lib/subagents";
 import { switchAvailability, visibleHandoff } from "../lib/handoff";
 import { loadPermissionModePreference, savePermissionModePreference } from "../lib/new-session";
+import { loadOutputOnly, outputEntries, outputExtent, outputMessage, saveOutputOnly } from "../lib/output-only";
 import { toasts } from "../lib/toasts";
 import { useModelRoles } from "../lib/use-model-roles";
 import { useOmpTheme } from "../lib/use-omp-theme";
@@ -171,6 +172,8 @@ type OpenWindow =
 	| { kind: "command"; spec: PanelSpec }
 	| { kind: "settings"; tab?: string }
 	| { kind: "tree"; usersOnly: boolean };
+
+const NO_TOOLS: BackgroundView["activeTools"] = new Map();
 
 /** Within this distance of the top of the transcript, the page of entries before it is read. */
 const EARLIER_TRIGGER_PX = 80;
@@ -343,8 +346,19 @@ export function SessionView({
 		() => backgroundCalls(view.entries, view.activeTools, view.working || info?.phase === "working"),
 		[view.entries, view.activeTools, view.working, info?.phase],
 	);
-	const shownEntries = useMemo(() => presentEntries(background.entries), [background.entries]);
-	const shownStream = useMemo(() => (view.stream ? presentAssistantMessage(view.stream) : null), [view.stream]);
+	const [outputOnly, setOutputOnly] = useState(loadOutputOnly);
+	const toggleOutputOnly = useCallback((): void => {
+		saveOutputOnly(!outputOnly);
+		setOutputOnly(!outputOnly);
+	}, [outputOnly]);
+	const shownEntries = useMemo(
+		() => presentEntries(outputOnly ? outputEntries(view.entries) : background.entries),
+		[outputOnly, view.entries, background.entries],
+	);
+	const shownStream = useMemo(() => {
+		const stream = view.stream && outputOnly ? outputMessage(view.stream) : view.stream;
+		return stream ? presentAssistantMessage(stream) : null;
+	}, [outputOnly, view.stream]);
 	useToolPathLinks(transcriptRef, toolLinks);
 	useMarkdownImages(transcriptRef, client, machine, sessionId);
 	useTranscriptTimes(transcriptRef, shownEntries);
@@ -352,7 +366,12 @@ export function SessionView({
 	const closeSummary = useCallback((): void => setSummary(null), []);
 	useTranscriptSummaries(transcriptRef, shownEntries, setSummary);
 	// Entries read from before the tail are not news: count everything the transcript has, read or not.
-	const tail = useTranscriptTail(transcriptRef, omitted + view.entries.length + (view.stream ? 1 : 0));
+	// Hidden activity is not news either.
+	const extent = useMemo(
+		() => (outputOnly ? outputExtent(view.entries) : view.entries.length),
+		[outputOnly, view.entries],
+	);
+	const tail = useTranscriptTail(transcriptRef, omitted + extent + (shownStream ? 1 : 0));
 	// A long transcript arrives tail first; reaching the top of everything shown (upstream reveals its own hidden rows
 	// first) reads the page before it, which lands above what the reader looks at: that stays in place (its distance
 	// from the bottom).
@@ -377,7 +396,7 @@ export function SessionView({
 		if (omitted > 0 && earlierError === null && scroller && scroller.scrollHeight <= scroller.clientHeight) {
 			loadEarlier();
 		}
-	}, [omitted, earlierError, view.entries, loadEarlier]);
+	}, [omitted, earlierError, shownEntries, loadEarlier]);
 	const onTranscriptScroll = (event: UIEvent<HTMLDivElement>): void => {
 		const target = event.target as Element;
 		if (omitted === 0 || earlierError !== null) return;
@@ -783,6 +802,8 @@ export function SessionView({
 				onShowList={onShowList}
 				switchAction={switchAction}
 				onSwitch={onSwitch}
+				outputOnly={outputOnly}
+				onToggleOutputOnly={toggleOutputOnly}
 				onOpenModels={openModels}
 				capabilities={caps}
 			/>
@@ -866,7 +887,7 @@ export function SessionView({
 									entries={shownEntries}
 									stream={shownStream}
 									streamDone={view.streamDone}
-									activeTools={background.activeTools}
+									activeTools={outputOnly ? NO_TOOLS : background.activeTools}
 									working={view.working}
 									phase={loading || lost !== null ? "connecting" : "live"}
 								/>
