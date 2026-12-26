@@ -6,7 +6,7 @@ import type {
 	SessionOptions,
 	SessionView,
 } from "@omp-web/protocol";
-import { ArrowRightLeft, ChevronLeft, X } from "lucide-react";
+import { ArrowRightLeft, ChevronLeft, MessageSquareText, X } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { stripAnsi } from "../lib/ansi";
 import { displayPath } from "../lib/environment";
@@ -36,6 +36,9 @@ interface Props {
 	/** Whether "Switch environment" can be offered, and why not when it cannot. */
 	switchAction: SwitchAvailability;
 	onSwitch(): void;
+	/** The transcript shows only the conversation's text: no thinking, tools or notices. */
+	outputOnly: boolean;
+	onToggleOutputOnly(): void;
 	/** Opens the model hub (roles). */
 	onOpenModels(): void;
 	capabilities?: SessionCapabilities;
@@ -59,6 +62,8 @@ export const SessionHeader = memo(function SessionHeader({
 	onShowList,
 	switchAction,
 	onSwitch,
+	outputOnly,
+	onToggleOutputOnly,
 	onOpenModels,
 	capabilities,
 }: Props): ReactNode {
@@ -333,6 +338,20 @@ export const SessionHeader = memo(function SessionHeader({
 					}}
 				>
 					<ArrowRightLeft size={12} aria-hidden="true" /> Switch environment
+				</button>
+				<button
+					type="button"
+					className="chip chip--button output-only"
+					data-testid="output-only"
+					aria-pressed={outputOnly}
+					title={
+						outputOnly
+							? "Show thinking, tool calls and notices again"
+							: "Hide thinking, tool calls and notices; show only messages"
+					}
+					onClick={onToggleOutputOnly}
+				>
+					<MessageSquareText size={12} aria-hidden="true" /> Output only
 				</button>
 			</div>
 			{switchAlert && !switchAction.ok && (

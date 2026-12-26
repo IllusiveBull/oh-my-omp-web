@@ -24,6 +24,8 @@ test("working shows the session rate through message end, tool execution and the
 				onShowList={noop}
 				switchAction={{ ok: true, reason: "" }}
 				onSwitch={noop}
+				outputOnly={false}
+				onToggleOutputOnly={noop}
 				onOpenModels={noop}
 			/>,
 		);
