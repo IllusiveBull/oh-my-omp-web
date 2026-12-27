@@ -7,6 +7,11 @@ export type PullRequestState = "open" | "draft" | "merged" | "closed";
 /** `cancelled`: nothing failed or still runs, but at least one check was cancelled. */
 export type PullRequestChecks = "none" | "pending" | "passing" | "failing" | "cancelled";
 export type PullRequestReview = "none" | "required" | "approved" | "changes_requested";
+/**
+ * Whether it can be merged into its base. `behind`: the base requires it to be up to date first; `blocked`: a rule of the
+ * base is not met; `unknown`: GitHub is still working it out.
+ */
+export type PullRequestMerge = "unknown" | "clean" | "behind" | "blocked" | "conflicting";
 
 export interface PullRequestStatus {
 	title: string;
@@ -15,6 +20,8 @@ export interface PullRequestStatus {
 	/** Names of the failed checks (`workflow / job`), at most {@link MAX_FAILED_CHECKS}. */
 	failed: string[];
 	review: PullRequestReview;
+	/** Absent from daemons that do not read it yet. */
+	merge?: PullRequestMerge;
 	/** Head commit the checks ran on. */
 	head: string;
 }

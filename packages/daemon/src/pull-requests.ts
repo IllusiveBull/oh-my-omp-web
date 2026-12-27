@@ -3,6 +3,7 @@ import {
 	MAX_FAILED_CHECKS,
 	parsePullRequestUrl,
 	type PullRequestChecks,
+	type PullRequestMerge,
 	type PullRequestRef,
 	type PullRequestReport,
 	type PullRequestState,
@@ -89,7 +90,7 @@ export const runGh: RunGh = async (args, env) => {
 	return { code, stdout, stderr };
 };
 
-const FIELDS = `title state isDraft reviewDecision headRefOid
+const FIELDS = `title state isDraft reviewDecision mergeable mergeStateStatus headRefOid
 commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{__typename
 ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{event workflow{name}}}}
 ... on StatusContext{context state}}}}}}}`;
@@ -113,6 +114,8 @@ interface PullRequestNode {
 	state: "OPEN" | "CLOSED" | "MERGED";
 	isDraft: boolean;
 	reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+	mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+	mergeStateStatus: string;
 	headRefOid: string;
 	commits: {
 		nodes: {
@@ -194,12 +197,20 @@ function checksOf(node: PullRequestNode): { checks: PullRequestChecks; failed: s
 const STATES: Record<PullRequestNode["state"], PullRequestState> = { OPEN: "open", CLOSED: "closed", MERGED: "merged" };
 const REVIEWS = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "required" } as const;
 
+function mergeOf(node: PullRequestNode): PullRequestMerge {
+	if (node.mergeable === "CONFLICTING") return "conflicting";
+	if (node.mergeable === "UNKNOWN" || node.mergeStateStatus === "UNKNOWN") return "unknown";
+	if (node.mergeStateStatus === "BEHIND") return "behind";
+	return node.mergeStateStatus === "BLOCKED" ? "blocked" : "clean";
+}
+
 function statusOf(node: PullRequestNode): PullRequestStatus {
 	return {
 		title: node.title,
 		state: node.state === "OPEN" && node.isDraft ? "draft" : STATES[node.state],
 		...checksOf(node),
 		review: node.reviewDecision ? REVIEWS[node.reviewDecision] : "none",
+		merge: mergeOf(node),
 		head: node.headRefOid,
 	};
 }

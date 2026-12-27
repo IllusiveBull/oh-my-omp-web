@@ -35,6 +35,30 @@ describe("linked pull requests", () => {
 		expect(pullRequestSummary(link(1))).toBe("Reading…");
 	});
 
+	test("conflicts outweigh passed checks; a blocked merge is only mentioned when nothing else explains it", () => {
+		const both = (status: Partial<PullRequestStatus>) => [
+			pullRequestTone(link(1, status)),
+			pullRequestSummary(link(1, status)),
+		];
+		expect(both({ checks: "passing", merge: "conflicting" })).toEqual([
+			"err",
+			"Open, Merge conflicts, Checks passed",
+		]);
+		expect(both({ checks: "passing", merge: "behind" })).toEqual(["warn", "Open, Behind base branch, Checks passed"]);
+		expect(both({ checks: "passing", merge: "blocked" })).toEqual(["warn", "Open, Merge blocked, Checks passed"]);
+		expect(both({ checks: "passing", merge: "blocked", review: "required" })).toEqual([
+			"ok",
+			"Open, Checks passed, Review required",
+		]);
+		expect(both({ state: "draft", checks: "passing", merge: "blocked" })).toEqual(["ok", "Draft, Checks passed"]);
+		expect(both({ checks: "passing", merge: "unknown" })).toEqual(["ok", "Open, Checks passed"]);
+		expect(both({ state: "merged", merge: "conflicting" })).toEqual(["merged", "Merged"]);
+		const icon = (status: Partial<PullRequestStatus>) =>
+			renderToStaticMarkup(<PullRequestBadges links={[link(1, status)]} limit={1} />).includes("git-merge-conflict");
+		expect(icon({ merge: "conflicting" })).toBe(true);
+		expect(icon({ state: "closed", merge: "conflicting" })).toBe(false);
+	});
+
 	test("a row shows the newest links and how many more there are, with the state in words", () => {
 		const html = renderToStaticMarkup(
 			<PullRequestBadges links={[link(1), link(2), link(3, { checks: "failing" })]} limit={2} />,

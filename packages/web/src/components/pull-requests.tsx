@@ -6,6 +6,7 @@ import {
 	CircleX,
 	ExternalLink,
 	GitMerge,
+	GitMergeConflict,
 	GitPullRequest,
 	GitPullRequestClosed,
 	GitPullRequestDraft,
@@ -50,6 +51,7 @@ function PullRequestBadge({ link }: { link: PullRequestLink }): ReactNode {
 		>
 			<StateIcon size={12} aria-hidden="true" />
 			{pullRequestNumber(link)}
+			{!over && status?.merge === "conflicting" && <GitMergeConflict size={12} aria-hidden="true" />}
 			{ChecksIcon && <ChecksIcon size={12} aria-hidden="true" />}
 		</span>
 	);
