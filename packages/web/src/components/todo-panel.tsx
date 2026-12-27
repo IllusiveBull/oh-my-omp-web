@@ -10,9 +10,31 @@ const ICONS: Record<TodoStatus, LucideIcon> = {
 	pending: Circle,
 };
 
-/** The agent's phased task list (omp's `todo` tool state). Hidden while there is none. */
+const COLLAPSED_KEY = "omp-web.todos-collapsed";
+
+function loadOpen(): boolean {
+	try {
+		return localStorage.getItem(COLLAPSED_KEY) !== "1";
+	} catch {
+		return true;
+	}
+}
+
+function saveOpen(open: boolean): void {
+	try {
+		if (open) localStorage.removeItem(COLLAPSED_KEY);
+		else localStorage.setItem(COLLAPSED_KEY, "1");
+	} catch {
+		// Keep the choice for this page when storage is unavailable.
+	}
+}
+
+/**
+ * The agent's phased task list (omp's `todo` tool state). Hidden while there is none. Whether it is open is remembered
+ * in this browser, for all sessions.
+ */
 export function TodoPanel({ todos }: { todos: readonly TodoPhaseWire[] }): ReactNode {
-	const [open, setOpen] = useState(true);
+	const [open, setOpen] = useState(loadOpen);
 	const tasks = todos.flatMap(phase => phase.tasks);
 	if (tasks.length === 0) return null;
 	const done = tasks.filter(task => task.status === "completed").length;
@@ -23,7 +45,10 @@ export function TodoPanel({ todos }: { todos: readonly TodoPhaseWire[] }): React
 				type="button"
 				className="btn btn--ghost btn--small todos-head"
 				aria-expanded={open}
-				onClick={() => setOpen(!open)}
+				onClick={() => {
+					setOpen(!open);
+					saveOpen(!open);
+				}}
 			>
 				<ChevronRight size={14} aria-hidden="true" className={`todos-chev${open ? " todos-chev--open" : ""}`} />
 				Todos
