@@ -870,8 +870,14 @@ export class Gateway {
 		for (const session of this.#store.sessions(machineId)) {
 			const link = this.#watchedPullRequests([session]).find(l => l.url === report.url);
 			if (!link) continue;
-			const next: PullRequestLink =
-				"status" in report ? { url: link.url, status: report.status } : { ...link, error: report.error };
+			let next: PullRequestLink;
+			if ("status" in report) {
+				let { status } = report;
+				// GitHub forgets the merge state whenever the base moves: until it knows again, the last one of this head stands.
+				if (status.merge === "unknown" && link.status?.merge && link.status.head === status.head)
+					status = { ...status, merge: link.status.merge };
+				next = { url: link.url, status };
+			} else next = { ...link, error: report.error };
 			if (Bun.deepEquals(next, link)) continue;
 			this.#store.savePullRequest(session.threadId, next);
 			changed = true;

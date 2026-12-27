@@ -58,6 +58,8 @@ function node(checks: Check[] | null, overrides: Record<string, unknown> = {}) {
 			state: "OPEN",
 			isDraft: false,
 			reviewDecision: null,
+			mergeable: "MERGEABLE",
+			mergeStateStatus: "CLEAN",
 			headRefOid: "aaa",
 			commits: {
 				nodes: [
@@ -155,6 +157,22 @@ describe("reading pull requests", () => {
 		expect(await withNull("PENDING", [passed])).toEqual(["pending", []]);
 		expect(await withNull("FAILURE", [passed])).toEqual(["failing", []]);
 		expect(await withNull("FAILURE", [{ name: "b", conclusion: "FAILURE" }])).toEqual(["failing", ["CI / b"]]);
+	});
+
+	test("conflicts, an outdated branch and unmet rules are told apart", async () => {
+		const mergeOf = async (mergeable: string, mergeStateStatus: string) => {
+			const [report] = await readOnce(
+				async () => answer({ p0: node([], { mergeable, mergeStateStatus }) }),
+				[URL_1],
+			);
+			return report && "status" in report ? report.status.merge : report;
+		};
+		expect(await mergeOf("CONFLICTING", "DIRTY")).toBe("conflicting");
+		expect(await mergeOf("CONFLICTING", "UNKNOWN")).toBe("conflicting");
+		expect(await mergeOf("MERGEABLE", "BEHIND")).toBe("behind");
+		expect(await mergeOf("MERGEABLE", "BLOCKED")).toBe("blocked");
+		expect(await mergeOf("MERGEABLE", "UNSTABLE")).toBe("clean");
+		expect(await mergeOf("UNKNOWN", "UNKNOWN")).toBe("unknown");
 	});
 
 	test("an answer of an unexpected shape is an error of that pull request only", async () => {
@@ -334,6 +352,21 @@ describe("links across daemon, gateway and browser", () => {
 
 		expect(await link("pr.unlink", URL_1)).toMatchObject({ ok: true });
 		await client.until(() => listed(client).pullRequests === undefined);
+	});
+
+	test("a conflict stands while GitHub works the merge state out again, until the head changes", async () => {
+		const { gh, client, id } = await start();
+		const status = () => listed(client).pullRequests?.[0]?.status;
+		const unknown = { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" };
+		gh.answer = node([], { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" });
+		await client.call({ t: "pr.link", sessionId: id, url: URL_1 } as never);
+		await client.until(() => status()?.merge === "conflicting");
+		gh.answer = node([], { ...unknown, title: "Renamed" });
+		await client.until(() => status()?.title === "Renamed");
+		expect(status()?.merge).toBe("conflicting");
+		gh.answer = node([], { ...unknown, headRefOid: "bbb" });
+		await client.until(() => status()?.head === "bbb");
+		expect(status()?.merge).toBe("unknown");
 	});
 
 	test("a failed read keeps the last state and says why; the next good one clears it", async () => {
