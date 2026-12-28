@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { PermissionMode } from "@omp-web/protocol";
+import type { PermissionMode, SessionStatus } from "@omp-web/protocol";
 import { SessionManager, type SessionSpec } from "../src/manager";
 import { OpenSessions } from "../src/open-sessions";
 import { FakeSource } from "./fake-source";
@@ -303,6 +303,89 @@ describe("sessions open when the daemon stopped", () => {
 			const third = runA();
 			await third.manager.reopenSessions();
 			expect(third.source().resumes).toBe(1);
+		});
+
+		describe("keep the time worked", () => {
+			const MIN = 60_000;
+			afterEach(() => setSystemTime());
+
+			const status = (manager: SessionManager) => {
+				const { result } = manager.get("A").subscribe(() => {}, 0, undefined);
+				if (result.kind !== "snapshot") throw new Error("expected a snapshot");
+				return result.snapshot.status!;
+			};
+			/** The status once the refresh after a run's start or end published that a run is going (or not). */
+			const statusOnce = (manager: SessionManager, running: boolean) => {
+				const reached = Promise.withResolvers<SessionStatus>();
+				const check = () => {
+					const now = status(manager);
+					if ((now.activeSince !== undefined) === running) reached.resolve(now);
+				};
+				manager.get("A").subscribe(check, 0, undefined);
+				check();
+				return reached.promise;
+			};
+
+			/** A 1 min run, then one cut off after 5 min by `how`; the next daemon starts an hour later. */
+			async function cutOff(how: string) {
+				seed("A");
+				const first = runA();
+				await first.manager.resume("A", true);
+				setSystemTime(T0 + 10 * MIN);
+				first.source().start();
+				setSystemTime(T0 + 11 * MIN);
+				first.source().end();
+				setSystemTime(T0 + 20 * MIN);
+				first.source().start();
+				setSystemTime(T0 + 25 * MIN);
+				writeSessionFile(sessionDir, {
+					id: "A",
+					created: new Date(T0).toISOString(),
+					cwd: project,
+					entries: turns("A", ["question", "answer"], T0 + 24 * MIN),
+					mtime: new Date(T0 + 25 * MIN),
+				});
+				if (how === "shutdown") await first.manager.closeAll();
+				setSystemTime(T0 + 85 * MIN);
+			}
+
+			test.each(["shutdown", "kill"])("of a run continued after a %s, without the downtime", async how => {
+				await cutOff(how);
+				const second = runA();
+				await second.manager.reopenSessions();
+				const running = await statusOnce(second.manager, true);
+				expect(running.activeMs).toBe(MIN);
+				expect(Math.round((T0 + 85 * MIN - running.activeSince!) / MIN)).toBe(5);
+
+				// Killed again before anything was written: the earlier part stays.
+				setSystemTime(T0 + 145 * MIN);
+				const third = runA();
+				await third.manager.reopenSessions();
+				await statusOnce(third.manager, true);
+				setSystemTime(T0 + 147 * MIN);
+				third.source().end();
+				const ended = await statusOnce(third.manager, false);
+				expect(Math.round(ended.lastRunMs! / MIN)).toBe(7);
+				expect(Math.round(ended.activeMs! / MIN)).toBe(8);
+				expect(ended.activeSince).toBeUndefined();
+			});
+
+			test("of an idle session, and of a run that could not be continued", async () => {
+				await cutOff("shutdown");
+				const second = runA(source => (source.failure = new Error("no credentials")));
+				await second.manager.reopenSessions();
+				expect(status(second.manager)).toMatchObject({ activeMs: 6 * MIN, lastRunMs: 5 * MIN });
+				await second.manager.closeAll();
+				const third = runA();
+				await third.manager.reopenSessions();
+				expect(status(third.manager)).toMatchObject({ activeMs: 6 * MIN, lastRunMs: 5 * MIN });
+				// A new run does not count the earlier one as its own.
+				third.source().start();
+				await statusOnce(third.manager, true);
+				setSystemTime(T0 + 86 * MIN);
+				third.source().end();
+				expect(await statusOnce(third.manager, false)).toMatchObject({ activeMs: 7 * MIN, lastRunMs: MIN });
+			});
 		});
 
 		test("say so in the session when it cannot be continued", async () => {

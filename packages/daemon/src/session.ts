@@ -51,6 +51,7 @@ import { gitSummary } from "./git-summary";
 import { addSpend, emptySpend, type Spend, SubagentTree } from "./spend";
 import { readTranscriptForward, readTranscriptPage } from "./subagent-transcript";
 import { LoopMode } from "./loop";
+import type { RunTime } from "./open-sessions";
 import { SessionTokenRate } from "./token-rate";
 
 export type { SessionListener, SubscribeResult } from "./session-channel";
@@ -91,7 +92,9 @@ export interface HostedSessionOptions {
 	cwd: string;
 	log?: EventLogOptions;
 	now?: () => number;
-	/** Called when phase, model, title, the session file or the permission mode changed. */
+	/** The time worked before a daemon restart; its run window is closed. */
+	runTime?: RunTime;
+	/** Called when phase, model, title, the session file or the permission mode changed, or a run started or ended. */
 	onInfoChange?: (session: HostedSession) => void;
 	/** Sub-agent frames are batched per agent for this long before they are published (ms). */
 	subagentFlushMs?: number;
@@ -197,8 +200,10 @@ export class HostedSession implements SessionHandle {
 	/** Status line `time_spent`: closed run windows, and the start of the open one. */
 	#activeMs = 0;
 	#activeSince: number | undefined;
-	/** Length of the last finished run window. */
+	/** Length of the last finished run, including what it worked before a daemon restart. */
 	#lastRunMs: number | undefined;
+	/** The part of the open run from before a daemon restart; already in `#activeMs`. */
+	#carriedMs = 0;
 	readonly #rate: SessionTokenRate;
 	readonly #loop: LoopMode;
 	readonly #goalContinuesOverRpc: (() => Promise<boolean>) | undefined;
@@ -213,6 +218,8 @@ export class HostedSession implements SessionHandle {
 		this.#backend = options.source.backend ?? "omp";
 		this.#capabilities = defaultCapabilities(this.#backend);
 		this.#now = options.now ?? Date.now;
+		this.#activeMs = options.runTime?.activeMs ?? 0;
+		this.#lastRunMs = options.runTime?.lastRunMs;
 		this.#rate = new SessionTokenRate(this.#now, tokenRate => this.#patch({ tokenRate }));
 		this.#onInfoChange = options.onInfoChange;
 		this.#subagentFlushMs = options.subagentFlushMs ?? 250;
@@ -325,6 +332,17 @@ export class HostedSession implements SessionHandle {
 		return this.#info.id;
 	}
 
+	/** The time worked so far; absent before the first run. */
+	get runTime(): RunTime | undefined {
+		if (this.#activeSince === undefined && this.#lastRunMs === undefined) return undefined;
+		return {
+			activeMs: this.#activeMs,
+			...(this.#lastRunMs !== undefined ? { lastRunMs: this.#lastRunMs } : {}),
+			...(this.#activeSince !== undefined ? { activeSince: this.#activeSince } : {}),
+			...(this.#carriedMs > 0 ? { carriedMs: this.#carriedMs } : {}),
+		};
+	}
+
 	/** The approval policy in force (Antigravity only). */
 	get permissionMode(): PermissionMode | undefined {
 		return this.#channel.view.status?.permissionMode;
@@ -402,12 +420,18 @@ export class HostedSession implements SessionHandle {
 	}
 
 	/** Goes on with the run the session's previous process was cut off in. */
-	async continueRun(): Promise<void> {
+	async continueRun(interruptedMs = 0): Promise<void> {
 		this.#assertOpen();
 		// omp may have started by itself (an active goal), and its `resume` would interrupt that.
 		if ((await this.#source.getState()).isStreaming) return;
-		if (this.#source.resume) await this.#source.resume();
-		else await this.#source.prompt("Continue where you left off.");
+		this.#carriedMs = interruptedMs;
+		try {
+			if (this.#source.resume) await this.#source.resume();
+			else await this.#source.prompt("Continue where you left off.");
+		} catch (error) {
+			if (this.#activeSince === undefined) this.#carriedMs = 0;
+			throw error;
+		}
 		this.#prompted = true;
 	}
 
@@ -841,6 +865,9 @@ export class HostedSession implements SessionHandle {
 	}
 
 	#statusOf(state: RpcSessionState): SessionStatus {
+		// The client adds the open window to `activeMs`: what the run worked before a restart moves into that window.
+		const carriedMs = this.#activeSince === undefined ? 0 : this.#carriedMs;
+		const closedMs = this.#activeMs - carriedMs;
 		this.#rate.setModel(state.model);
 		const usage = state.contextUsage;
 		const modeState = this.#source.getModeState?.();
@@ -867,8 +894,8 @@ export class HostedSession implements SessionHandle {
 				: undefined,
 			autoCompaction: state.autoCompactionEnabled,
 			fastMode: state.fastModeActive,
-			activeMs: this.#activeMs > 0 ? this.#activeMs : undefined,
-			activeSince: this.#activeSince,
+			activeMs: closedMs > 0 ? closedMs : undefined,
+			activeSince: this.#activeSince === undefined ? undefined : this.#activeSince - carriedMs,
 			tokenRate: this.#rate.value,
 			lastRunMs: this.#lastRunMs,
 			...this.#spendStatus(),
@@ -1004,18 +1031,22 @@ export class HostedSession implements SessionHandle {
 		this.#rate.observe(raw);
 		const event = this.#toWireEvent(raw);
 		const serialized = serializeWireEvent(event);
-		this.#emit({ k: "agent", event: serialized.value as unknown as AgentEvent }, serialized.json.length);
-		if (raw.type === "agent_start") {
-			this.#activeSince ??= this.#now();
-			void this.#refreshStatus();
+		// Before the event is published: the phase change it causes makes the manager record the run time.
+		if (raw.type === "agent_start") this.#activeSince ??= this.#now();
+		if (raw.type === "agent_end" && this.#activeSince !== undefined) {
+			const windowMs = Math.max(0, this.#now() - this.#activeSince);
+			this.#activeMs += windowMs;
+			this.#lastRunMs = this.#carriedMs + windowMs;
+			this.#activeSince = undefined;
+			this.#carriedMs = 0;
 		}
+		const info = this.#info;
+		this.#emit({ k: "agent", event: serialized.value as unknown as AgentEvent }, serialized.json.length);
+		// Pending background work keeps the phase as it was.
+		if ((raw.type === "agent_start" || raw.type === "agent_end") && this.#info === info) this.#onInfoChange?.(this);
+		if (raw.type === "agent_start") void this.#refreshStatus();
 		// Context use, spend and the working tree change with a run.
 		if (raw.type === "agent_end") {
-			if (this.#activeSince !== undefined) {
-				this.#lastRunMs = Math.max(0, this.#now() - this.#activeSince);
-				this.#activeMs += this.#lastRunMs;
-			}
-			this.#activeSince = undefined;
 			void this.#refreshFooter();
 			if (this.#noticeAfterRun !== undefined) {
 				this.#emit({ k: "notify", level: "info", message: this.#noticeAfterRun });
