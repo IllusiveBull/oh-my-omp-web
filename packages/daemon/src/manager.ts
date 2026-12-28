@@ -33,7 +33,7 @@ import { probeLeases, type LeaseReport } from "./lease";
 import { ompConfigRunner, ompModelRoles, type ModelRoleStore } from "./model-roles";
 import { ompSettings, type SettingsStore } from "./omp-settings";
 import { ompTheme } from "./omp-theme";
-import { type OpenSession, OpenSessions } from "./open-sessions";
+import { closeRunTime, type OpenSession, OpenSessions, type RunTime } from "./open-sessions";
 import { MemoryOwnedSessions, type OwnedSessions } from "./owned";
 import { OmpRpcSource } from "./omp-source";
 import { UnregisteredDirectory } from "./projects";
@@ -621,15 +621,26 @@ export class SessionManager {
 					permissionMode: options.permissionMode,
 				}
 			: { cwd, resume: conversation.path };
+		const recorded = this.#open
+			.list()
+			.find(
+				({ id, sessionId }) => conversation.memberIds.includes(id) || conversation.memberIds.includes(sessionId),
+			);
 		const pending = this.#spawn(
 			spec,
 			conversation.memberIds,
 			options.cwd !== undefined,
 			undefined,
 			conversation.modifiedAt,
+			recorded && this.#timeBefore(recorded, conversation)?.time,
 		).finally(() => this.#reopening.delete(conversation.id));
 		this.#reopening.set(conversation.id, pending);
 		return pending;
+	}
+
+	/** The time a session had worked when the previous daemon ended; after a kill, its last activity is the best known end. */
+	#timeBefore({ time, stoppedAt }: OpenSession, conversation: Conversation) {
+		return time && closeRunTime(time, stoppedAt ?? conversation.modifiedAt);
 	}
 
 	/**
@@ -669,7 +680,10 @@ export class SessionManager {
 				if (this.#hostedFor(recorded.id, conversation)) return;
 				const session = await this.#reopen(conversation, { permissionMode: recorded.permissionMode });
 				if (session.id !== recorded.id) this.#open.delete(recorded.id);
-				if (recorded.running) await this.#continueRun(session, recorded.continuedAt);
+				if (recorded.running) {
+					const interruptedMs = this.#timeBefore(recorded, conversation)?.interruptedMs;
+					await this.#continueRun(session, recorded.continuedAt, interruptedMs);
+				}
 				return;
 			}
 			if (Date.now() >= deadline) return this.#open.delete(recorded.id);
@@ -677,7 +691,11 @@ export class SessionManager {
 		}
 	}
 
-	async #continueRun(session: HostedSession, continuedAt: number | undefined): Promise<void> {
+	async #continueRun(
+		session: HostedSession,
+		continuedAt: number | undefined,
+		interruptedMs: number | undefined,
+	): Promise<void> {
 		const now = Date.now();
 		if (continuedAt !== undefined && now - continuedAt < CONTINUE_AGAIN_AFTER_MS) {
 			session.warn(
@@ -687,7 +705,7 @@ export class SessionManager {
 		}
 		this.#continuedAt.set(session.id, now);
 		try {
-			await session.continueRun();
+			await session.continueRun(interruptedMs);
 		} catch (error) {
 			if (this.#closing) return;
 			const reason = error instanceof Error ? error.message : String(error);
@@ -700,7 +718,7 @@ export class SessionManager {
 		// Shutting down ends the runs: what was running before that is what counts.
 		if (this.#closing || this.#hosted.get(session.id) !== session) return;
 		if (this.isReserved(session.id) !== undefined) return this.#open.delete(session.id);
-		const { permissionMode } = session;
+		const { permissionMode, runTime } = session;
 		const running = session.info.phase === "working";
 		// The continued run ended: the next one is the user's.
 		if (!running && this.#open.get(session.id)?.running) this.#continuedAt.delete(session.id);
@@ -712,6 +730,7 @@ export class SessionManager {
 			...(Object.keys(this.options.childEnv?.() ?? {}).length > 0 ? { broker: true } : {}),
 			...(running ? { running } : {}),
 			...(running && continuedAt !== undefined ? { continuedAt } : {}),
+			...(runTime ? { time: runTime } : {}),
 		});
 	}
 
@@ -779,6 +798,8 @@ export class SessionManager {
 		creationId?: string,
 		/** The stored conversation's last activity: hosting it again is not one. */
 		modifiedAt?: number,
+		/** The time worked before a daemon restart. */
+		runTime?: RunTime,
 	): Promise<HostedSession> {
 		const spec = cwdAlreadyResolved ? requested : { ...requested, cwd: await this.options.resolveCwd(requested.cwd) };
 		const info = await stat(spec.cwd).catch(() => null);
@@ -793,6 +814,7 @@ export class SessionManager {
 			session = await HostedSession.attach({
 				source,
 				cwd: spec.cwd,
+				runTime,
 				onInfoChange: changed => {
 					this.#remember(changed);
 					this.#changed();
@@ -1078,7 +1100,13 @@ export class SessionManager {
 	 * to stop: a Ctrl-C reaches the omp processes too, and the runs it ends there must still count as cut off.
 	 */
 	beginShutdown(): void {
+		if (this.#closing) return;
 		this.#closing = true;
+		const stoppedAt = Date.now();
+		for (const id of this.#hosted.keys()) {
+			const recorded = this.#open.get(id);
+			if (recorded?.time?.activeSince !== undefined) this.#open.set({ ...recorded, stoppedAt });
+		}
 	}
 
 	/** Stops every hosted session at daemon shutdown; they stay recorded as open, for the next run to host again. */

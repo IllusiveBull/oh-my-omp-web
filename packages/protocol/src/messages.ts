@@ -596,8 +596,9 @@ export interface SessionStatus {
 	autoCompaction?: boolean;
 	fastMode?: boolean;
 	/**
-	 * How long the agent has worked while this daemon hosted the session (omp's `time_spent`: the union of its
-	 * `agent_start`→`agent_end` windows), not counting a run still going; that one started at `activeSince` (epoch ms).
+	 * How long the agent has worked while the session was hosted, daemon restarts included (omp's `time_spent`: the union
+	 * of its `agent_start`→`agent_end` windows), not counting a run still going; that one started at `activeSince` (epoch
+	 * ms, moved forward by the downtime when a restart cut the run off and it was continued).
 	 */
 	activeMs?: number;
 	activeSince?: number;

@@ -2,6 +2,26 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { PermissionMode } from "@omp-web/protocol";
 
+/** How long a session's agent has worked (ms): the state behind the status line's time. */
+export interface RunTime {
+	/** All finished run windows, plus `carriedMs`. */
+	activeMs: number;
+	/** The last finished run. */
+	lastRunMs?: number;
+	/** When the open run window started (epoch ms). */
+	activeSince?: number;
+	/** What the open run had worked before a daemon restart cut it off. */
+	carriedMs?: number;
+}
+
+/** `time` with its open window, if any, closed at `end`; `interruptedMs` is then the length of the run cut off. */
+export function closeRunTime(time: RunTime, end: number): { time: RunTime; interruptedMs: number } {
+	if (time.activeSince === undefined) return { time, interruptedMs: 0 };
+	const windowMs = Math.max(0, end - time.activeSince);
+	const interruptedMs = (time.carriedMs ?? 0) + windowMs;
+	return { time: { activeMs: time.activeMs + windowMs, lastRunMs: interruptedMs }, interruptedMs };
+}
+
 /** A session this daemon hosts, as far as hosting it again after a restart needs it (its cwd and file are on disk). */
 export interface OpenSession {
 	/** The hosted session's stable id. */
@@ -16,6 +36,10 @@ export interface OpenSession {
 	running?: true;
 	/** When that run was itself continued after a restart (ms); absent when a client started it. */
 	continuedAt?: number;
+	/** Absent before the first run. */
+	time?: RunTime;
+	/** When an orderly shutdown cut the open run off (epoch ms); absent after a kill. */
+	stoppedAt?: number;
 }
 
 function isOpenSession(value: unknown): value is OpenSession {
