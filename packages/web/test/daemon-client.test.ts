@@ -565,6 +565,36 @@ describe("DaemonClient heartbeat", () => {
 	});
 });
 
+describe("DaemonClient wake", () => {
+	test("redials at once instead of waiting out the backoff, and only once", async () => {
+		const { client, socket } = connect(undefined, { reconnect: { minMs: 20, maxMs: 20 } });
+		socket.close();
+		client.wake();
+		expect(FakeSocket.instances).toHaveLength(2);
+		client.wake(); // still dialing
+		await quiet(); // the cancelled retry would have fired by now
+		expect(FakeSocket.instances).toHaveLength(2);
+		client.close();
+		client.wake();
+		expect(FakeSocket.instances).toHaveLength(2);
+	});
+
+	test("an open socket that answers is kept, a dead one is replaced without waiting for the silence timeout", async () => {
+		const { client, socket } = connect(undefined, { heartbeat: { probeMs: 10 } });
+		client.wake();
+		expect(socket.requests("ping")).toHaveLength(1);
+		socket.deliverRaw(PONG_FRAME);
+		await quiet();
+		expect(client.getSnapshot().phase).toBe("open");
+		expect(FakeSocket.instances).toHaveLength(1);
+
+		client.wake();
+		await until(() => FakeSocket.instances.length === 2);
+		expect(socket.readyState).toBe(3);
+		client.close();
+	});
+});
+
 describe("DaemonClient session check", () => {
 	test("an expired session stops the reconnects and reloads for the login page", async () => {
 		let reloads = 0;

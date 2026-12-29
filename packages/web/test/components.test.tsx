@@ -974,9 +974,46 @@ describe("SessionList: New session", () => {
 });
 
 describe("Banners", () => {
-	test("shows the connection state", () => {
-		expect(renderToStaticMarkup(<Banners phase="open" machine={undefined} />)).toBe("");
-		expect(renderToStaticMarkup(<Banners phase="reconnecting" machine={undefined} />)).toContain("Connection lost");
+	describe("connection state", () => {
+		let dom: FakeDom;
+		beforeAll(async () => {
+			dom = await installFakeDom();
+		});
+		afterAll(() => dom.uninstall());
+		const setVisibility = (view: Mounted, state: DocumentVisibilityState): Promise<void> =>
+			view.act(() => {
+				dom.document.visibilityState = state;
+				dom.document.dispatchEvent(makeEvent("visibilitychange", false));
+			});
+		const wait = (view: Mounted, ms: number): Promise<void> => view.act(() => Bun.sleep(ms));
+
+		test("a loss shows only once it outlasts the grace period, and goes with the reconnect", async () => {
+			const view = await dom.mount(<Banners phase="reconnecting" machine={undefined} graceMs={30} />);
+			expect(view.query(".banner")).toBeNull();
+			await view.rerender(<Banners phase="open" machine={undefined} graceMs={30} />);
+			await wait(view, 60);
+			expect(view.query(".banner")).toBeNull();
+
+			await view.rerender(<Banners phase="reconnecting" machine={undefined} graceMs={30} />);
+			await wait(view, 60);
+			expect(view.query(".banner")?.textContent).toContain("Connection lost");
+			await view.rerender(<Banners phase="open" machine={undefined} graceMs={30} />);
+			expect(view.query(".banner")).toBeNull();
+			await view.unmount();
+		});
+
+		test("time in the background does not count: the grace period starts when the page is visible again", async () => {
+			const view = await dom.mount(<Banners phase="open" machine={undefined} graceMs={30} />);
+			await setVisibility(view, "hidden");
+			await view.rerender(<Banners phase="reconnecting" machine={undefined} graceMs={30} />);
+			await wait(view, 60);
+			expect(view.query(".banner")).toBeNull();
+			await setVisibility(view, "visible");
+			expect(view.query(".banner")).toBeNull();
+			await wait(view, 60);
+			expect(view.query(".banner")).not.toBeNull();
+			await view.unmount();
+		});
 	});
 
 	test("shows the omp warnings of the machine being looked at, named", () => {

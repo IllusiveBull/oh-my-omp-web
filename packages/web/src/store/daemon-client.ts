@@ -86,7 +86,7 @@ type ReadPosition = Omit<ReadMessage, "t" | "reqId" | "m" | "sessionId">;
 export interface DaemonClientOptions {
 	socketFactory?: (url: string) => WebSocket;
 	reconnect?: Partial<{ minMs: number; maxMs: number }>;
-	heartbeat?: Pick<HeartbeatOptions, "intervalMs" | "timeoutMs" | "now">;
+	heartbeat?: Pick<HeartbeatOptions, "intervalMs" | "timeoutMs" | "probeMs" | "now">;
 	/** Asked whenever the socket is lost; `"expired"` stops reconnecting and reloads. Defaults to `GET /api/session`. */
 	authProbe?: () => Promise<SessionCheck>;
 	/** Called when the session expired (the gateway answers a reload with the login page). Defaults to `location.reload()`. */
@@ -259,6 +259,22 @@ export class DaemonClient {
 			if (isServerMessage(message)) this.#onMessage(message);
 		};
 		ws.onclose = () => this.#lost(ws);
+	}
+
+	/**
+	 * The page became visible or the network came back: redials at once instead of waiting out the backoff, or checks
+	 * that a socket which still looks open is alive.
+	 */
+	wake(): void {
+		if (this.#closed) return;
+		if (this.#ws) {
+			this.#heartbeat?.probe();
+			return;
+		}
+		clearTimeout(this.#retry ?? undefined);
+		this.#retry = null;
+		this.#backoff = this.#reconnect.minMs;
+		this.connect();
 	}
 
 	close(): void {
