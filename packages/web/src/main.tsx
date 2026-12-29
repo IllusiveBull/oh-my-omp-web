@@ -62,6 +62,8 @@ const client = new DaemonClient(`${location.protocol === "https:" ? "wss" : "ws"
 	reload: forgetAndReload,
 });
 client.connect();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && client.wake());
+window.addEventListener("online", () => client.wake());
 // Debug handle exposing session stores for inspection; only enabled with `?debug`.
 if (new URLSearchParams(location.search).has("debug")) {
 	Object.assign(window, { __ompClient: client });
