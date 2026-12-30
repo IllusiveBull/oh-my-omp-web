@@ -1,9 +1,6 @@
 import { statSync } from "node:fs";
-import { BlobStore, isBlobRef } from "@oh-my-pi/pi-coding-agent/session/blob-store";
+import { isBlobRef } from "@oh-my-pi/pi-coding-agent/session/blob-store";
 import { resolveSessionLeafId, type SessionEntry as OmpEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@oh-my-pi/pi-coding-agent/session/session-loader";
-import { migrateToCurrentVersion } from "@oh-my-pi/pi-coding-agent/session/session-migrations";
-import { getBlobsDir } from "@oh-my-pi/pi-utils/dirs";
 import { contextLevel, formatContextUsage } from "@oh-my-pi/pi-coding-agent/ui/status/format";
 import {
 	compareBranches,
@@ -21,6 +18,7 @@ import type { EventLogOptions } from "./event-log";
 import type { Conversation } from "./session-index";
 import { ViewChannel, type SessionHandle, type SessionListener, type SubscribeResult } from "./session-channel";
 import { branchPins } from "./cache-facts";
+import { readSessionFile } from "./session-file";
 import { toWireEntries } from "./wire-entries";
 
 export interface StoredSessionOptions {
@@ -194,9 +192,7 @@ export class StoredSession implements SessionHandle {
 			};
 		}
 		const signature = fileSignature(conversation.path);
-		const file = await loadEntriesFromFile(conversation.path, undefined, { throwIfMissing: true });
-		migrateToCurrentVersion(file);
-		await resolveBlobRefsInEntries(file, new BlobStore(getBlobsDir()));
+		const file = await readSessionFile(conversation.path);
 		if (replica) replaceUnresolvedImages(file);
 		const header = file.find(entry => entry.type === "session");
 		const all = file.filter((entry): entry is OmpEntry => entry.type !== "session");

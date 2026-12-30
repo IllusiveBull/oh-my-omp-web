@@ -6,6 +6,7 @@ import { EnvBroker } from "../src/env-broker";
 import { SessionManager } from "../src/manager";
 import { ompChildEnv, OmpRpcSource } from "../src/omp-source";
 import { posixPath, writeExecutable } from "./fake-bin";
+import { assistant, user, writeSessionFile } from "./session-files";
 
 const dir = mkdtempSync(join(tmpdir(), "ompweb-ompenv-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -134,6 +135,33 @@ describe("the omp child gets the credential broker", () => {
 		} finally {
 			delete process.env.FAKE_OMP_ENV_OUT;
 			delete process.env.FAKE_OMP_MODE;
+		}
+	});
+});
+
+describe("a session too large for one get_entries response", () => {
+	test("is read from its file, with omp's newer entries and leaf on top", async () => {
+		const omp = fakeOmp("omp-env-large");
+		const file = writeSessionFile(join(dir, "large"), {
+			id: "large",
+			created: "2026-11-01T10:00:00.000Z",
+			entries: [
+				user("u1", null, "hi", "2026-11-01T10:00:00.000Z"),
+				assistant("a1", "u1", "hello", "2026-11-01T10:00:01.000Z"),
+			],
+		});
+		const source = new OmpRpcSource({
+			ompPath: omp.path,
+			cwd: dir,
+			env: { FAKE_OMP_ENV_OUT: omp.out, FAKE_OMP_SESSION_FILE: file },
+		});
+		try {
+			await source.start();
+			const { entries, leafId } = await source.getEntries();
+			expect(entries.map(entry => entry.id)).toEqual(["u1", "a1", "c1"]);
+			expect(leafId).toBe("u1");
+		} finally {
+			await source.stop();
 		}
 	});
 });

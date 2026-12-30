@@ -10,6 +10,7 @@ import type {
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { isRecord, ptree, readJsonl } from "@oh-my-pi/pi-utils";
 import type { RpcSource, SideChannelFrame } from "./rpc-source";
+import { readSessionFile } from "./session-file";
 
 export interface OmpSourceOptions {
 	/** Absolute path of the `omp` binary. */
@@ -96,6 +97,9 @@ const COMPACT_TIMEOUT_MS = 300_000;
  * sync while omp is merely busy; wait as long as the longest command the daemon queues.
  */
 const ENTRIES_TIMEOUT_MS = COMPACT_TIMEOUT_MS;
+
+/** omp's error for a response over protocol v2's 64 MiB frame limit (`overflowFrame` in its rpc-frame). */
+const RESPONSE_OVERFLOW = "RPC response exceeded the transport limit";
 
 /** Slash commands compact, consolidate memory, connect to servers or install plugins before they answer. */
 const COMMAND_TIMEOUT_MS = 600_000;
@@ -275,9 +279,25 @@ export class OmpRpcSource implements RpcSource {
 	getState: RpcSource["getState"] = () => this.#client.getState();
 	getEntries: RpcSource["getEntries"] = async since => {
 		const response = await this.#raw({ type: "get_entries", since }, ENTRIES_TIMEOUT_MS);
-		if (response.success !== true) throw new Error(String(response.error ?? "get_entries failed"));
-		return response.data as { entries: SessionEntry[]; leafId: string | null };
+		if (response.success === true) return response.data as { entries: SessionEntry[]; leafId: string | null };
+		if (since === undefined && response.error === RESPONSE_OVERFLOW) return this.#entriesFromFile();
+		throw new Error(String(response.error ?? "get_entries failed"));
 	};
+	/**
+	 * The whole entry list of a session too large for one response (`get_entries` has no paging): omp's session file, plus
+	 * what omp has after the file's last entry. That second answer also carries the live leaf.
+	 */
+	async #entriesFromFile(): Promise<{ entries: SessionEntry[]; leafId: string | null }> {
+		const { sessionFile } = await this.#client.getState();
+		if (!sessionFile) throw new Error(RESPONSE_OVERFLOW);
+		const file = await readSessionFile(sessionFile);
+		const entries = file.filter((entry): entry is SessionEntry => entry.type !== "session");
+		const last = entries.at(-1);
+		if (!last) throw new Error(RESPONSE_OVERFLOW);
+		const tail = await this.getEntries(last.id);
+		for (const entry of tail.entries) entries.push(entry);
+		return { entries, leafId: tail.leafId };
+	}
 	getAvailableCommands: RpcSource["getAvailableCommands"] = () => this.#client.getAvailableCommands();
 	getAvailableModels: RpcSource["getAvailableModels"] = () => this.#client.getAvailableModels();
 	async getQuickSelectors(): Promise<Record<string, string> | undefined> {
