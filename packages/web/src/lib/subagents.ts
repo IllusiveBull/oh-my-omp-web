@@ -1,7 +1,7 @@
 import type { SubagentMetricsWire, SubagentWire } from "@omp-web/protocol";
 
 /**
- * The Agents list order: running sub-agents first, each group in spawn order. Progress frames move nothing (upstream's
+ * The Agents list order: running sub-agents first, each group newest spawn first. Progress frames move nothing (upstream's
  * panel sorts running agents by last activity, so concurrent ones swap places on every frame); an agent changes place
  * once, when it finishes.
  */
@@ -10,11 +10,11 @@ export function orderAgents(subagents: ReadonlyMap<string, SubagentWire>): Subag
 		const ar = a.agent.status === "running" ? 0 : 1;
 		const br = b.agent.status === "running" ? 0 : 1;
 		if (ar !== br) return ar - br;
-		if (a.agent.createdAt !== b.agent.createdAt) return a.agent.createdAt - b.agent.createdAt;
+		if (a.agent.createdAt !== b.agent.createdAt) return b.agent.createdAt - a.agent.createdAt;
 		const ai = a.progress?.index ?? 0;
 		const bi = b.progress?.index ?? 0;
-		if (ai !== bi) return ai - bi;
-		return a.agent.id < b.agent.id ? -1 : a.agent.id > b.agent.id ? 1 : 0;
+		if (ai !== bi) return bi - ai;
+		return a.agent.id > b.agent.id ? -1 : a.agent.id < b.agent.id ? 1 : 0;
 	});
 }
 
