@@ -830,12 +830,15 @@ export class Gateway {
 		peer.link.send(frame);
 	}
 
-	/** The pull requests still open (or not read yet) of the threads that live in `sessions`, not of ones that moved away. */
+	/**
+	 * The pull requests to read of the threads that live in `sessions`, not of ones that moved away: those still open or not
+	 * read yet, and merged or closed ones last read by a daemon that did not report the size of their diff.
+	 */
 	#watchedPullRequests(sessions: readonly GatewaySessionInfo[]): PullRequestLink[] {
 		return sessions
 			.filter(s => s.movedTo === undefined && s.handoff?.role !== "target")
 			.flatMap(s => s.pullRequests ?? [])
-			.filter(link => !isPullRequestOver(link));
+			.filter(link => !isPullRequestOver(link) || !link.status?.changes);
 	}
 
 	linkPullRequest(machineId: string, sessionId: string, url: string): void {
@@ -882,7 +885,12 @@ export class Gateway {
 			this.#store.savePullRequest(session.threadId, next);
 			changed = true;
 			const [before, after] = [link.status, next.status];
-			if (before && after?.checks === "failing" && (before.checks !== "failing" || before.head !== after.head)) {
+			if (
+				before &&
+				!isPullRequestOver(link) &&
+				after?.checks === "failing" &&
+				(before.checks !== "failing" || before.head !== after.head)
+			) {
 				const detail = `#${parsePullRequestUrl(link.url)?.number} checks failed: ${after.failed.join(", ")}`;
 				this.attentionReported(machineId, {
 					sessionId: session.id,

@@ -17,6 +17,7 @@ import { badgeOrder, pullRequestNumber, pullRequestSummary, pullRequestTone } fr
 import { formatAbsolute } from "../lib/time";
 import type { DaemonClient } from "../store/daemon-client";
 import { ChipMenu } from "./chip-menu";
+import { changeSummary, DiffLines } from "./files/diff-stat";
 import { IconButton } from "./ui/icon-button";
 
 const STATE_ICON = {
@@ -40,7 +41,8 @@ function PullRequestBadge({ link }: { link: PullRequestLink }): ReactNode {
 	const StateIcon = STATE_ICON[status?.state ?? "open"];
 	const over = status?.state === "merged" || status?.state === "closed";
 	const ChecksIcon = over ? null : CHECKS_ICON[status?.checks ?? "none"];
-	const text = `Pull request ${pullRequestNumber(link)}: ${pullRequestSummary(link)}`;
+	const size = status?.changes ? `, ${changeSummary(status.changes)}` : "";
+	const text = `Pull request ${pullRequestNumber(link)}: ${pullRequestSummary(link)}${size}`;
 	return (
 		<span
 			className={`pr-badge pr-badge--${pullRequestTone(link)}`}
@@ -130,7 +132,14 @@ export function PullRequestMenu({ client, machine, machineInfo, session }: MenuP
 									onClick={() => void change("pr.unlink", link.url)}
 								/>
 							</div>
-							<div className="pr-note">{pullRequestSummary(link)}</div>
+							<div className="pr-note pr-summary">
+								{pullRequestSummary(link)}
+								{link.status?.changes && (
+									<span className="diffstat" title={changeSummary(link.status.changes)}>
+										<DiffLines {...link.status.changes} />
+									</span>
+								)}
+							</div>
 							{link.status && link.status.failed.length > 0 && (
 								<ul className="pr-failed">
 									{link.status.failed.map(name => (

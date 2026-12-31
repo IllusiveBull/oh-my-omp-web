@@ -69,6 +69,14 @@ describe("linked pull requests", () => {
 		expect(html).toContain("+1");
 	});
 
+	test("a badge says how large the diff is, also once merged", () => {
+		const changes = { files: 2, added: 1234, removed: 1 };
+		const html = renderToStaticMarkup(
+			<PullRequestBadges links={[link(1, { state: "merged", changes })]} limit={1} />,
+		);
+		expect(html).toContain('aria-label="Pull request #1: Merged, 2 files changed, 1,234 additions, 1 deletion"');
+	});
+
 	test("a failed one is never cut off for newer ones, and merged or closed ones are cut off first", () => {
 		const shown = (links: PullRequestLink[], limit: number): string[] =>
 			[
