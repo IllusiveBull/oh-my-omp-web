@@ -189,16 +189,16 @@ describe("sub-agents", () => {
 		agent: { id, displayName: id, kind: "sub", status, hasSessionFile: true, createdAt, lastActivity },
 	});
 
-	test("orders running agents first, in spawn order, whatever their last activity", () => {
+	test("orders running agents first, newest spawn first, whatever their last activity", () => {
 		const subagents = new Map([
 			["done", wire("done", "idle", 1, 50)],
-			["late", wire("late", "running", 3, 10)],
-			["early", wire("early", "running", 2, 99)],
+			["late", wire("late", "running", 3, 99)],
+			["early", wire("early", "running", 2, 10)],
 		]);
-		expect(orderAgents(subagents).map(s => s.agent.id)).toEqual(["early", "late", "done"]);
-		// A progress frame of "late" makes it the most recent one: nothing moves.
-		subagents.set("late", wire("late", "running", 3, 200));
-		expect(orderAgents(subagents).map(s => s.agent.id)).toEqual(["early", "late", "done"]);
+		expect(orderAgents(subagents).map(s => s.agent.id)).toEqual(["late", "early", "done"]);
+		// A progress frame of "early" makes it the most recent one: nothing moves.
+		subagents.set("early", wire("early", "running", 2, 200));
+		expect(orderAgents(subagents).map(s => s.agent.id)).toEqual(["late", "early", "done"]);
 	});
 
 	test("counts running agents", () => {
