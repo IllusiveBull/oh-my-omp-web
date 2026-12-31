@@ -61,6 +61,9 @@ function node(checks: Check[] | null, overrides: Record<string, unknown> = {}) {
 			mergeable: "MERGEABLE",
 			mergeStateStatus: "CLEAN",
 			headRefOid: "aaa",
+			changedFiles: 2,
+			additions: 30,
+			deletions: 4,
 			commits: {
 				nodes: [
 					{
@@ -367,6 +370,23 @@ describe("links across daemon, gateway and browser", () => {
 		gh.answer = node([], { ...unknown, headRefOid: "bbb" });
 		await client.until(() => status()?.head === "bbb");
 		expect(status()?.merge).toBe("unknown");
+	});
+
+	test("a merged one stored without the size of its diff is read once more, and its checks are no news", async () => {
+		const { gh, sink, client, id } = await start();
+		const status = () => listed(client).pullRequests?.[0]?.status;
+		gh.answer = node([], { state: "MERGED" });
+		await client.call({ t: "pr.link", sessionId: id, url: URL_1 } as never);
+		await client.until(() => status()?.state === "merged");
+		expect(status()?.changes).toEqual({ files: 2, added: 30, removed: 4 });
+
+		const { changes: _, ...old } = status()!;
+		h!.store.savePullRequest(listed(client).threadId, { url: URL_1, status: old });
+		gh.answer = node([{ name: "test", conclusion: "FAILURE" }], { state: "MERGED", additions: 31 });
+		await client.call({ t: "pr.link", sessionId: id, url: URL_2 } as never);
+		await client.until(() => status()?.changes?.added === 31);
+		await client.until(() => h!.local.peer.pullRequestWatch === '{"t":"pr.watch","urls":[]}');
+		expect(sink.events).toEqual([]);
 	});
 
 	test("a failed read keeps the last state and says why; the next good one clears it", async () => {

@@ -22,6 +22,8 @@ export interface PullRequestStatus {
 	review: PullRequestReview;
 	/** Absent from daemons that do not read it yet. */
 	merge?: PullRequestMerge;
+	/** Size of its diff. Absent from daemons that do not read it yet. */
+	changes?: { files: number; added: number; removed: number };
 	/** Head commit the checks ran on. */
 	head: string;
 }

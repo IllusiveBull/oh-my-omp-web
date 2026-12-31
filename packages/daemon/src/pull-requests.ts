@@ -90,7 +90,7 @@ export const runGh: RunGh = async (args, env) => {
 	return { code, stdout, stderr };
 };
 
-const FIELDS = `title state isDraft reviewDecision mergeable mergeStateStatus headRefOid
+const FIELDS = `title state isDraft reviewDecision mergeable mergeStateStatus headRefOid changedFiles additions deletions
 commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{__typename
 ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{event workflow{name}}}}
 ... on StatusContext{context state}}}}}}}`;
@@ -117,6 +117,9 @@ interface PullRequestNode {
 	mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
 	mergeStateStatus: string;
 	headRefOid: string;
+	changedFiles: number;
+	additions: number;
+	deletions: number;
 	commits: {
 		nodes: {
 			commit: {
@@ -211,6 +214,7 @@ function statusOf(node: PullRequestNode): PullRequestStatus {
 		...checksOf(node),
 		review: node.reviewDecision ? REVIEWS[node.reviewDecision] : "none",
 		merge: mergeOf(node),
+		changes: { files: node.changedFiles, added: node.additions, removed: node.deletions },
 		head: node.headRefOid,
 	};
 }
